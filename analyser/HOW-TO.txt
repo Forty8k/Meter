@@ -113,7 +113,7 @@ The Library tab (overview)
   Copies of the same song (same artist + title, about the same length) are grouped: the list says "(3 versions)", the best one is marked "best"
     (best grade, then higher sample rate), and "Compare versions" stacks their tone bars.
   "Share packs..." exports a display pack (small) or a full pack (adds the replay blocks so others can regrade), each with or without track names, or imports a pack.
-    With names, each record carries the name the Overview shows (artist - title from your current values, else the file name without folder or extension) and your
+    Without names, the artist, title and album are left out too. With names, each record carries the name the Overview shows (artist - title from your current values, else the file name without folder or extension) and your
     current artist / title / album / year / genre. Packs never contain folders or paths. Imported tracks show as "(shared)", kept apart from your own measurements
     (lean-shared folder), and ALWAYS show in the Overview whatever the Library's filters ("Shared: shown / hidden" next to Share packs turns them off).
     The import says how many records are new and how many replaced an earlier copy, then jumps to the first new one. Packs made before 22 Oct 2026 have no names

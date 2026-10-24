@@ -175,8 +175,8 @@ jobs:
           ls testlib2/lean-shared/*.lnr.gz
           if command -v gzip >/dev/null; then
             if gzip -dc pack-full.mdarkpack | grep -a -q "testlib"; then echo "A pack contains a folder or path"; exit 1; fi
-            if ! gzip -dc pack-full.mdarkpack | grep -a -q "t_sine50"; then echo "A pack made with names has no track names"; exit 1; fi
-            if gzip -dc pack-anon.mdarkpack | grep -a -q -e "testlib" -e "t_sine50"; then echo "An anonymous pack contains a name or path"; exit 1; fi
+            if ! gzip -dc pack-full.mdarkpack | grep -a -q "sine50"; then echo "A pack made with names has no track names"; exit 1; fi
+            if gzip -dc pack-anon.mdarkpack | grep -a -q -e "testlib" -e "sine50"; then echo "An anonymous pack contains a name or path"; exit 1; fi
           fi
           [ "$(wc -c < pack-display.mdarkpack)" -lt "$(wc -c < pack-full.mdarkpack)" ]
           trap - ERR

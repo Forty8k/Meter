@@ -1000,7 +1000,8 @@ int Library::exportPack(const juce::File& out, bool full, const std::vector<juce
             const juce::String artist = value("artist"), title = value("title");
             juce::String name = title.isNotEmpty() ? (artist.isNotEmpty() ? artist + " - " + title : title) : (r != rowOf.end() ? fileTitle(idx.get(r->second, "file")) : juce::String());
             if (name.isNotEmpty()) rec.set("name", name.toStdString());
-        } else if (!names) rec.meta.erase(std::remove_if(rec.meta.begin(), rec.meta.end(), [](auto& kv) { return kv.first == "name"; }), rec.meta.end());
+        } else if (!names) //no names: nothing that names the track (the name, artist, title, album); year, genre and source stay
+            rec.meta.erase(std::remove_if(rec.meta.begin(), rec.meta.end(), [](auto& kv) { return kv.first == "name" || kv.first == "artist" || kv.first == "title" || kv.first == "album"; }), rec.meta.end());
         if (!full) rec.replay.clear();
         recs.push_back(serialiseLean(rec));
     }

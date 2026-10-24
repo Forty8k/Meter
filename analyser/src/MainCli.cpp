@@ -213,7 +213,7 @@ int main(int argc, char* argv[])
             check(fresh.empty() && upd == 2, "importing again: 0 new, 2 updated");
             lib2->importPack(anon, nullptr, nullptr, &upd);
             const auto sa2 = store2.shared(ra.id);
-            check(sa2 != nullptr && sa2->get("name").empty(), "an anonymous pack carries no names (and the store shows the new copy)");
+            check(sa2 != nullptr && sa2->get("name").empty() && sa2->get("title").empty() && sa2->get("artist").empty(), "an anonymous pack carries no names, artists or titles (and the store shows the new copy)");
             check(store2.windows({vids.back(), 0, true}, ra.id) != nullptr, "a full pack's replay block can be replayed");
         }
         tmp.deleteRecursively();
