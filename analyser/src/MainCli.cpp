@@ -46,6 +46,13 @@ int main(int argc, char* argv[])
         { const auto f = fromPath("C:\\Music\\Jazz\\Miles Davis\\1959 - Kind of Blue\\So What.wav"); check(f.genre == "Jazz" && f.artist == "Miles Davis" && f.album == "Kind of Blue" && f.year == "1959", "windows path, year first"); }
         { const auto f = fromPath("/music/loose/track.wav"); check(f.genre.isEmpty() && f.year.isEmpty(), "no genre or year invented"); }
         check(genreFromFolderName("Drum & Bass") == "Drum & Bass" && genreFromFolderName("R'n'B").isEmpty() == false && genreFromFolderName("Holiday Mix").isEmpty(), "genre names");
+        { const auto g = fromFileName("D:/Music/03 - Simon & Garfunkel - Bleecker Street.flac"); check(g.artist == "Simon & Garfunkel" && g.title == "Bleecker Street", "03 - Artist - Title"); }
+        { const auto g = fromFileName("Daft Punk - 04 - Digital Love.mp3"); check(g.artist == "Daft Punk" && g.title == "Digital Love", "Artist - 04 - Title"); }
+        { const auto g = fromFileName("A1. Kraftwerk - Autobahn.wav"); check(g.artist == "Kraftwerk" && g.title == "Autobahn", "vinyl side A1"); }
+        { const auto g = fromFileName("1999.wav"); check(g.artist.isEmpty() && g.title == "1999", "a number-only title stays"); }
+        { const auto g = fromFileName("07 Monkey Wrench.wav"); check(g.artist.isEmpty() && g.title == "Monkey Wrench", "number + title, no artist"); }
+        { const auto g = fromFileName("massive_attack_-_teardrop.wav"); check(g.artist == "massive attack" && g.title == "teardrop", "underscores"); }
+        { const auto g = fromFileName("1-05 Blur - Song 2.flac"); check(g.artist == "Blur" && g.title == "Song 2", "disc-track number"); }
         check(cleanTitle("Wired for Sound (2001 Remaster)") == "Wired for Sound" && cleanTitle("Rehab - 2015 Remaster") == "Rehab" && cleanTitle("Song (feat. X)") == "Song" && cleanTitle("Heroes") == "Heroes", "cleanTitle");
         { const auto m = parseMusicBrainz(R"({"recordings":[{"score":100,"first-release-date":"1997-05-20","releases":[{"date":"1998-01-01"},{"date":"1997-05-20"}],"tags":[{"count":3,"name":"rock"},{"count":9,"name":"alternative rock"}]},{"score":50,"first-release-date":"1960-01-01"}]})");
           check(m.ok && m.year == "1997" && m.genre == "Alternative rock", "musicbrainz parse"); }

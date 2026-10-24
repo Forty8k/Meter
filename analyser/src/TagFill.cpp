@@ -70,6 +70,33 @@ Facts fromPath(const juce::String& fullPath)
     return f;
 }
 
+NameGuess fromFileName(const juce::String& fileOrPath)
+{
+    NameGuess g;
+    juce::String n = fileOrPath.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false);
+    if (n.containsChar('.')) n = n.upToLastOccurrenceOf(".", false, false);
+    if (!n.containsChar(' ') && n.containsChar('_')) n = n.replaceCharacter('_', ' ');
+    n = n.replace(juce::String::fromUTF8(" \xe2\x80\x93 "), " - ").replace(juce::String::fromUTF8(" \xe2\x80\x94 "), " - ").trim(); // en / em dash
+    // a leading track number: "03 ", "03. ", "03 - ", "1-03 ", "A1 " (vinyl sides)
+    auto stripNumber = [](juce::String s) {
+        int i = 0;
+        if (s.length() > 2 && juce::CharacterFunctions::isLetter(s[0]) && juce::CharacterFunctions::isDigit(s[1]) && juce::String("ABCDabcd").containsChar(s[0])) i = 1;
+        const int start = i;
+        while (i < s.length() && (juce::CharacterFunctions::isDigit(s[i]) || (s[i] == '-' && i > start && i + 1 < s.length() && juce::CharacterFunctions::isDigit(s[i + 1])))) ++i;
+        if (i == start || i - start > 5) return s;
+        int j = i; while (j < s.length() && (s[j] == ' ' || s[j] == '.' || s[j] == '-' || s[j] == ')' || s[j] == '_')) ++j;
+        if (j == i || j >= s.length()) return s; //"1999" alone is a title, not a number
+        return s.substring(j).trim();
+    };
+    n = stripNumber(n);
+    juce::StringArray parts; //split on " - " by hand (addTokens would split on each of those characters)
+    for (juce::String rest = n;;) { const int d = rest.indexOf(" - "); if (d < 0) { parts.add(rest.trim()); break; } parts.add(rest.substring(0, d).trim()); rest = rest.substring(d + 3); }
+    for (int i = parts.size() - 1; i >= 0; --i) if (parts[i].isEmpty() || (parts.size() > 1 && parts[i].containsOnly("0123456789"))) parts.remove(i); //"Artist - 03 - Title"
+    if (parts.size() >= 2) { g.artist = parts[0]; parts.remove(0); g.title = parts.joinIntoString(" - "); }
+    else if (parts.size() == 1) g.title = parts[0];
+    return g;
+}
+
 juce::String cleanTitle(const juce::String& title)
 {
     juce::String t = title;
@@ -195,27 +222,46 @@ Summary fill(Library& lib, const Options& o, std::function<void(int, int, const 
         }
         flush();
     }
+    // 1b. file names: "Artist - Title" (artist from the folders when the name is only a title)
+    auto guessOf = [&](size_t r) { NameGuess g = fromFileName(idx.get(r, "file").isNotEmpty() ? idx.get(r, "file") : idx.get(r, "source_path"));
+                                   if (g.artist.isEmpty()) g.artist = fromPath(idx.get(r, "source_path")).artist; return g; };
+    if (o.fileNames) {
+        for (size_t r = 0; r < idx.rows.size(); ++r) {
+            if (shouldStop && shouldStop()) break;
+            const juce::String id = idx.get(r, "id");
+            const auto g = guessOf(r);
+            if (g.title.isNotEmpty() && !have(id, r, "title")) { remember(id, "title", g.title, "filename"); ++sum.titles; }
+            if (g.artist.isNotEmpty() && !have(id, r, "artist")) { remember(id, "artist", g.artist, "filename"); ++sum.artists; }
+        }
+        flush();
+    }
     // 2. online
     if ((o.musicBrainz || (o.discogs && o.discogsToken.isNotEmpty())) && !(shouldStop && shouldStop())) {
         juce::var cacheVar = juce::JSON::parse(cacheFile(lib));
         auto* cache = cacheVar.isObject() ? cacheVar.getDynamicObject() : new juce::DynamicObject();
         if (!cacheVar.isObject()) cacheVar = juce::var(cache);
+        //what to search with: your values, then the file's tags, then the file name / folders (even when "File names" did not write them)
+        auto nameOf = [&](size_t r) {
+            const juce::String id = idx.get(r, "id"); auto u = users[id];
+            NameGuess n; n.artist = (!u["artist"].isEmpty() ? u["artist"] : idx.get(r, "artist")).trim(); n.title = (!u["title"].isEmpty() ? u["title"] : idx.get(r, "title")).trim();
+            if (n.artist.isEmpty() || n.title.isEmpty()) { const auto g = guessOf(r); if (n.artist.isEmpty()) n.artist = g.artist.trim(); if (n.title.isEmpty()) n.title = g.title.trim(); }
+            return n;
+        };
         std::vector<size_t> todo;
         for (size_t r = 0; r < idx.rows.size(); ++r) {
             const juce::String id = idx.get(r, "id");
-            auto u = users[id];
-            const juce::String artist = !u["artist"].isEmpty() ? u["artist"] : idx.get(r, "artist");
-            const juce::String title = !u["title"].isEmpty() ? u["title"] : idx.get(r, "title");
-            if (artist.trim().isEmpty() || title.trim().isEmpty()) continue;
-            if (!have(id, r, "year") || !have(id, r, "genre")) todo.push_back(r);
+            if (have(id, r, "year") && have(id, r, "genre")) continue;
+            ++sum.needOnline;
+            const auto nm = nameOf(r);
+            if (nm.artist.isEmpty() || nm.title.isEmpty()) { ++sum.noName; continue; } //nothing to search with
+            todo.push_back(r);
         }
         int done = 0; const int total = (int)todo.size();
         for (size_t r : todo) {
             if (shouldStop && shouldStop()) break;
             const juce::String id = idx.get(r, "id");
-            auto u = users[id];
-            const juce::String artist = (!u["artist"].isEmpty() ? u["artist"] : idx.get(r, "artist")).trim();
-            const juce::String title = cleanTitle(!u["title"].isEmpty() ? u["title"] : idx.get(r, "title"));
+            const auto nm = nameOf(r);
+            const juce::String artist = nm.artist, title = cleanTitle(nm.title);
             const juce::String key = artist.toLowerCase() + "|" + title.toLowerCase();
             if (progress) progress(done, total, "Looking up: " + artist + " - " + title);
             auto lookup = [&](const char* src, const juce::String& url, Found (*parse)(const juce::String&)) {

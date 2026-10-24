@@ -156,6 +156,16 @@ Table TrackStore::readings(const juce::String& v) const
     return t;
 }
 
+bool TrackStore::readingRow(const juce::String& v, const juce::String& id, juce::StringArray& row, juce::StringArray* header) const
+{
+    const juce::ScopedLock sl(lock);
+    auto g = grade.find(v); if (g == grade.end()) return false;
+    auto it = g->second.r96.find(id);
+    if (it == g->second.r96.end()) { it = g->second.nat.find(id); if (it == g->second.nat.end()) return false; }
+    row = it->second; if (header) *header = g->second.header;
+    return true;
+}
+
 std::shared_ptr<const LeanRecord> TrackStore::lean(const juce::String& id)
 {
     uint64_t e;

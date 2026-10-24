@@ -250,3 +250,9 @@ gradeLAB -> meterDARK
     Its one change: the bonus number now runs 1 to 99 (before: 1 to 80), and a track ONLY gets one when its balance letter is A. So expect fewer numbered tracks,
     and numbers above 80. The Analyser now reads "has a number" from the grade itself (the 95 in 95-Abbd), so sorting, the Overview and the Filters' bonus
     box (1-99) follow whichever version you look at. 0.5.8 is now the newest (default in the version boxes and the LABs); press "Build / update records" once.
+  Fill missing tags (24 Oct): new "File names" tick: "03 - Artist - Title.flac" fills an empty artist and title (track numbers, vinyl sides like A1 and
+    underscores are handled; a name without " - " gives only a title, the artist then comes from the folders if it can). The online lookups also search with
+    these names, so tracks without tags are no longer skipped: before, only tracks whose files carried BOTH an artist and a title tag were looked up.
+    The result line says how many tracks still lacked a year or genre and how many of those had no usable name at all.
+  Overview grades (24 Oct): the Overview shows the grades of the Meter version chosen in the Full table (its column header says which, e.g. "Grade 0.5.8")
+    and follows when you change it there. The bars are from the version the records were built with (0.5.6 to 0.5.8 draw the same tone bars).

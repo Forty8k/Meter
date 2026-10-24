@@ -12,6 +12,13 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
+## LATEST (round 6): 24 Oct 2026, Opus
+- Tag fill only looked up tracks with BOTH artist and title (user value or file tag); most of his files have neither (names live in the file names), so a 5000-track
+  library gave ~91 lookups. `tagfill::fromFileName` (track numbers, A1 sides, "Artist - 03 - Title", underscores, en/em dashes) + `Options::fileNames` (fills empty
+  artist/title, source "filename" in the log, undoable) + lookups search with value -> tag -> file name -> folder artist. Summary has titles/needOnline/noName. Cases in --tagfill-test.
+- Overview grade = `TrackStore::readingRow(LibraryView::gradeVersionId(), id)` (96 kHz else native) instead of the lean record's grade; reloads when the Full table's
+  version changes; header "Grade <version>". Shared records keep their record grade.
+
 ## LATEST (round 5): 23 Oct 2026, Meter 0.5.8 (11a8ac8), Opus. analyser + meterdark.
 - 0.5.8 changes one line of Chris's scoring: the number shows when 100-(cumulativePlus/durationPlus)*100 <= 99 (was 80) AND (int)allMatch >= 27 (balance A). Audio code
   identical -> twin of 0.5.6 (`sameWindowsAs`). Added to analyser/original and plugin chris/; both generators run; meterDARK on 0.5.8 (kChrisVersion 508, VERSION 0.5.8).

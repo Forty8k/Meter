@@ -52,7 +52,8 @@ public:
     std::map<juce::String, juce::String> userValuesOf(const juce::String& id) const;
     std::vector<CustomColumn> customColumns() const;
     Table nativeGrades(const juce::String& versionId) const;   // as the files have it
-    Table readings(const juce::String& versionId) const;       // with the audio converted to 96 kHz; a track not rescanned yet: as the file has it (what the tabs show)
+    Table readings(const juce::String& versionId) const;
+    bool readingRow(const juce::String& versionId, const juce::String& id, juce::StringArray& row, juce::StringArray* header = nullptr) const; // one track's reading (96 kHz, else native)       // with the audio converted to 96 kHz; a track not rescanned yet: as the file has it (what the tabs show)
 
     // ---- lean records and shared records: read when first asked, then kept
     std::shared_ptr<const LeanRecord> lean(const juce::String& id);     // null when the track has none yet

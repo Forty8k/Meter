@@ -238,10 +238,11 @@ class TagFillPanel : public juce::Component, private juce::Timer {
 public:
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     TagFillPanel() {
-        setSize(520, 330);
-        for (auto* t : {&foldersTick, &mbTick, &dcTick}) { addAndMakeVisible(t); t->setColour(juce::ToggleButton::textColourId, kText); t->setColour(juce::ToggleButton::tickColourId, kAccent); }
-        foldersTick.setToggleState(true, juce::dontSendNotification); mbTick.setToggleState(true, juce::dontSendNotification);
+        setSize(560, 380);
+        for (auto* t : {&foldersTick, &namesTick, &mbTick, &dcTick}) { addAndMakeVisible(t); t->setColour(juce::ToggleButton::textColourId, kText); t->setColour(juce::ToggleButton::tickColourId, kAccent); }
+        foldersTick.setToggleState(true, juce::dontSendNotification); namesTick.setToggleState(true, juce::dontSendNotification); mbTick.setToggleState(true, juce::dontSendNotification);
         foldersTick.setButtonText("Folder names  (Rock/Foo Fighters/Album (1997)/...: genre, artist, album, year; instant, offline)");
+        namesTick.setButtonText("File names  (03 - Artist - Title.flac: artist, title; instant, offline. Also what the lookups search with)");
         mbTick.setButtonText("MusicBrainz  (free, no account: release year and genre; about 1 track per second)");
         dcTick.setButtonText("Discogs  (needs your free personal token: genre and year; about 1 track per second)");
         addAndMakeVisible(tokenLabel); tokenLabel.setText("Discogs token:", juce::dontSendNotification); tokenLabel.setColour(juce::Label::textColourId, kDim);
@@ -255,13 +256,13 @@ public:
         undoButton.onClick = [this] { if (auto lib = getLibrary ? getLibrary() : nullptr) { const int n = mdark::tagfill::undoLast(*lib); status.setText("Undone: " + juce::String(n) + " values removed again.", juce::dontSendNotification); } };
         closeButton.onClick = [this] { if (auto* w = findParentComponentOfClass<juce::DialogWindow>()) w->exitModalState(0); };
         addAndMakeVisible(status); status.setColour(juce::Label::textColourId, kText); status.setJustificationType(juce::Justification::topLeft);
-        status.setText("Fills only EMPTY fields, into your own edits (the audio files are never touched). Folder names win over the online lookups. "
+        status.setText("Fills only EMPTY fields, into your own edits (the audio files are never touched). Folder names win over file names, which win over the online lookups. "
                        "Online lookups take about a second per track and can be stopped and resumed; answers are kept, so a second run is quick.", juce::dontSendNotification);
     }
     ~TagFillPanel() override { stopTimer(); stopFlag = true; if (worker.joinable()) worker.join(); }
     void resized() override {
         auto r = getLocalBounds().reduced(14);
-        foldersTick.setBounds(r.removeFromTop(24)); mbTick.setBounds(r.removeFromTop(24)); dcTick.setBounds(r.removeFromTop(24));
+        foldersTick.setBounds(r.removeFromTop(24)); namesTick.setBounds(r.removeFromTop(24)); mbTick.setBounds(r.removeFromTop(24)); dcTick.setBounds(r.removeFromTop(24));
         auto t = r.removeFromTop(28); tokenLabel.setBounds(t.removeFromLeft(100)); token.setBounds(t);
         r.removeFromTop(8);
         auto b = r.removeFromBottom(30);
@@ -274,7 +275,7 @@ private:
     void start() {
         auto lib = getLibrary ? getLibrary() : nullptr;
         if (lib == nullptr || running) return;
-        mdark::tagfill::Options o; o.folders = foldersTick.getToggleState(); o.musicBrainz = mbTick.getToggleState(); o.discogs = dcTick.getToggleState() && token.getText().trim().isNotEmpty(); o.discogsToken = token.getText().trim();
+        mdark::tagfill::Options o; o.folders = foldersTick.getToggleState(); o.fileNames = namesTick.getToggleState(); o.musicBrainz = mbTick.getToggleState(); o.discogs = dcTick.getToggleState() && token.getText().trim().isNotEmpty(); o.discogsToken = token.getText().trim();
         if (dcTick.getToggleState() && o.discogsToken.isEmpty()) { status.setText("Paste your Discogs token first, or untick Discogs.", juce::dontSendNotification); return; }
         if (o.discogsToken.isNotEmpty()) { tokenFile().getParentDirectory().createDirectory(); tokenFile().replaceWithText(o.discogsToken); }
         running = true; stopFlag = false; doneFlag = false; startButton.setEnabled(false); stopButton.setEnabled(true); undoButton.setEnabled(false);
@@ -283,7 +284,9 @@ private:
             const auto sum = mdark::tagfill::fill(*lib, o, [this](int d, int t, const juce::String& m) { const juce::ScopedLock sl(lock); progressText = juce::String(d) + " of " + juce::String(t) + "   " + m; },
                                                   [this] { return stopFlag.load(); });
             const juce::ScopedLock sl(lock);
-            result = "Filled: " + juce::String(sum.genres) + " genres, " + juce::String(sum.years) + " years, " + juce::String(sum.artists) + " artists, " + juce::String(sum.albums) + " albums."
+            result = "Filled: " + juce::String(sum.genres) + " genres, " + juce::String(sum.years) + " years, " + juce::String(sum.artists) + " artists, " + juce::String(sum.titles) + " titles, " + juce::String(sum.albums) + " albums."
+                     + "\n" + juce::String(sum.tracks) + " tracks in the library; " + juce::String(sum.needOnline) + " were still missing a year or genre"
+                     + (sum.noName > 0 ? ", " + juce::String(sum.noName) + " of them could not be looked up (no artist and title, not even in the file name)" : juce::String()) + "."
                      + (sum.lookups > 0 ? "  (" + juce::String(sum.lookups) + " online lookups, " + juce::String(sum.failures) + " failed)" : juce::String()) + (stopFlag ? "  Stopped: press Start to carry on." : "") + "\nNothing was overwritten. \"Undo last fill\" removes these values again.";
             doneFlag = true;
         });
@@ -294,7 +297,7 @@ private:
         if (doneFlag) { stopTimer(); running = false; startButton.setEnabled(true); stopButton.setEnabled(false); undoButton.setEnabled(true); status.setText(result, juce::dontSendNotification); }
         else status.setText(progressText, juce::dontSendNotification);
     }
-    juce::ToggleButton foldersTick, mbTick, dcTick; juce::Label tokenLabel, status; juce::TextEditor token;
+    juce::ToggleButton foldersTick, namesTick, mbTick, dcTick; juce::Label tokenLabel, status; juce::TextEditor token;
     juce::TextButton startButton{"Start"}, stopButton{"Stop"}, undoButton{"Undo last fill"}, closeButton{"Close"};
     std::thread worker; std::atomic<bool> stopFlag{false}; bool running = false, doneFlag = false; juce::CriticalSection lock; juce::String progressText, result;
 };
@@ -309,6 +312,7 @@ public:
         if (!filters.labUses) return nullptr;
         return std::make_shared<const std::set<juce::String>>(labSet());
     }
+    juce::String gradeVersionId() const { return gradeVersion; } //the Meter version the table's grades are from (the Overview follows it)
     int filterGeneration() const { return filterGen; } //goes up when the filters or the level mode change
 
     LibraryView() {
@@ -1138,6 +1142,7 @@ public:
         tabs.addTab("Add tracks", kBg, &addPanel, false);
         libraryTab.glance.getLibrary = [this] { return library; };
         libraryTab.glance.getStore = [this] { return store; };
+        libraryTab.glance.getGradeVersion = [this] { return libraryView.gradeVersionId(); };
         libraryTab.glance.getAllowed = [this] { return libraryView.labIds(); };
         libraryTab.glance.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("Library", kBg, &libraryTab, false);
