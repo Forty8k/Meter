@@ -68,6 +68,8 @@ namespace ResizableWindow { enum { backgroundColourId }; }
 struct Graphics { //every drawing call is a no-op: only the scoring side effects of paint() matter here
     template <typename... T> void fillRect(T...) {}
     template <typename... T> void drawText(T...) {}
+    template <typename... T> void fillEllipse(T...) {}   // Meter 0.5.9's score nub
+    template <typename... T> void drawEllipse(T...) {}
     void setColour(Colour) {}
     void setOpacity(float) {}
     template <typename T> void setFont(T) {}

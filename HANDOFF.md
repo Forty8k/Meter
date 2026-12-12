@@ -12,6 +12,15 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
+## LATEST (round 7): 12 Dec 2026, Meter 0.5.9 (d2e899e), Opus. analyser + meterdark.
+- Upstream (d2e899e "Score numbers and a score nub"; the JUCE 9.0.7 / Pamplejuce commits around it change only Chris's build + one editor line using the JUCE 9
+  trackProperties API, which neither generator extracts, so our JUCE 8 pin stays). Scoring: the A-balance gate of 0.5.8 is gone: number = 100-(int)min(x*100,99),
+  shown unless it is 100 (i.e. almost always), directions always set. New `scoreNub` = clamp(cumulativePlus/durationPlus, 0..1), drawn by Chris as a dot on the
+  moving line. Audio code identical -> twin of 0.5.6.
+- Both stubs (analyser OriginalStub.h, plugin ChrisMix.h) gained fillEllipse/drawEllipse no-ops (Chris's nub drawing).
+- meterDARK draws the nub itself when kChrisVersion >= 509 (AirwindowsUI.cpp after the moving line; tone-colour fill, white outline on the dark skin); takeScores copies
+  `scoreNub` with `if constexpr (requires ...)` so older chris layers still build.
+
 ## LATEST (round 6): 24 Oct 2026, Opus
 - Tag fill only looked up tracks with BOTH artist and title (user value or file tag); most of his files have neither (names live in the file names), so a 5000-track
   library gave ~91 lookups. `tagfill::fromFileName` (track numbers, A1 sides, "Artist - 03 - Title", underscores, en/em dashes) + `Options::fileNames` (fills empty
