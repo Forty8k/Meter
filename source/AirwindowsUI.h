@@ -179,6 +179,7 @@ struct AirwindowsMeter : public juce::Component
     double durationPlus = 0.000001;
     juce::String totalPackage = juce::String();
     juce::String bonusScore = juce::String();
+    double scoreNub = 0.0; //Meter 0.5.9 on: the score as 0-1 (Chris draws it as a dot on the moving line); 0 before 0.5.9
     juce::String hintTextMore[3];
     juce::String hintTextLess[3];
     juce::String hintText[3]; //per-meter hints, drawn in each meter's top strip: zero crosses, peaks, slews

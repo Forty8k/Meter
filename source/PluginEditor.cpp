@@ -177,6 +177,7 @@ template <typename M> void PluginEditor::takeScores(const M& c)
     meter.cumulative = c.cumulative; meter.duration = c.duration; meter.cumulativePlus = c.cumulativePlus; meter.durationPlus = c.durationPlus;
     meter.totalPackage = c.totalPackage; meter.bonusScore = c.bonusScore;
     meter.authority = c.authority; meter.power = c.power; meter.detail = c.detail;
+    if constexpr (requires { c.scoreNub; }) meter.scoreNub = c.scoreNub; //Meter 0.5.9 on: how far into the score zone (0-1), drawn as a dot on the moving line
 }
 
 void PluginEditor::applyGradeLab()

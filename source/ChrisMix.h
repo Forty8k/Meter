@@ -10,6 +10,8 @@ using namespace ::juce;
 struct Graphics {
     template <typename... T> void fillRect(T...) {}
     template <typename... T> void drawText(T...) {}
+    template <typename... T> void fillEllipse(T...) {}   // Meter 0.5.9's score nub
+    template <typename... T> void drawEllipse(T...) {}
     template <typename... T> void drawFittedText(T...) {}
     template <typename... T> void drawImage(T...) {}
     template <typename... T> void drawImageWithin(T...) {}

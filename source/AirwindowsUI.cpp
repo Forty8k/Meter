@@ -978,6 +978,14 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             g.fillRect((int)dataPosition-1, stripFrom, 3, stripTo - stripFrom);
         }
     }
+    if (chrisVersion >= 509) { //Chris's score nub (0.5.9): a dot on the moving line, higher = further into the score zone, filled with the tone colour
+        const float scaleNub = sqrt(vS*64.0f);
+        const float nubY = (float)(getHeight()*(1.0-scoreNub));
+        g.setColour(backdropColour);
+        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
+        g.setColour(dark ? juce::Colours::white.withAlpha(0.85f) : juce::Colours::black); //his black outline would vanish on the dark skin
+        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, scaleNub*0.1618f);
+    }
         
     g.setColour (findColour(juce::ResizableWindow::backgroundColourId).interpolatedWith (juce::Colours::black, 0.25f));
     g.fillRect(0, 0, getWidth(), 2);
