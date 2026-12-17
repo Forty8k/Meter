@@ -178,6 +178,9 @@ template <typename M> void PluginEditor::takeScores(const M& c)
     meter.totalPackage = c.totalPackage; meter.bonusScore = c.bonusScore;
     meter.authority = c.authority; meter.power = c.power; meter.detail = c.detail;
     if constexpr (requires { c.scoreNub; }) meter.scoreNub = c.scoreNub; //Meter 0.5.9 on: how far into the score zone (0-1), drawn as a dot on the moving line
+    if constexpr (requires { c.cumulativeUp; }) { //Meter 0.6.0 on: how steadily the score builds (the "+" and the nub's size and brightness), and the nub's pulse
+        meter.cumulativeUp = c.cumulativeUp; meter.durationUp = c.durationUp; meter.indicateUp = c.indicateUp; meter.animateUp = c.animateUp;
+    }
 }
 
 void PluginEditor::applyGradeLab()

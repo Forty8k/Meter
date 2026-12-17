@@ -180,6 +180,7 @@ struct AirwindowsMeter : public juce::Component
     juce::String totalPackage = juce::String();
     juce::String bonusScore = juce::String();
     double scoreNub = 0.0; //Meter 0.5.9 on: the score as 0-1 (Chris draws it as a dot on the moving line); 0 before 0.5.9
+    double cumulativeUp = 0.0000001, durationUp = 0.0000001; bool indicateUp = false; float animateUp = 64.0f; //Meter 0.6.0 on: steady score building (nub size, brightness, pulse)
     juce::String hintTextMore[3];
     juce::String hintTextLess[3];
     juce::String hintText[3]; //per-meter hints, drawn in each meter's top strip: zero crosses, peaks, slews

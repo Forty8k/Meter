@@ -978,7 +978,16 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             g.fillRect((int)dataPosition-1, stripFrom, 3, stripTo - stripFrom);
         }
     }
-    if (chrisVersion >= 509) { //Chris's score nub (0.5.9): a dot on the moving line, higher = further into the score zone, filled with the tone colour
+    if (chrisVersion >= 602) { //Chris's score nub (0.6.2): higher = further into the score zone; it grows and brightens the more steadily the score builds,
+        //and pulses each time it rises. His sizes and positions; his black outline is white on the dark skin so it shows.
+        const float scoreFactor = (float)pow(cumulativeUp/durationUp, 2.0);
+        const float scaleNub = sqrt(vS*animateUp*scoreFactor);
+        const float nubY = (float)(getHeight()*(1.0-scoreNub))-(scaleNub*0.618f)+sqrt(128.0f*vS)+(20.0f*vS);
+        g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
+        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
+        g.setColour(dark ? juce::Colours::white.withAlpha(0.85f) : juce::Colours::black);
+        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, sqrt(vS)*1.618f);
+    } else if (chrisVersion >= 509) { //Chris's score nub (0.5.9): a dot on the moving line, higher = further into the score zone, filled with the tone colour
         const float scaleNub = sqrt(vS*64.0f);
         const float nubY = (float)(getHeight()*(1.0-scoreNub));
         g.setColour(backdropColour);

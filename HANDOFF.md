@@ -4,6 +4,12 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## LATEST: 17 Dec 2026, Meter 0.6.2 (Opus)
+- chris/0.6.2-da4dace added, generator run: Current.h on 0.6.2, kChrisVersion 602, VERSION 0.6.2.
+- His changes since 0.5.9: every track gets a number (1-100) with a "+" for a steadily building score (0.6.0); harder to stay at 1 (0.6.1); the nub grows and
+  brightens with steady building and pulses as it rises (0.6.2). meterDARK copies the new state in takeScores and draws the 0.6.2 nub (white outline on dark).
+- Not checked on a real screen yet.
+
 ## LATEST: 12 Dec 2026, Meter 0.5.9 (Opus)
 - chris/0.5.9-d2e899e added, generator run: Current.h on 0.5.9, kChrisVersion 509, VERSION 0.5.9. ChrisMix.h stub: fillEllipse/drawEllipse no-ops.
 - 0.5.9: a number for nearly every track (no A-balance gate), and a "score nub": a dot on the moving line at height = score (0-1). meterDARK draws the nub
@@ -33,7 +39,7 @@ never merge into `main`, never hand-edit generated files.
 - Every new setting: 0 / off = stock Chris, except the 96 kHz rate which is on by default (his choice).
 
 ## meterDARK (plugin) - what it is now
-- Skin over Chris's Meter 0.5.9 (0.5.5 to 0.5.8 also kept; `python3 tools/make_chris_layer.py <id>` picks another): dark mode with correct colours (including 0.5.6's new lines),
+- Skin over Chris's Meter 0.6.2 (0.5.5 to 0.5.9 also kept; `python3 tools/make_chris_layer.py <id>` picks another): dark mode with correct colours (including 0.5.6's new lines),
   per-meter tone bars with coloured playheads, legend on the main tone bar, display-only peak and slew trims (0 to -24 dB, never touch scoring).
 - Fixed: grades depended on window size -> scoring always runs at the default 1058x698 meter area, off screen.
 - Fixed: identical audio at different sample rates graded differently (Chris's slew = sample step x rate, peak = highest sample).
