@@ -2,7 +2,7 @@ METER MDark ANALYSER - HOW TO
 ===========================
 
 What it does
-  Runs every version of the ORIGINAL Airwindows Meter it knows (0.5.5, 0.5.6, 0.5.7, 0.5.8, 0.5.9 ...) over a track, once, much faster than
+  Runs every version of the ORIGINAL Airwindows Meter it knows (0.5.5 ... 0.5.9, 0.6.0, 0.6.2 ...) over a track, once, much faster than
   real time and with no DAW, and keeps what each one sees and grades in a library folder. Your own Meter tweaks play no
   part in it, so the data never goes out of date: any gauge, grade or hint can be worked out again later from the library.
   When Chris publishes a new Meter, a new analyser build with it appears automatically (see "Updates" below).
@@ -228,7 +228,7 @@ gradeLAB -> meterDARK
     Under ADVANCED > CHECKS: "Level test" (the readings should not change when a track is played quieter) and "Measure low end" (does the tone reading follow the real low end?).
     The chart after "Measure low end" reads each track's stored fine data (not the audio files, so it works with the files moved; tracks from a shared pack have none). Each dot is a track:
     across = measured low-end share, up = tone reading; dots rising left to right = it follows; r near 1 = closely. If it cannot be drawn, it says why.
-  gradeLAB: a Meter version box at the top (0.5.5 / 0.5.6 / 0.5.7 / 0.5.8 / 0.5.9). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
+  gradeLAB: a Meter version box at the top (0.5.5 to 0.6.2). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
     Export to meterDARK writes that version's id; a meterDARK built on another version ignores the file. "Use replay blocks" scores from each track's compact replay copy (the 16-bit window data
     inside its lean record) instead of the full stored data; needed for tracks shared with you in packs, the same grades for your own.
 
@@ -260,3 +260,8 @@ gradeLAB -> meterDARK
     Its scoring change undoes 0.5.8's gate: nearly every track now gets a number (1 to 99) whatever its balance letter, and the directions always show.
     So numbers are back for B/C-balanced tracks, and the number alone now ranks the whole library. 0.5.9 is the newest (default in the version boxes and LABs);
     pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.
+  Meter 0.6.0 and 0.6.2 (17 Dec 2026): both measure exactly like 0.5.6 (grades come from the stored data, no audio read).
+    0.6.0: every track gets a number (now 1 to 100), and a "+" in front (+30-Abbd) when the score kept building steadily through the track.
+    0.6.1 / 0.6.2: the score is harder to keep at the very top (Chris: "harder to stay stuck at 1"), so expect numbers to drop a little. 0.6.2 only changes how the
+    nub on the moving line is drawn, so 0.6.1 grades are identical to 0.6.2 and are not listed separately. Sorting puts +30 just before 30.
+    0.6.2 is the newest (default in the version boxes and LABs); pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.

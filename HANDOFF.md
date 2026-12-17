@@ -12,6 +12,16 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
+## LATEST (round 8): 17 Dec 2026, Meter 0.6.0 + 0.6.2, Opus. analyser + meterdark.
+- Versions cleaned up: a "meter-update-bot" had added `0.5.9-30ecb15` (same scoring as 0.5.9-d2e899e: only the JUCE 9 editor line differs) and `0.6.0-f38e6ff`
+  (Chris's VERSION file still said 0.6.0, but f38e6ff is the v0.6.1 tag). Both removed. Now: 0.5.5, 0.5.6, 0.5.7, 0.5.8, 0.5.9-d2e899e, 0.6.0-36039b3 (tag v0.6.0),
+  0.6.2-da4dace (tag v0.6.2). Use the TAG's version, not the VERSION file. v0.6.1 (f38e6ff) scores exactly like 0.6.2 (0.6.2 only redraws the nub): not listed.
+  The bot is not in this repo's workflows (probably a scheduled task elsewhere); it labels by VERSION file and adds upstream HEAD, so watch for duplicates.
+- Scoring: 0.6.0 shows a number always (1..100) and prefixes "+" when cumulativeUp*1.1 >= durationUp (steady build); 0.6.1 caps cumulativePlus at 1.1x
+  durationPlus (was 1.618x). GradeRank: gradeNumber skips "+", gradePlus(), compareGradeText puts +N before N; Filters bonus box 1..100; selftest cases.
+- meterDARK on 0.6.2 (kChrisVersion 602): takeScores copies cumulativeUp/durationUp/indicateUp/animateUp; nub drawn as Chris 0.6.2 (size sqrt(vS*animateUp*factor),
+  brightens to grey/white with factor) with a white outline on the dark skin. 0.5.9-style nub kept for kChrisVersion 509..601.
+
 ## LATEST (round 7): 12 Dec 2026, Meter 0.5.9 (d2e899e), Opus. analyser + meterdark.
 - Upstream (d2e899e "Score numbers and a score nub"; the JUCE 9.0.7 / Pamplejuce commits around it change only Chris's build + one editor line using the JUCE 9
   trackProperties API, which neither generator extracts, so our JUCE 8 pin stays). Scoring: the A-balance gate of 0.5.8 is gone: number = 100-(int)min(x*100,99),

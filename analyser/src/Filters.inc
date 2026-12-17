@@ -284,7 +284,7 @@ private:
                 for (size_t k = 0; k < scale.size(); ++k) value.addItem(juce::String(scale[k]), (int)k + 1);
                 return;
             }
-            if (t == 5) {for (int k = 1; k <= 99; ++k) value.addItem(juce::String(k), k); return;}
+            if (t == 5) {for (int k = 1; k <= 100; ++k) value.addItem(juce::String(k), k); return;}
             if (!owner.valuesFor) return;
             const auto vals = owner.valuesFor(key);
             for (int k = 0; k < vals.size() && k < 400; ++k) value.addItem(vals[k], k + 1);

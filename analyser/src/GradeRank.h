@@ -1,6 +1,8 @@
 // Ranking of the parts of a grade, for filtering. Pure C++ (no JUCE) so the self-test can check it.
 //
-// A grade like  30-Abbd  is: bonus number (LOWER is better, often absent; 1-80 up to Meter 0.5.7, 1-99 from 0.5.8 and only with an A balance), overall letter (A best ... Z worst), then authority, power, detail.
+// A grade like  30-Abbd  is: bonus number (LOWER is better, often absent; 1-80 up to Meter 0.5.7, 1-99 from 0.5.8 and only with an A balance; 1-100 on nearly every
+// track from 0.5.9/0.6.0), overall letter (A best ... Z worst), then authority, power, detail. From Meter 0.6.0 a "+" can lead (+30-Abbd): the score kept
+// building steadily (Chris: "a plus for successful slow score builds").
 // Each of authority / power / detail is ONE ordered scale: lowercase little ... plenty (b, a), then capitals A, B, C ... (exceptionally strong).
 // The Meter versions start and stop their scales at different letters (0.5.5 authority runs s...J, 0.5.6 runs p...M; detail starts at v or t), but the middle is the
 // same, so every sub-grade letter gets ONE rank that does not depend on the version:  ... c = -2, b = -1, a = 0, A = 1, B = 2, C = 3 ...  Higher is better.
@@ -77,19 +79,27 @@ inline std::string legacySubGradeLetter(const std::string& field, int value) {
 // the bonus number SHOWN in a grade ("30-Abbd" -> 30), 0 when it has none. Use this, not bonus_value: bonus_value is the number before the
 // original decides whether to show it, and which numbers it shows depends on the Meter version.
 inline int gradeNumber(const std::string& grade) {
-    const std::string g = gradeTrim(grade);
+    std::string g = gradeTrim(grade);
+    if (!g.empty() && g[0] == '+') g = g.substr(1);
     size_t i = 0; while (i < g.size() && std::isdigit((unsigned char)g[i])) ++i;
     return (i > 0 && i < g.size() && g[i] == '-') ? std::atoi(g.substr(0, i).c_str()) : 0;
 }
 
+// the "+" of Meter 0.6.0 on (+30-Abbd): the score kept building steadily
+inline bool gradePlus(const std::string& grade) { const std::string g = gradeTrim(grade); return !g.empty() && g[0] == '+'; }
+
 // ---- Sorting grades by their TEXT, the way Chris does in a Finder column (21 Oct).
 // compareGradeText: < 0 if a sorts above b (best first), > 0 if below, 0 if the same.
 //  - the bonus number (before the "-") counts as a NUMBER: 1 before 2 before 10 before 80; a grade with a number comes before one without
+//  - the same number: a "+" (0.6.0 on) first
 //  - then the letters left to right, case-insensitive (A before B)
 //  - only if the letters are equal ignoring case: a capital comes before a lowercase letter at the first difference (A is stronger than a)
 // An empty grade is "not graded": see compareGradeTextDir, which keeps it last in both directions.
 inline int compareGradeText(const std::string& a0, const std::string& b0) {
-    const std::string a = gradeTrim(a0), b = gradeTrim(b0);
+    std::string a = gradeTrim(a0), b = gradeTrim(b0);
+    const bool pa = !a.empty() && a[0] == '+', pb = !b.empty() && b[0] == '+';
+    if (pa) a = a.substr(1);
+    if (pb) b = b.substr(1);
     auto split = [](const std::string& s, long& num, std::string& letters) {
         size_t i = 0; while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
         num = -1;
@@ -100,6 +110,7 @@ inline int compareGradeText(const std::string& a0, const std::string& b0) {
     split(a, na, la); split(b, nb, lb);
     if ((na >= 0) != (nb >= 0)) return na >= 0 ? -1 : 1;
     if (na != nb) return na < nb ? -1 : 1;
+    if (pa != pb) return pa ? -1 : 1;
     const size_t n = la.size() < lb.size() ? la.size() : lb.size();
     for (size_t i = 0; i < n; ++i) {
         const int x = std::tolower((unsigned char)la[i]), y = std::tolower((unsigned char)lb[i]);

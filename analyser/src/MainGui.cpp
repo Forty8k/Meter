@@ -913,7 +913,8 @@ private:
     void showHowToRead() {
         const juce::String t =
             "A grade like  30-Abbd  reads left to right:\n\n"
-            "30-   THE NUMBER: 1 is best. Meter 0.5.9: nearly every track gets one (1 to 99), whatever the balance; the directions always show too.\n"
+            "30-   THE NUMBER: 1 is best. Meter 0.5.9 on: nearly every track gets one (1 to 100), whatever the balance; the directions always show too.\n"
+            "+30-  Meter 0.6.0 on: a + in front = the score kept building steadily through the track (Chris: 'a plus for successful slow score builds').\n"
             "      (0.5.8: 1 to 99, only with balance A. Up to 0.5.7: Chris's 'double top 40', 1 to 80, whatever the balance.)\n"
             "      No number means the track is outside it: compare those by their letter.\n\n"
             "A     THE LETTER: how well BALANCED the three meters are with each other. A is best, Z is worst.\n\n"
