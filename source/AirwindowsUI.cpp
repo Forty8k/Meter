@@ -978,7 +978,21 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             g.fillRect((int)dataPosition-1, stripFrom, 3, stripTo - stripFrom);
         }
     }
-    if (chrisVersion >= 602) { //Chris's score nub (0.6.2): higher = further into the score zone; it grows and brightens the more steadily the score builds,
+    if (chrisVersion >= 603) { //Chris's score nub (0.6.3): sits just below the score height, grows and brightens the more steadily the score builds,
+        //and shows a white inner ring each time it rises. His sizes and positions; his black outer ring is a mid grey on the dark skin so it shows.
+        const float scoreFactor = (float)pow(cumulativeUp/durationUp, 2.0);
+        const float scaleNub = sqrt(vS*animateUp*scoreFactor);
+        const float nubY = (float)(getHeight()*(1.0-scoreNub))+(22.0f*vS);
+        g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
+        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
+        if (indicateUp) {
+            const float workPlz = 0.875f;
+            g.setColour(juce::Colours::white);
+            g.drawEllipse((float)dataPosition-(scaleNub*workPlz), nubY+(scaleNub*(1.0f-workPlz)), scaleNub*2.0f*workPlz, scaleNub*2.0f*workPlz, sqrt(vS)*1.618f);
+        }
+        g.setColour(dark ? juce::Colour(0xff8a8a8a) : juce::Colours::black);
+        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, sqrt(vS)*1.618f);
+    } else if (chrisVersion >= 602) { //Chris's score nub (0.6.2): higher = further into the score zone; it grows and brightens the more steadily the score builds,
         //and pulses each time it rises. His sizes and positions; his black outline is white on the dark skin so it shows.
         const float scoreFactor = (float)pow(cumulativeUp/durationUp, 2.0);
         const float scaleNub = sqrt(vS*animateUp*scoreFactor);
