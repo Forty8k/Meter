@@ -265,3 +265,4 @@ gradeLAB -> meterDARK
     0.6.1 / 0.6.2: the score is harder to keep at the very top (Chris: "harder to stay stuck at 1"), so expect numbers to drop a little. 0.6.2 only changes how the
     nub on the moving line is drawn, so 0.6.1 grades are identical to 0.6.2 and are not listed separately. Sorting puts +30 just before 30.
     0.6.2 is the newest (default in the version boxes and LABs); pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.
+  Meter 0.6.3 (21 Dec 2026): only changes how the nub on the moving line is drawn; its grades are identical to 0.6.2, so 0.6.2 stays the newest version here.
