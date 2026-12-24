@@ -988,7 +988,8 @@ private:
         juce::String t;
         bool y, u;
         for (auto& c : cols) {const auto v = display(r, c, y, u); if (v.isNotEmpty()) t << c.header << ":  " << v << (y ? "   (yours)" : "") << "\n";}
-        for (auto& v : mdark::Library::versionIds()) {
+        auto newestFirst = mdark::Library::versionIds(); std::reverse(newestFirst.begin(), newestFirst.end());
+        for (auto& v : newestFirst) {
             auto gt = grades.find(v); auto rt = gradeRow.find(v);
             if (gt == grades.end() || rt == gradeRow.end()) continue;
             auto it = rt->second.find(r.id);

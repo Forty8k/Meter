@@ -213,7 +213,8 @@ public:
             add("Format", fromIndex("format") + (fromIndex("lossy") == "yes" ? "  (LOSSY)" : "") + ", " + fromIndex("channels") + " ch");
             add("Added", fromIndex("analysed").upToFirstOccurrenceOf("T", false, false));
         }
-        for (auto& v : mdark::Library::versionIds()) {
+        auto newestFirst = mdark::Library::versionIds(); std::reverse(newestFirst.begin(), newestFirst.end()); //the list is cut off where the space ends
+        for (auto& v : newestFirst) {
             auto gt = factsGrades.find(v); auto rt = factsGradeRow.find(v);
             if (gt == factsGrades.end() || rt == factsGradeRow.end()) continue;
             auto r = rt->second.find(it.id); if (r == rt->second.end()) continue;
