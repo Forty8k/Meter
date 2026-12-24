@@ -38,18 +38,6 @@ struct AnalyseOutcome {
 
 struct CustomColumn { juce::String key, name; bool numeric = false; };
 
-// How loud the audio is taken to be when a track is graded (the same three modes as meterDARK): 0 original = as the file is; 1 normalised = a fixed gain from
-// "input at" to "score as if at"; 2 mix = a floating gain that keeps the running peak ceiling at -1 dBFS (the plugin's maths).
-struct LevelMode {
-    int mode = 0; double inLufs = -14.0, asLufs = -11.0;
-    juce::String key() const { return mode == 1 ? "N" + juce::String(juce::roundToInt(inLufs)) + "_" + juce::String(juce::roundToInt(asLufs)) : mode == 2 ? juce::String("M") : juce::String(); }
-    juce::String suffix() const { return mode == 1 ? "N" : mode == 2 ? "M" : ""; }
-    juce::String mark(const juce::String& grade) const { return grade.trim().isEmpty() ? juce::String() : grade + suffix(); } // no grade stays blank (0.6.4 on: a lone "M" would read as a letter)
-    double gain() const { return std::pow(10.0, (asLufs - inLufs)/20.0); }
-    bool operator==(const LevelMode& o) const { return key() == o.key(); }
-    bool operator!=(const LevelMode& o) const { return !(*this == o); }
-};
-
 // What changed in the library, told to whoever listens (the TrackStore) at the moment it is written, with the data itself, so nothing has to be read back from disk.
 struct ChangeNote {
     enum Kind { IndexRow,      // a track's row in index.csv was added or replaced: id, header, cells
@@ -96,10 +84,11 @@ public:
     // rate = 44100 or 96000: the same audio converted to that rate first (tracks that already are at that rate answer from their own grades).
     Table grades(const juce::String& versionId, int rate = 0);
     Table gradeFile(const juce::String& versionId, int rate = 0); // exactly what grades-<version>[@rate].csv holds (no merging); the TrackStore reads this once
-    // The same, graded in a level mode by replaying the stored windows with the mode's gain (no audio needed). Results are kept in levelgrades-*.csv and only
-    // missing or out-of-date tracks are worked out (several cores). compute = false returns what is already kept and counts the rest in *missing.
-    Table levelGrades(const juce::String& versionId, int rate, const LevelMode& lm, bool compute, std::function<bool()> shouldStop = {},
-                      std::function<void(int done, int total)> progress = {}, int* missing = nullptr);
+    // LEVEL-MATCHED GRADES (what every tab shows unless you pick "as the file is"): the same music gets the same grade however loud the file is. They are kept in
+    // grades-<version>~matched.csv, which the functions here know as "rate" kMatched. Worked out from the stored windows (96 kHz ones where there are any, else the file's own), never from the audio.
+    static constexpr int kMatched = 1;
+    // Works out the ones still missing in any version, on several cores. only = just these tracks, worked out again even if they have them. Returns how many tracks.
+    int matchLevels(std::function<bool()> shouldStop = {}, std::function<void(int done, int total, const juce::String& file)> progress = {}, const std::vector<juce::String>& only = {});
     static juce::String versionIdOf(const juce::String& version); // "0.6.5" -> "0.6.5-e006fcd" ("" if unknown)
     static const std::vector<int>& anchorRates();       // the converted rates every track is also scanned at: 44100, 96000
     static std::vector<juce::String> versionIds();      // every Meter version the analyser has, oldest first
@@ -146,7 +135,7 @@ private:
     // many rows of one grades file in ONE read + write (a row per track still sends its own change note)
     void putGradeRows(const juce::String& vid, int rate, const std::vector<std::pair<juce::String, OriginalResult>>& rows);
     juce::File gradesFile(const juce::String& vid, int rate = 0) const;
-    juce::File levelGradesFile(const juce::String& vid, int rate, const LevelMode& lm) const;
+    int fillOldRows(std::function<bool()> shouldStop, std::function<void(int, int, const juce::String&)> progress); // upgradeOldRows without the level matching
     juce::File rateCoreFile(const juce::String& id, const juce::String& vid, int rate) const;
     juce::File coreFile(const juce::String& id, const juce::String& vid) const;   // the window data at the file's own rate, plain CSV (written until 24 Dec 2026)
     juce::File coreFileGz(const juce::String& id, const juce::String& vid) const; // the same CSV, gzip compressed (about a third of the size): what is written now. Read first when both exist

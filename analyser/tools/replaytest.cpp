@@ -1,5 +1,5 @@
-// Replay-with-gain test: the Library/Lab level modes score a track by scaling its STORED windows. Is that the same as really scaling the audio first?
-// For synthetic music-like tracks and every Meter version: gains 0, -6 ... -24 dB (and +6, +12), plus the "mix" mode. Prints the grade both ways and the
+// Replay-with-gain test: level-matched grades come from scaling its STORED windows. Is that the same as really scaling the audio first?
+// For synthetic music-like tracks and every Meter version: gains 0, -6 ... -24 dB (and +6, +12), and the level matching (which must be exact). Prints the grade both ways and the
 // differences in letter, bonus, power, detail and authority. Chris's slew line has an absolute threshold, so BSLW/DSLW cannot scale exactly.
 #include "../src/OriginalScorer.h"
 #include "../src/LabHints.h"
@@ -14,6 +14,7 @@ struct Maker { const char* name; std::function<void(double, float&, float&, std:
 
 int main()
 {
+    int matchCases = 0, matchSame = 0;
     const double sr = 44100.0, tau = 6.283185307179586;
     const long n = (long)(30*sr);
     std::normal_distribution<float> nd(0, 1);
@@ -57,22 +58,24 @@ int main()
                 char lab[16]; snprintf(lab, sizeof lab, "%+.0f dB", db);
                 doOne(lab, [&](std::vector<float>& l, std::vector<float>& r) { for (auto& x : l) x = (float)(x*gain); for (auto& x : r) x = (float)(x*gain); }, scaleWindows(names, core, db));
             }
-            { //mix: the plugin's floating gain on the audio (64-sample stretches) against the gain worked out from the stored windows
-                std::vector<double> none;
-                doOne("mix", [&](std::vector<float>& l, std::vector<float>& r) {
-                    double ceiling = 0, hold = 0;
-                    for (size_t s = 0; s < l.size(); s += 64) {
-                        const size_t c = std::min<size_t>(64, l.size() - s); float pk = 0;
-                        for (size_t i = 0; i < c; ++i) pk = std::max(pk, std::max(std::fabs(l[s + i]), std::fabs(r[s + i])));
-                        if (pk > ceiling) {ceiling = pk; hold = 8.0*sr;} else if (hold > 0) hold -= (double)c; else ceiling *= std::exp(-(double)c/(20.0*sr));
-                        const double gm = std::min(15.848931924611133, std::max(0.1, 0.8912509381337456/std::max(ceiling, 1.0e-9)));
-                        for (size_t i = 0; i < c; ++i) {l[s + i] = (float)(l[s + i]*gm); r[s + i] = (float)(r[s + i]*gm);}
-                    }
-                }, scaleWindowsEach(names, core, mixWindowGains(names, core, sr)));
+            if (mv.sameWindowsAs.empty()) { //(versions that measure alike are one case) LEVEL MATCHING: the same audio really turned down and measured again must get the very same grade once matched
+                const OriginalResult want = gradeWindows(mv, sr, names, core, true);
+                for (double db : {-3.0, -18.0, -36.0}) {
+                    float top = 0; for (size_t i = 0; i < L.size(); ++i) top = std::max(top, std::max(std::fabs(L[i]), std::fabs(R[i])));
+                    if (20.0*std::log10((double)top) + db < -36.0) continue; //peaks this low are past the matching's limit (+40 dB) on purpose: near-silence is not blown up
+                    const float gain = (float)std::pow(10.0, db/20.0);
+                    std::vector<float> l = L, r = R; for (auto& x : l) x *= gain; for (auto& x : r) x *= gain;
+                    auto run = mv.create(sr, 1); run->process(l.data(), r.data(), (int)l.size());
+                    const OriginalResult got = gradeWindows(mv, sr, run->names, run->core, true);
+                    ++matchCases; if (got.grade == want.grade && std::fabs(got.letterValue - want.letterValue) < 0.1) ++matchSame;
+                    else printf("  MATCHED GRADE MOVED at %+.0f dB, Meter %s, %s: %s -> %s (letter value %.3f -> %.3f)\n", db, mv.version.c_str(), m.name, want.grade.c_str(), got.grade.c_str(), want.letterValue, got.letterValue);
+                }
             }
         }
     }
     printf("\nreplay vs really scaled audio: %d cases, identical grade text in %d. Largest differences: letter %.2f, power %.2f, detail %.2f, authority %.2f, bonus %.0f\n",
            cases, gradeSame, worstLetter, worstPower, worstDetail, worstAuth, worstBonus);
+    printf("level matching: %d of %d turned-down copies kept their grade\n", matchSame, matchCases);
+    if (matchSame != matchCases || matchCases == 0) return 1;
     return (worstLetter < 0.3 && worstPower < 0.3 && worstDetail < 0.3 && worstAuth < 0.3) ? 0 : 1;
 }

@@ -52,8 +52,8 @@ public:
     std::map<juce::String, juce::String> userValuesOf(const juce::String& id) const;
     std::vector<CustomColumn> customColumns() const;
     Table nativeGrades(const juce::String& versionId) const;   // as the files have it
-    Table readings(const juce::String& versionId) const;
-    bool readingRow(const juce::String& versionId, const juce::String& id, juce::StringArray& row, juce::StringArray* header = nullptr) const; // one track's reading (96 kHz, else native)       // with the audio converted to 96 kHz; a track not rescanned yet: as the file has it (what the tabs show)
+    Table readings(const juce::String& versionId, bool matched) const;   // matched: the level-matched grades (a track they are not worked out for yet is left out); else as the file is
+    bool readingRow(const juce::String& versionId, const juce::String& id, bool matched, juce::StringArray& row, juce::StringArray* header = nullptr) const; // one track's reading (96 kHz, else native)       // with the audio converted to 96 kHz; a track not rescanned yet: as the file has it (what the tabs show)
 
     // ---- lean records and shared records: read when first asked, then kept
     std::shared_ptr<const LeanRecord> lean(const juce::String& id);     // null when the track has none yet
@@ -82,7 +82,7 @@ private:
     Table indexT; std::map<juce::String, size_t> rowOf;
     std::map<juce::String, std::map<juce::String, juce::String>> user;
     std::vector<CustomColumn> customs;
-    struct GradeSet { juce::StringArray header; std::map<juce::String, juce::StringArray> nat, r96; };
+    struct GradeSet { juce::StringArray header; std::map<juce::String, juce::StringArray> nat, r96, matched; };
     std::map<juce::String, GradeSet> grade;            // per Meter version
     std::map<juce::String, std::shared_ptr<const LeanRecord>> leanKept, sharedKept;   // a null pointer = looked, none there
     std::vector<juce::String> sharedList; bool sharedListKnown = false;

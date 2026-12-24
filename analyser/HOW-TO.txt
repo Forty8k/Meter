@@ -74,6 +74,11 @@ Rescan library...  (Add tracks tab)
   From the command line: meterDARKAnalyserCLI --library <folder> --rescan
 
 Meter versions
+  "level-matched / as the file is" (next to "compare with"): level-matched is the default. Every track is graded as if its own
+    recent peaks sat at -1 dBFS, so turning a file up or down does not change its grade. Losing dynamics still does. "As the file is"
+    shows what Chris's Meter gives the file at its own volume. Every tab follows this choice, and meterDARK works the same way.
+    Limits: files whose peaks sit below about -40 dBFS are not lifted all the way, and Chris's extra penalty for clipping at full scale
+    does not apply when matched (what clipping did to the sound still counts). After updating, press "Build records" once so the tone bars match too.
   "Grades from" chooses which original Meter's grades the Library shows (the newest by default). "compare with" adds a
   second Grade column from another version, so you can see what a new version changed.
   When the analyser gains a new Meter version, every track is updated for it automatically when you open the app. If that

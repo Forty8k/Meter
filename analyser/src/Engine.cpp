@@ -164,7 +164,7 @@ void Library::putIndexRow(const juce::StringArray& cells)
 static const char* kGradeHeader[] = {"id", "grade", "letter", "bonus", "authority", "power", "detail", "directions_main", "directions_end",
     "authority_value", "power_value", "detail_value", "letter_value", "bonus_value", "windows", "scored"};
 
-juce::File Library::gradesFile(const juce::String& vid, int rate) const { return folder.getChildFile("grades-" + vid + (rate > 0 ? "@" + juce::String(rate) : juce::String()) + ".csv"); }
+juce::File Library::gradesFile(const juce::String& vid, int rate) const { return folder.getChildFile("grades-" + vid + (rate == kMatched ? juce::String("~matched") : rate > 0 ? "@" + juce::String(rate) : juce::String()) + ".csv"); }
 juce::File Library::rateCoreFile(const juce::String& id, const juce::String& vid, int rate) const { return folder.getChildFile("tracks").getChildFile(id + ".core-" + vid + "@" + juce::String(rate) + ".f32.gz"); }
 
 const std::vector<int>& Library::anchorRates() { static const std::vector<int> r{44100, 96000}; return r; }
@@ -243,73 +243,64 @@ Table Library::grades(const juce::String& vid, int rate)
     return r;
 }
 
-juce::File Library::levelGradesFile(const juce::String& vid, int rate, const LevelMode& lm) const
+int Library::matchLevels(std::function<bool()> shouldStop, std::function<void(int, int, const juce::String&)> progress, const std::vector<juce::String>& only)
 {
-    return folder.getChildFile("levelgrades-" + vid + (rate > 0 ? "@" + juce::String(rate) : juce::String()) + "~" + lm.key() + ".csv");
-}
-
-Table Library::levelGrades(const juce::String& vid, int rate, const LevelMode& lm, bool compute, std::function<bool()> shouldStop, std::function<void(int, int)> progress, int* missing)
-{
-    if (lm.mode == 0) {if (missing) *missing = 0; return grades(vid, rate);}
-    const Table base = grades(vid, rate);
-    Table cache;
-    { const juce::ScopedLock sl(lock); cache.load(levelGradesFile(vid, rate, lm)); }
-    juce::StringArray want; for (auto c : kGradeHeader) want.add(c);
-    if (cache.header != want) {cache = Table(); cache.header = want;}
-    std::map<juce::String, size_t> have;
-    for (size_t i = 0; i < cache.rows.size(); ++i) have[cache.get(i, "id")] = i;
-    Table out; out.header = want;
-    std::vector<size_t> todo; //base rows that need working out: not kept yet, or graded again since
-    for (size_t r = 0; r < base.rows.size(); ++r) {
-        auto it = have.find(base.get(r, "id"));
-        if (it != have.end() && cache.get(it->second, "scored") == base.get(r, "scored")) out.rows.push_back(cache.rows[it->second]);
-        else todo.push_back(r);
+    const Table t = index();
+    const std::set<juce::String> wanted(only.begin(), only.end());
+    std::map<juce::String, std::set<juce::String>> have;
+    if (only.empty()) for (auto& v : versionIds()) { const Table g = gradeFile(v, kMatched); for (size_t r = 0; r < g.rows.size(); ++r) have[v].insert(g.get(r, "id")); }
+    struct Job { size_t row; std::vector<juce::String> missing; };
+    std::vector<Job> jobs;
+    for (size_t r = 0; r < t.rows.size(); ++r) {
+        const juce::String id = t.get(r, "id");
+        if (!only.empty() && !wanted.count(id)) continue;
+        Job j{r, {}};
+        for (auto& v : versionIds()) if (!have[v].count(id)) j.missing.push_back(v);
+        if (!j.missing.empty()) jobs.push_back(j);
     }
-    if (missing) *missing = (int)todo.size();
-    if (!compute || todo.empty()) return out;
-    Table idx = index();
-    std::map<juce::String, double> srOf;
-    for (size_t i = 0; i < idx.rows.size(); ++i) srOf[idx.get(i, "id")] = idx.get(i, "sample_rate").getDoubleValue();
-    const MeterVersion* mv = findMeterVersion(vid.toStdString());
-    if (mv == nullptr) return out;
-    std::atomic<int> next{0}, done{0};
-    juce::CriticalSection mine;
-    std::vector<juce::StringArray> made;
+    if (jobs.empty()) return 0;
+    using Pending = std::map<juce::String, std::vector<std::pair<juce::String, OriginalResult>>>;
+    juce::CriticalSection pendLock; Pending pending; size_t pendingCount = 0;
+    auto flush = [&](bool all) { //a few hundred rows at a time: each grades file is read and written once per batch
+        Pending out;
+        { const juce::ScopedLock pl(pendLock); if (!all && pendingCount < 300) return; out.swap(pending); pendingCount = 0; }
+        for (auto& kv : out) putGradeRows(kv.first, kMatched, kv.second);
+    };
+    std::atomic<int> next{0}, done{0}, changed{0};
     auto work = [&] {
-        for (int k; (k = next++) < (int)todo.size();) {
+        for (int k; (k = next++) < (int)jobs.size();) {
             if (shouldStop && shouldStop()) return;
-            const size_t r = todo[(size_t)k];
-            const juce::String id = base.get(r, "id");
-            std::vector<std::string> names; std::vector<float> values;
-            if (readCoreAt(id, vid, rate, names, values) && !names.empty()) {
-                const double sr = rate > 0 ? (double)rate : srOf[id];
-                const std::vector<float> scaled = lm.mode == 1 ? scaleWindows(names, values, 20.0*std::log10(lm.gain()))
-                                                               : scaleWindowsEach(names, values, mixWindowGains(names, values, sr));
-                auto run = mv->create(sr, 1);
-                for (size_t w = 0; w + names.size() <= scaled.size(); w += names.size()) run->feedWindow(names, &scaled[w]);
-                const OriginalResult o = run->result();
-                const juce::StringArray cells{id, lm.mark(juce::String(o.grade)), juce::String(o.letter), juce::String(o.bonus), juce::String(o.authority), juce::String(o.power),
-                    juce::String(o.detail), juce::String(o.directionsMain), juce::String(o.directions), num(o.bassPrevGrade, 3), num(o.peakPrevGrade, 3), num(o.slewPrevGrade, 3),
-                    num(o.letterValue, 3), juce::String(o.bonusValue), juce::String((int)o.windows), base.get(r, "scored")};
-                const juce::ScopedLock sl(mine); made.push_back(cells);
+            const Job& j = jobs[(size_t)k];
+            const juce::String id = t.get(j.row, "id");
+            juce::String readFor; std::vector<std::string> names; std::vector<float> values; double sr = 96000.0; //versions that measure alike share one read
+            bool any = false;
+            for (auto& v : j.missing) {
+                const juce::String src = windowSource(v);
+                if (src != readFor) {
+                    readFor = src; names.clear(); values.clear(); sr = 96000.0;
+                    if (!readCoreAt(id, v, 96000, names, values) || names.empty()) {
+                        sr = t.get(j.row, "sample_rate").getDoubleValue(); if (sr <= 0) sr = 44100.0;
+                        if (!readCore(id, v, names, values)) names.clear();
+                    }
+                    if (!names.empty()) values = levelMatched(names, values);
+                }
+                if (names.empty() || values.empty()) continue; //this version has not measured the track yet
+                const OriginalResult o = gradeWindows(*findMeterVersion(v.toStdString()), sr, names, values, false); //(scaled above, once for all of them)
+                const juce::ScopedLock pl(pendLock); pending[v].push_back({id, o}); ++pendingCount; any = true;
             }
+            flush(false);
+            if (any) ++changed;
             const int d = ++done;
-            if (progress) progress(d, (int)todo.size());
+            if (progress) progress(d, (int)jobs.size(), t.get(j.row, "file"));
         }
     };
-    const int nThreads = juce::jmax(1, (int)std::thread::hardware_concurrency() - 1);
-    std::vector<std::thread> th;
-    for (int i = 0; i < nThreads; ++i) th.emplace_back(work);
-    for (auto& t : th) t.join();
-    { //keep what was worked out (also when stopped half way), then answer with everything fresh
-        for (auto& c : made) {
-            auto it = have.find(c[0]);
-            if (it != have.end()) cache.rows[it->second] = c; else {have[c[0]] = cache.rows.size(); cache.rows.push_back(c);}
-            out.rows.push_back(c);
-        }
-        const juce::ScopedLock sl(lock); cache.save(levelGradesFile(vid, rate, lm));
-    }
-    return out;
+    const int threads = jobs.size() < 2 ? 1 : juce::jlimit(1, 8, (int)std::thread::hardware_concurrency() - 1);
+    std::vector<std::thread> pool;
+    for (int i = 1; i < threads; ++i) pool.emplace_back(work);
+    work();
+    for (auto& th : pool) th.join();
+    flush(true);
+    return changed.load();
 }
 
 // f = the .csv.gz file; an older plain .csv of the same data goes once this one is safely written
@@ -585,6 +576,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
                     } else needAudio.push_back(v);
                 }
                 if (!needAudio.empty() && !scanVersions(id, audio, needAudio, progress, shouldStop)) {out.message = "could not read the audio again"; return out;}
+                matchLevels(shouldStop, {}, {id});
                 out.status = AnalyseOutcome::Updated; out.message = "updated with Meter " + juce::String(missing.size() == 1 ? findMeterVersion(missing[0].toStdString())->version : "versions");
                 return out;
             }
@@ -739,6 +731,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
         num(20.0*std::log10(std::max(cap.peakAbs, 1e-12)), 2), num(20.0*std::log10(std::max(cap.truePeakAbs, 1e-12)), 2), num(lufs, 2),
         bpm.bpm > 0 ? num(bpm.bpm, 1) : juce::String(), num(bpm.confidence, 2), juce::String(key.name), num(key.confidence, 3),
         juce::Time::getCurrentTime().toISO8601(true), juce::String(kCaptureVersion), audio.getFullPathName()});
+    matchLevels(shouldStop, {}, {id});
     if (progress) progress(1.0);
     out.status = replacing ? AnalyseOutcome::Updated : AnalyseOutcome::Added;
     const auto& latest = results.back();
@@ -917,8 +910,8 @@ bool Library::removeTrack(const juce::String& id)
     leanFile(id).deleteFile();
     for (auto& v : versionIds()) {
         coreFile(id, v).deleteFile(); coreFileGz(id, v).deleteFile();
-        for (int rate : {0, 44100, 96000}) {
-            if (rate > 0) rateCoreFile(id, v, rate).deleteFile();
+        for (int rate : {0, 44100, 96000, kMatched}) {
+            if (rate > kMatched) rateCoreFile(id, v, rate).deleteFile();
             Table gt; gt.load(gradesFile(v, rate));
             const int gr = gt.findRow("id", id);
             if (gr >= 0) {gt.rows.erase(gt.rows.begin() + gr); gt.save(gradesFile(v, rate));}
@@ -1146,7 +1139,7 @@ Library::LeanReport Library::buildLeanRecords(bool force, bool verify, std::func
             const juce::String id = t.get((size_t)r, "id");
             bool keep = false, nodata = false, mismatch = false; double bytes = 0, bytesReplay = 0;
             bool current = false;
-            if (!force && leanFile(id).existsAsFile()) { LeanRecord old; current = readLean(id, old) && juce::String(old.get("meter_version")) == juce::String(mv->version); } //built with an older Meter: build again
+            if (!force && leanFile(id).existsAsFile()) { LeanRecord old; current = readLean(id, old) && juce::String(old.get("meter_version")) == juce::String(mv->version) && old.get("level") == "matched"; } //built with an older Meter, or before the level matching: build again
             if (current) {
                 keep = true; //already there: only your corrected tags and the audio source can have changed
                 std::vector<std::pair<std::string, std::string>> ch;
@@ -1186,13 +1179,11 @@ Library::LeanReport Library::buildLeanRecords(bool force, bool verify, std::func
                         bytes = (double)packed.size(); bytesReplay = (double)gzipBytes(rec.replay).size();
                         if (verify) { //the replay block must regrade to the stored grade
                             std::vector<std::string> n2; std::vector<float> c2;
-                            auto run = mv->create(sr, 1);
-                            if (unpackWindows(rec.replay, n2, c2) && !n2.empty()) { for (size_t w = 0; w < c2.size()/n2.size(); ++w) run->feedWindow(n2, &c2[w*n2.size()]); mismatch = run->result().grade != rec.get("grade"); }
+                            if (unpackWindows(rec.replay, n2, c2) && !n2.empty()) mismatch = gradeWindows(*mv, sr, n2, c2, true).grade != rec.get("grade");
                             else mismatch = true;
                             if (!mismatch) { // and against the exact data
-                                auto exact = mv->create(sr, 1);
-                                for (size_t w = 0; w < values.size()/names.size(); ++w) exact->feedWindow(names, &values[w*names.size()]);
-                                mismatch = exact->result().grade != rec.get("grade") || exact->result().bonusValue != juce::String(rec.get("bonus_value")).getIntValue();
+                                const OriginalResult exact = gradeWindows(*mv, sr, names, values, true);
+                                mismatch = exact.grade != rec.get("grade") || exact.bonusValue != juce::String(rec.get("bonus_value")).getIntValue();
                             }
                         }
                         leanFile(id).replaceWithData(packed.data(), packed.size());
@@ -1273,6 +1264,15 @@ juce::String Library::versionIdOf(const juce::String& version)
 }
 
 int Library::upgradeOldRows(std::function<bool()> shouldStop, std::function<void(int, int, const juce::String&)> progress)
+{
+    const int n = fillOldRows(shouldStop, progress);
+    const int m = (shouldStop && shouldStop()) ? 0 : matchLevels(shouldStop, progress);
+    //(the kept grades of the retired "normalised" and "mix" modes, replaced by the matched ones)
+    for (auto& f : folder.findChildFiles(juce::File::findFiles, false, "levelgrades-*.csv")) f.deleteFile();
+    return juce::jmax(n, m);
+}
+
+int Library::fillOldRows(std::function<bool()> shouldStop, std::function<void(int, int, const juce::String&)> progress)
 {
     Table t = index();
     if (t.rows.empty()) return 0;
@@ -1428,6 +1428,8 @@ void Library::writeReadme()
         "grades-<version>@44100.csv, @96000.csv   the same, after the audio was converted to that sample rate first (a high-quality\r\n"
         "                       resampler, the same one meterDARK uses). The sample rate of the file changes what Meter reads, so the rate\r\n"
         "                       the Library and the Lab always show the 96 kHz ones. A track already at that rate has no row in these files: its own grades are used.\r\n"
+        "grades-<version>~matched.csv   the same, level-matched: the track graded as if its own recent peaks sat at -1 dBFS, so turning a file up or down does not\r\n"
+        "                       change its grade. This is what the app shows unless you choose \"as the file is\".\r\n"
         "filters.json   your Library filters and saved filter sets.\r\n"
         "tracks/<id>.core-<version>.csv   the original meter's own data: one row per audio window (1882 samples at 44.1 kHz, about 42.7 ms),\r\n"
         "                       the values the plugin sends to its display (peak is square-rooted, as in the plugin). Column names are in the header.\r\n"

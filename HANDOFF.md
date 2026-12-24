@@ -12,7 +12,18 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
-## LATEST (round 9): 24 Dec 2026, Meter 0.6.5 (e006fcd, tag v0.6.5), Opus 5.6. analyser + meterdark.
+## LATEST (round 10): 24 Dec 2026, LEVEL-MATCHED GRADES by default, Opus 5.6. analyser + meterdark.
+- `src/LevelMatch.h` = the plugin's `source/LevelMatch.h` (keep identical). `levelMatched()` and `gradeWindows()` in LabHints. LevelMode, levelGrades, normalised / mix are gone.
+- Kept in grades-<vid>~matched.csv ("rate" `Library::kMatched`): `matchLevels()` after every analyse / rescan, and at the end of upgradeOldRows for whatever is missing. Always from stored windows
+  (96 kHz of the family, else native), never audio. Old levelgrades-*.csv are deleted.
+- TrackStore `readings(v, matched)` / `readingRow(v, id, matched, ...)`; a track without a matched row yet is left out (shows as not graded), never shown with a file-level grade.
+- One choice for every tab: `LibraryView::levelBox` (view.json "level": matched / file). LABs replay with the same choice; labRate() is 96000 for every version when matched.
+- Lean records are built matched (meta level = matched; older ones are rebuilt by "Build records"); peak overlay line stays real level; the replay block keeps the windows as measured.
+  Shared records graded the other way are labelled; the LABs regrade them from their replay block.
+- hintLAB export writes preset version 12 (`pluginVersion`): keep in step with the plugin.
+- Tests: replaytest checks matched grades of really turned-down audio per window family; CI grades one track at 1, 1/2 and 1/8 volume and wants one matched grade.
+
+## (round 9): 24 Dec 2026, Meter 0.6.5 (e006fcd, tag v0.6.5), Opus 5.6. analyser + meterdark.
 - Upstream rewrite in 0.6.4 (parallel dots score mode), tuned in 0.6.5 the same day (only 0.6.5 listed). The grade is ONE NUMBER: (int)numberScore, 1 best, blank >= 1000.
   Gone: totalPackage / authority / power / detail letters, directions text, cumulative / duration. New: "+" / "-" per meter (lowest / highest of storeR/G/B), score bars, top-bar trace.
 - AUDIO CODE CHANGED (departures no longer reset per window, signed, 100x faster): 0.6.5 is a NEW WINDOW FAMILY. upgradeOldRows re-reads the audio of every track once (resumable).
@@ -185,7 +196,7 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 - Scoring always runs at the default 1058x698 meter area, off screen (grades no longer depend on window size).
 - Anchor rate: Chris's loop gets a scratch copy converted to 96k (tune[13], default on). Host audio never touched. `source/Resampler.h`
   (identical copy in `analyser/src/Resampler.h`).
-- Level modes (tune[14]): original / normalised (-14 in, score as if -11) / mix (floating gain, -1 dBFS ceiling, 8 s hold, 20 s release, max +24 dB).
+- Level modes (tune[14]): matched (default) / original / normalised. See round 10.
   Display always shows the real level.
 - 17 tune settings (`kTuneCount`), saved by index as `tune0..tune16`. Presets/projects version 9. `defaults.xml` = default preset for NEW instances.
 - `lab-tuning.xml` in %APPDATA%\meterDARK = the hint constants, read live (about once a second). Only affects hints.

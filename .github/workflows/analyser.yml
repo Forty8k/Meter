@@ -147,7 +147,21 @@ jobs:
           PYR2
           "$CLI" --library testlib --rescan | tee -a cli.txt
           grep -q "Rescan: 5 of 5" cli.txt
-          # Level modes: grade the library with the stored windows plus a gain
+          # Level matching: the same music saved at different volumes gets the same grade
+          python3 - <<'PYL' || python - <<'PYL2'
+          import wave, array
+          i=wave.open('t_beat128_Amin.wav','rb'); a=array.array('h',i.readframes(i.getnframes())); p=i.getparams()
+          for n,k in (('t_half.wav',2),('t_eighth.wav',8)):
+              o=wave.open(n,'wb'); o.setparams(p); o.writeframes(array.array('h',[int(round(x/k)) for x in a]).tobytes()); o.close()
+          PYL
+          import wave, array
+          i=wave.open('t_beat128_Amin.wav','rb'); a=array.array('h',i.readframes(i.getnframes())); p=i.getparams()
+          for n,k in (('t_half.wav',2),('t_eighth.wav',8)):
+              o=wave.open(n,'wb'); o.setparams(p); o.writeframes(array.array('h',[int(round(x/k)) for x in a]).tobytes()); o.close()
+          PYL2
+          "$CLI" --library levlib t_beat128_Amin.wav t_half.wav t_eighth.wav | tee -a cli.txt
+          "$CLI" --library levlib --levels | tee levels.txt
+          [ "$(sed -n 's/.*level-matched //p' levels.txt | sort -u | wc -l)" = 1 ]
           "$CLI" --library testlib --levels | tee -a cli.txt
           # Tag filling: folder rules, title cleaning and the MusicBrainz / Discogs answer parsers (sample answers, no network)
           "$CLI" --tagfill-test | tee -a cli.txt
@@ -180,9 +194,8 @@ jobs:
           fi
           [ "$(wc -c < pack-display.mdarkpack)" -lt "$(wc -c < pack-full.mdarkpack)" ]
           trap - ERR
-          grep -q "Levels: normalised 5 of 5" cli.txt
-          grep -q "Levels: mix 5 of 5" cli.txt
-          ls testlib/levelgrades-*.csv
+          grep -q "Level-matched: 5 of 5 tracks, complete in" cli.txt
+          ls testlib/grades-*~matched.csv
           cut -d, -f22 testlib/index.csv | sort | uniq -c
           ls -la testlib/tracks
           while IFS= read -r l; do echo "::notice title=CLI ${{ matrix.name }}::$l"; done < cli.txt

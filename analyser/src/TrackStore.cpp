@@ -23,10 +23,11 @@ void TrackStore::loadAll()
     std::map<juce::String, GradeSet> gs;
     for (auto& v : Library::versionIds()) {
         GradeSet& g = gs[v];
-        const Table nat = lib->gradeFile(v, 0), r96 = lib->gradeFile(v, 96000);
+        const Table nat = lib->gradeFile(v, 0), r96 = lib->gradeFile(v, 96000), matched = lib->gradeFile(v, Library::kMatched);
         g.header = nat.header.isEmpty() ? r96.header : nat.header;
         for (size_t r = 0; r < nat.rows.size(); ++r) g.nat[nat.get(r, "id")] = nat.rows[r];
         for (size_t r = 0; r < r96.rows.size(); ++r) g.r96[r96.get(r, "id")] = r96.rows[r];
+        for (size_t r = 0; r < matched.rows.size(); ++r) g.matched[matched.get(r, "id")] = matched.rows[r];
     }
     const juce::ScopedLock sl(lock);
     indexT = std::move(idx); rebuildRowOf();
@@ -86,6 +87,7 @@ void TrackStore::apply(const ChangeNote& n)
         case K::GradeRow: {
             GradeSet& g = grade[n.version];
             if (g.header.isEmpty() || g.header != n.header) g.header = n.header;
+            if (n.rate == Library::kMatched) { g.matched[n.id] = n.cells; log(StoreChange::Regraded, n.id); break; } // worked out from window data that has not changed
             if (n.rate == 0) g.nat[n.id] = n.cells;
             else if (n.rate == 96000) g.r96[n.id] = n.cells;
             else break;                                          // 44.1 kHz readings are stored for later; no tab shows them
@@ -103,7 +105,7 @@ void TrackStore::apply(const ChangeNote& n)
             auto it = rowOf.find(n.id);
             if (it != rowOf.end()) { indexT.rows.erase(indexT.rows.begin() + (long)it->second); rebuildRowOf(); }
             user.erase(n.id);
-            for (auto& kv : grade) { kv.second.nat.erase(n.id); kv.second.r96.erase(n.id); }
+            for (auto& kv : grade) { kv.second.nat.erase(n.id); kv.second.r96.erase(n.id); kv.second.matched.erase(n.id); }
             leanKept.erase(n.id); sharedKept.erase(n.id); ++dataEpoch[n.id];
             { const juce::ScopedLock wl(windowLock); for (auto& kv : windowKept) kv.second.erase(n.id); ++winEpoch[n.id]; }
             log(StoreChange::Removed, n.id);
@@ -146,20 +148,22 @@ Table TrackStore::nativeGrades(const juce::String& v) const
     for (auto& kv : g->second.nat) t.rows.push_back(kv.second);
     return t;
 }
-Table TrackStore::readings(const juce::String& v) const
+Table TrackStore::readings(const juce::String& v, bool matched) const
 {
     const juce::ScopedLock sl(lock);
     Table t; auto g = grade.find(v); if (g == grade.end()) return t;
     t.header = g->second.header;
+    if (matched) { for (auto& kv : g->second.matched) t.rows.push_back(kv.second); return t; }
     for (auto& kv : g->second.r96) t.rows.push_back(kv.second);
     for (auto& kv : g->second.nat) if (!g->second.r96.count(kv.first)) t.rows.push_back(kv.second);
     return t;
 }
 
-bool TrackStore::readingRow(const juce::String& v, const juce::String& id, juce::StringArray& row, juce::StringArray* header) const
+bool TrackStore::readingRow(const juce::String& v, const juce::String& id, bool matched, juce::StringArray& row, juce::StringArray* header) const
 {
     const juce::ScopedLock sl(lock);
     auto g = grade.find(v); if (g == grade.end()) return false;
+    if (matched) { auto m = g->second.matched.find(id); if (m == g->second.matched.end()) return false; row = m->second; if (header) *header = g->second.header; return true; }
     auto it = g->second.r96.find(id);
     if (it == g->second.r96.end()) { it = g->second.nat.find(id); if (it == g->second.nat.end()) return false; }
     row = it->second; if (header) *header = g->second.header;

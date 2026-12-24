@@ -1,5 +1,6 @@
 // Lean record test: build a record from a synthetic track's windows, write and read it back, check the replay block regrades to the same grade, and print the size.
 #include "../src/LeanRecord.h"
+#include "../src/LabHints.h"
 #include <cstdio>
 #include <cmath>
 #include <random>
@@ -17,7 +18,7 @@ int main()
                 L[(size_t)i] = R[(size_t)i] = (float)(sect*(0.6*std::exp(-b*16)*std::sin(tau*(50 + 90*std::exp(-b*28))*b) + 0.04*nd(g))); }
             run->process(L.data(), R.data(), 4096);
         }
-        const std::string exactGrade = run->result().grade;
+        const std::string exactGrade = gradeWindows(mv, sr, run->names, run->core, true).grade; //records are level-matched
         auto rec = buildLeanRecord(mv, sr, run->names, run->core, {{"id", "test"}, {"title", "synthetic"}});
         auto bytes = serialiseLean(rec);
         LeanRecord back;
@@ -25,9 +26,7 @@ int main()
         { LeanRecord d = rec; d.replay.clear(); LeanRecord d2; if (!parseLean(serialiseLean(d), d2) || d2.columns != d.columns) {printf("DISPLAY-ONLY ROUNDTRIP FAILED %s\n", mv.version.c_str()); ++bad;} }
         std::vector<std::string> n2; std::vector<float> c2;
         if (!unpackWindows(back.replay, n2, c2)) {printf("UNPACK FAILED\n"); ++bad; continue;}
-        auto rep = mv.create(sr, 1);
-        for (size_t w = 0; w < c2.size()/n2.size(); ++w) rep->feedWindow(n2, &c2[w*n2.size()]);
-        const bool same = rep->result().grade == exactGrade && back.get("grade") == exactGrade;
+        const bool same = gradeWindows(mv, sr, n2, c2, true).grade == exactGrade && back.get("grade") == exactGrade;
         size_t displayBytes = bytes.size() - back.replay.size();
         printf("Meter %s: %d columns, grade %s, display part %zu bytes (%zu est. compressed), replay block %zu bytes (%zu est. compressed) %s\n", mv.version.c_str(), rec.columns, exactGrade.c_str(),
                displayBytes, estimateCompressedBytes(std::vector<uint8_t>(bytes.begin(), bytes.end() - (long)back.replay.size())), back.replay.size(), estimateCompressedBytes(back.replay), same ? "OK" : "GRADE DIFFERS");

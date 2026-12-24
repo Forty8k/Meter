@@ -76,10 +76,10 @@ public:
                 const int n = lib->upgradeOldRows([this] { return threadShouldExit(); },
                     [this, t0](int d, int t, const juce::String& f) {
                         const double left = (juce::Time::getMillisecondCounterHiRes() - t0)/1000.0/juce::jmax(1, d)*(t - d);
-                        post(d, t, 0.0, "updating the library for the newest Meter: " + f + (d >= 20 && left >= 60 ? "   about " + (left >= 5400 ? juce::String(left/3600.0, 1) + " hours" : juce::String(juce::roundToInt(left/60.0)) + " min") + " left" : juce::String()));
+                        post(d, t, 0.0, "updating the library: " + f + (d >= 20 && left >= 60 ? "   about " + (left >= 5400 ? juce::String(left/3600.0, 1) + " hours" : juce::String(juce::roundToInt(left/60.0)) + " min") + " left" : juce::String()));
                     });
                 if (const int dup = lib->removeDuplicateWindows([this] { return threadShouldExit(); })) postLog("Removed " + juce::String(dup) + " duplicate data files (identical copies kept for older Meter versions)");
-                if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades from every Meter version, BPM)");
+                if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades from every Meter version, level-matched grades, BPM)");
                 if (lib->lastNoAudio > 0) postLog(juce::String(lib->lastNoAudio) + " tracks could not get the newest Meter's grades because their audio file was moved or deleted. Add them again to update them.");
                 post(0, 0, 0.0, {});
                 continue;
@@ -312,13 +312,14 @@ public:
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;   //where every tab reads the library from (in memory); writes still go through getLibrary
 
-    //For the Lab: the level mode chosen here, and the ids of the tracks the Lab should use (null = all of them).
+    //For the Lab: the ids of the tracks the Lab should use (null = all of them).
     std::shared_ptr<const std::set<juce::String>> labIds() const {
         if (!filters.labUses) return nullptr;
         return std::make_shared<const std::set<juce::String>>(labSet());
     }
     juce::String gradeVersionId() const { return gradeVersion; } //the Meter version the table's grades are from (the Overview follows it)
-    int filterGeneration() const { return filterGen; } //goes up when the filters or the level mode change
+    bool levelMatched() const { return matched; } //the level choice every tab follows: true = the same music gets the same grade however loud the file is
+    int filterGeneration() const { return filterGen; } //goes up when the filters or the level choice change
 
     LibraryView() {
         addAndMakeVisible(table);
@@ -346,12 +347,15 @@ public:
         showButton.onClick = [this] { if (auto* r = selectedRow()) revealTrack(*r); };
         removeButton.onClick = [this] { removeSelected(); };
         for (auto* l : {&gradeLabel, &compareLabel}) {addAndMakeVisible(l); l->setColour(juce::Label::textColourId, kDim); l->setJustificationType(juce::Justification::centredRight);}
-        for (auto* b : {&gradeBox, &compareBox}) {
+        for (auto* b : {&gradeBox, &compareBox, &levelBox}) {
             addAndMakeVisible(b);
             b->setColour(juce::ComboBox::backgroundColourId, kPanel); b->setColour(juce::ComboBox::textColourId, kText); b->setColour(juce::ComboBox::outlineColourId, kPanel);
         }
         gradeBox.onChange = [this] { const int i = gradeBox.getSelectedId() - 1; const auto v = mdark::Library::versionIds(); if (i >= 0 && i < (int)v.size() && v[(size_t)i] != gradeVersion) {gradeVersion = v[(size_t)i]; saveVersions(); rebuildColumns(); applyFilter();} };
         compareBox.onChange = [this] { const int i = compareBox.getSelectedId() - 2; const auto v = mdark::Library::versionIds(); const juce::String nv = (i >= 0 && i < (int)v.size()) ? v[(size_t)i] : juce::String(); if (nv != compareVersion) {compareVersion = nv; saveVersions(); rebuildColumns(); applyFilter();} };
+        levelBox.addItem("level-matched", 1); levelBox.addItem("as the file is", 2);
+        levelBox.setTooltip("Level-matched: every track is graded as if its own peaks sat at -1 dBFS, so turning a file up or down does not change its grade (real loss of dynamics still does). As the file is: what Chris's Meter shows for the file at its own volume. Every tab follows this.");
+        levelBox.onChange = [this] { const bool m = levelBox.getSelectedId() != 2; if (m != matched) {matched = m; saveVersions(); ++filterGen; reload();} };
         addAndMakeVisible(filterButton); styleButton(filterButton);
         filterButton.onClick = [this] {openFilters();};
         addAndMakeVisible(tagFillButton); styleButton(tagFillButton);
@@ -399,7 +403,7 @@ public:
         refreshVersionBoxes();
         grades.clear(); gradeRow.clear();
         for (auto& v : mdark::Library::versionIds()) {
-            grades[v] = store->readings(v);
+            grades[v] = store->readings(v, matched);
             auto& m = gradeRow[v];
             for (size_t r = 0; r < grades[v].rows.size(); ++r) m[grades[v].get(r, "id")] = r;
         }
@@ -498,7 +502,8 @@ public:
         r.removeFromTop(6);
         auto row2 = r.removeFromTop(26);
         gradeLabel.setBounds(row2.removeFromLeft(84)); gradeBox.setBounds(row2.removeFromLeft(170)); row2.removeFromLeft(4);
-        compareLabel.setBounds(row2.removeFromLeft(96)); compareBox.setBounds(row2.removeFromLeft(170)); row2.removeFromLeft(4);
+        compareLabel.setBounds(row2.removeFromLeft(96)); compareBox.setBounds(row2.removeFromLeft(170)); row2.removeFromLeft(6);
+        levelBox.setBounds(row2.removeFromLeft(130)); row2.removeFromLeft(6);
         dupButton.setBounds(row2.removeFromLeft(190)); row2.removeFromLeft(6);
         howButton.setBounds(row2.removeFromLeft(150));
         r.removeFromTop(6);
@@ -753,11 +758,13 @@ private:
             gradeVersion = v.empty() ? juce::String() : v.back(); compareVersion = {};
             if (auto lib = getLibrary ? getLibrary() : nullptr) {
                 const juce::var j = juce::JSON::parse(lib->folder.getChildFile("view.json"));
+                matched = j.getProperty("level", "matched").toString() != "file";
                 const juce::String gv = j.getProperty("grades", "").toString(), cv = j.getProperty("compare", "").toString();
                 if (std::find(v.begin(), v.end(), gv) != v.end()) gradeVersion = gv;
                 if (std::find(v.begin(), v.end(), cv) != v.end()) compareVersion = cv;
             }
         }
+        levelBox.setSelectedId(matched ? 1 : 2, juce::dontSendNotification);
         gradeBox.clear(juce::dontSendNotification); compareBox.clear(juce::dontSendNotification);
         compareBox.addItem("nothing", 1);
         for (size_t i = 0; i < v.size(); ++i) {
@@ -775,7 +782,8 @@ private:
         const juce::File f = lib->folder.getChildFile("view.json");
         juce::var j = juce::JSON::parse(f);
         if (!j.isObject()) j = juce::var(new juce::DynamicObject());
-        j.getDynamicObject()->setProperty("grades", gradeVersion); j.getDynamicObject()->setProperty("compare", compareVersion);;
+        j.getDynamicObject()->setProperty("grades", gradeVersion); j.getDynamicObject()->setProperty("compare", compareVersion);
+        j.getDynamicObject()->setProperty("level", matched ? "matched" : "file");
         f.replaceWithText(juce::JSON::toString(j));
     }
 
@@ -932,6 +940,8 @@ private:
 
     void showHowToRead() {
         const juce::String t =
+            "LEVEL-MATCHED (the box next to the Meter versions): every track is graded as if its own recent peaks sat at -1 dBFS, so the same music gets the\n"
+            "same grade however loud the file is. \"As the file is\" shows what Chris's Meter gives the file at its own volume; those grades move with the level.\n\n"
             "METER 0.6.4 AND NEWER: the grade is ONE NUMBER, 1 is best (blank = 1000 or worse). It is good when the three meters stay balanced\n"
             "while their black lines are strong, and when the score keeps climbing. These numbers can not be compared with the older ones.\n"
             "Directions says which meter is furthest behind (+) and furthest ahead (-), e.g.  slew +, peak -.\n\n"
@@ -1098,10 +1108,10 @@ private:
     juce::String gradeVersion, compareVersion;
     std::map<juce::String, juce::String> dupOf;                      //track id -> the file names it may duplicate
     bool dupOnly = false;
-    juce::ComboBox gradeBox, compareBox;
+    juce::ComboBox gradeBox, compareBox, levelBox;
     juce::TextButton filterButton{"Filters..."}, applyButton{"Apply filters"}, tagFillButton{"Fill missing tags..."};
     bool tableUsesFilters = true; //the Full table shows the same tracks as the Overview and the LABs (the filters, the exclusions, one copy of each song)
-    const mdark::LevelMode level;                                        //always original: the files are graded as they are
+    bool matched = true;                                                 //level-matched grades (the default) or as the file is
     FilterStore filters;
     int filterGen = 0;
     std::vector<std::pair<size_t, size_t>> dupPairs;                   //rows of index.csv that may be the same song
@@ -1163,18 +1173,21 @@ public:
         libraryView.getStore = [this] { return store; };
         labView.getLibrary = [this] { return library; };
         labView.getStore = [this] { return store; };
+        labView.getMatched = [this] { return libraryView.levelMatched(); };
         labView.getAllowed = [this] { return libraryView.labIds(); };
         labView.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("Add tracks", kBg, &addPanel, false);
         libraryTab.glance.getLibrary = [this] { return library; };
         libraryTab.glance.getStore = [this] { return store; };
         libraryTab.glance.getGradeVersion = [this] { return libraryView.gradeVersionId(); };
+        libraryTab.glance.getMatched = [this] { return libraryView.levelMatched(); };
         libraryTab.glance.getAllowed = [this] { return libraryView.labIds(); };
         libraryTab.glance.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("Library", kBg, &libraryTab, false);
         tabs.addTab("hintLAB", kBg, &labView, false);
         gradeLabView.getLibrary = [this] { return library; };
         gradeLabView.getStore = [this] { return store; };
+        gradeLabView.getMatched = [this] { return libraryView.levelMatched(); };
         gradeLabView.getAllowed = [this] { return libraryView.labIds(); };
         gradeLabView.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("gradeLAB", kBg, &gradeLabView, false);

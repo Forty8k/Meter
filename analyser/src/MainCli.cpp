@@ -32,7 +32,7 @@ int main(int argc, char* argv[])
                          "--lean builds the small shareable record of every track (lean folder) from the stored window data; --lean-check also rebuilds them all and proves each replay block regrades to the same grade.\n"
                          "--export-pack <file> [--full] [--no-names] writes a share pack of every lean record (display only, or with the replay blocks; with track names unless --no-names); --import-pack <file> adds a pack to lean-shared.\n"
                          "--fill-tags [--folders-only] [--discogs-token <token>] fills EMPTY artist / album / year / genre from the folder names, then from MusicBrainz (and Discogs with a token). Your own edits only; tagfill-log.csv in the library lists every fill.\n"
-                         "--levels grades every track in the normalised and the mix level mode (replayed from the stored windows) and prints how many grades came out.\n"
+                         "--levels prints every track's grade as the file is and level-matched (the same however loud the file is).\n"
                          "Adds each track to the library (default: Documents/meterDARK Library). WAV, AIFF, FLAC, Ogg and MP3.\n";
             return 0;
         }
@@ -194,11 +194,12 @@ int main(int argc, char* argv[])
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; const bool ok = store.changesSince(s0, ch, now);
           int added = 0; for (auto& x : ch) if (x.kind == mdark::StoreChange::Added) ++added;
           check(ok && added == 2 && now == store.seq(), "the log says two tracks were added"); }
-        for (auto& v : vids) check(store.readings(v).rows.size() == 2 && store.nativeGrades(v).rows.size() == 2, "grades of every version are in the store");
+        for (auto& v : vids) check(store.readings(v, false).rows.size() == 2 && store.nativeGrades(v).rows.size() == 2, "grades of every version are in the store");
         // what the store holds is what the files hold
         { const auto fromDisk = lib->index(); const auto mem = store.index(); check(fromDisk.header == mem.header && fromDisk.rows.size() == mem.rows.size(), "store index == index.csv");
           for (size_t r = 0; r < fromDisk.rows.size(); ++r) if (fromDisk.rows[r] != mem.rows[(size_t)mem.findRow("id", fromDisk.get(r, "id"))]) check(false, "an index row differs"); }
-        { const auto d = lib->grades(vids.back(), 96000), m = store.readings(vids.back()); check(d.rows.size() == m.rows.size(), "readings == grades at 96 kHz"); }
+        { const auto d = lib->grades(vids.back(), 96000), m = store.readings(vids.back(), false); check(d.rows.size() == m.rows.size(), "readings == grades at 96 kHz"); }
+        for (auto& v : vids) check(store.readings(v, true).rows.size() == 2, "level-matched grades of every version are in the store");
         // window data: read once, kept
         const std::vector<juce::String> ids{ra.id, rb.id};
         check(store.loadWindows(key, ids) == 2 && store.windowsKept(key) == 2, "window data read for the two tracks");
@@ -230,7 +231,7 @@ int main(int argc, char* argv[])
         // removing a track
         s0 = store.seq();
         lib->removeTrack(rb.id);
-        check(store.trackCount() == 2 && store.readings(vids.back()).rows.size() == 2 && store.windowsKept(key) == 2, "removed track gone everywhere");
+        check(store.trackCount() == 2 && store.readings(vids.back(), false).rows.size() == 2 && store.readings(vids.back(), true).rows.size() == 2 && store.windowsKept(key) == 2, "removed track gone everywhere");
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; store.changesSince(s0, ch, now); int rem = 0; for (auto& x : ch) if (x.kind == mdark::StoreChange::Removed && x.id == rb.id) ++rem; check(rem == 1, "one Removed change"); }
         // too far behind the log
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; check(!store.changesSince(store.seq() + 5, ch, now), "a number from the future is refused"); }
@@ -293,18 +294,18 @@ int main(int argc, char* argv[])
         std::cout << "Pack: " << n << " records written to " << out.getFullPathName() << " (" << (fullPack ? "full" : "display") << (packNoNames ? ", no names" : ", with names") << ", " << juce::String((double)out.getSize()/1024.0, 1) << " KB)\n";
     }
     if (importPack.isNotEmpty()) std::cout << "Pack import: " << lib.importPack(juce::File::getCurrentWorkingDirectory().getChildFile(importPack)) << "\n";
-    if (levels) {
+    if (levels) { //every track's grade as the file is, and level-matched
+        lib.matchLevels();
         const auto vid = mdark::Library::versionIds().back();
-        for (int m = 1; m <= 2; ++m) {
-            mdark::LevelMode lm; lm.mode = m;
-            const auto base = lib.grades(vid);
-            const auto t = lib.levelGrades(vid, 0, lm, true);
-            int changed = 0;
-            for (size_t r = 0; r < t.rows.size(); ++r) {const int b = base.findRow("id", t.get(r, "id")); if (b >= 0 && lm.mark(base.get((size_t)b, "grade")) != t.get(r, "grade")) ++changed;}
-            std::cout << "Levels: " << (m == 1 ? "normalised" : "mix") << " " << t.rows.size() << " of " << base.rows.size() << " tracks graded, " << changed << " differ from the original grade";
-            for (size_t r = 0; r < t.rows.size() && r < 3; ++r) std::cout << "  [" << t.get(r, "grade") << "]";
-            std::cout << "\n";
+        const auto idx = lib.index(), file = lib.grades(vid, 96000), matched = lib.gradeFile(vid, mdark::Library::kMatched);
+        int complete = 0;
+        for (auto& v : mdark::Library::versionIds()) complete += lib.gradeFile(v, mdark::Library::kMatched).rows.size() == idx.rows.size();
+        for (size_t r = 0; r < idx.rows.size(); ++r) {
+            const juce::String id = idx.get(r, "id"); const int f = file.findRow("id", id), m = matched.findRow("id", id);
+            auto text = [](const mdark::Table& t, int row) { const juce::String g = row >= 0 ? t.get((size_t)row, "grade") : juce::String("?"); return g.isEmpty() ? juce::String("none") : g; };
+            std::cout << "  " << idx.get(r, "file") << ":  as the file is " << text(file, f) << ",  level-matched " << text(matched, m) << "\n";
         }
+        std::cout << "Level-matched: " << matched.rows.size() << " of " << idx.rows.size() << " tracks, complete in " << complete << " of " << mdark::Library::versionIds().size() << " Meter versions\n";
     }
     int added = 0, skipped = 0, failed = 0;
     for (auto& f : inputs) {

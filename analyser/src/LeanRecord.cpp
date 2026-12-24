@@ -26,15 +26,16 @@ LeanRecord buildLeanRecord(const MeterVersion& version, double sampleRate, const
 
     auto run = version.create(sampleRate, 1);
     float massCeil = 0.0f;
+    const std::vector<float> matched = levelMatched(names, windows); //the tone bars and the grade are the same however loud the file is; the replay block keeps the values as measured
     for (size_t w = 0; w < nw; ++w) {
-        const float* v = &windows[w*nc];
+        const float* v = &matched[w*nc];
         run->feedWindow(names, v);
         const OriginalResult o = run->result();
         // the same per-window numbers the plugin's columnMetrics / scoreColumn work out
         const float peakL = v[iPL]*200.0f, peakR = v[iPR]*200.0f, slewL = std::sqrt(v[iSL])*300.0f, slewR = std::sqrt(v[iSR])*300.0f;
         auto bass = [](float z) {float mz = std::sqrt(std::max(z, 0.0f))*6.0f - 6.0f; if (mz > 192.0f) mz = 192.0f; return std::min(std::sqrt(std::max(mz, 0.0f))*16.2f - 20.0f, 199.0f);};
         const float bassL = bass(v[iZL]), bassR = bass(v[iZR]);
-        const float topPeak = std::max(peakL, peakR);
+        const float topPeak = std::max(peakL, peakR); const float* real = &windows[w*nc];
         if (topPeak > 8.0f) { if (topPeak > massCeil) massCeil += (topPeak - massCeil)*ceilRise; else massCeil -= (massCeil - topPeak)*ceilFall; }
         float quiet;
         { const float p = std::max(std::max(v[iPL], v[iPR]), std::max(v[iSL], v[iSR]));
@@ -46,7 +47,7 @@ LeanRecord buildLeanRecord(const MeterVersion& version, double sampleRate, const
         Acc& a = acc[col];
         a.r += std::min(std::max(o.storeR, 0.0), 1.0); a.g += std::min(std::max(o.storeG, 0.0), 1.0); a.b += std::min(std::max(o.storeB, 0.0), 1.0);
         a.dw += (rZ - (rP + rS)*0.5f)*quiet; a.dp += (rP - (rZ + rS)*0.5f)*quiet; a.ds += (rS - (rZ + rP)*0.5f)*quiet;
-        a.lp += topPeak; a.lb += 0.5f*(bassL + bassR); a.ls += std::min(0.5f*(slewL + slewR), 200.0f);
+        a.lp += std::max(real[iPL], real[iPR])*200.0f; /*the peak line shows the real level*/ a.lb += 0.5f*(bassL + bassR); a.ls += std::min(0.5f*(slewL + slewR), 200.0f);
         ++a.n;
     }
     rec.toneRgb.resize(N*3); rec.devWeight.resize(N); rec.devPeaks.resize(N); rec.devSlew.resize(N); rec.linePeak.resize(N); rec.lineBass.resize(N); rec.lineSlew.resize(N);
@@ -60,6 +61,7 @@ LeanRecord buildLeanRecord(const MeterVersion& version, double sampleRate, const
     }
     const OriginalResult fin = run->result();
     rec.set("meter_version", version.version);
+    rec.set("level", "matched");
     rec.set("grade", fin.grade);
     rec.set("bonus_value", std::to_string(fin.bonusValue));
     rec.set("letter_value", std::to_string(fin.letterValue));

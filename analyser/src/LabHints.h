@@ -3,6 +3,7 @@
 // in the library, with every constant that shapes the readings turned into a setting.
 // With every setting at its default it reads exactly as the plugin does. KEEP THE TWO IN STEP: a change to one is a change to both.
 #pragma once
+#include "OriginalScorer.h"
 #include <vector>
 #include <string>
 #include <array>
@@ -42,8 +43,10 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
 // gains (peaks, which are square roots of amplitude, by sqrt(g); slews, beam, departure and RMS by g; zero-cross lengths unchanged: exactly
 // what the plugin's level modes do) and run through the hint maths again. A level-independent hint does not move.
 std::vector<float> scaleWindows(const std::vector<std::string>& names, const std::vector<float>& values, double db);
-std::vector<float> scaleWindowsEach(const std::vector<std::string>& names, const std::vector<float>& values, const std::vector<double>& gains); // one gain per window
-std::vector<double> mixWindowGains(const std::vector<std::string>& names, const std::vector<float>& values, double sampleRate);               // the "mix" level mode
+// LEVEL MATCHING (LevelMatch.h, the same code as meterDARK's): stored windows scaled so the track's own recent peak ceiling sits at -1 dBFS. The stored data stays as measured.
+std::vector<float> levelMatched(const std::vector<std::string>& names, const std::vector<float>& values);
+// One Meter version's verdict on stored windows, level-matched or as the file is.
+OriginalResult gradeWindows(const MeterVersion& version, double sampleRate, const std::vector<std::string>& names, const std::vector<float>& values, bool matched);
 struct LevelTestRow {
     double db = 0;
     double reading[3] = {};      // mean shift of the weight, dynamics and dark <-> bright readings from the 0 dB result (signed)

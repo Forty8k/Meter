@@ -9,6 +9,7 @@ public:
     struct Item { juce::String id, name, grade, path, song, source, hay; juce::String bpm, musicalKey; double key = 0, dur = 0, sr = 0; int group = -1, groupSize = 1; bool best = false, shared = false; mdark::LeanRecord rec; };
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;
+    std::function<bool()> getMatched;                //the Full table's level choice (true = level-matched)
     std::function<juce::String()> getGradeVersion;   //the Meter version the Full table shows: the Overview's grades follow it   //the library in memory: every list here comes from it, a changed track updates just its own row
     std::function<std::shared_ptr<const std::set<juce::String>>()> getAllowed;
     std::function<int()> getFilterGen;
@@ -71,8 +72,8 @@ public:
         auto store = getStore ? getStore() : nullptr;
         if (store == nullptr) return;
         loadedFor = store.get(); loadedSeq = store->seq();
-        loadedVersion = getGradeVersion ? getGradeVersion() : juce::String(); updateGradeHeader();
-        items = gather(store, getAllowed ? getAllowed() : nullptr, showShared, loadedVersion); loaded = true; restoreColumns();
+        loadedVersion = getGradeVersion ? getGradeVersion() : juce::String(); loadedMatched = getMatched ? getMatched() : true; updateGradeHeader();
+        items = gather(store, getAllowed ? getAllowed() : nullptr, showShared, loadedVersion, loadedMatched); loaded = true; restoreColumns();
         resort(); repaint();
     }
 
@@ -184,18 +185,18 @@ public:
     }
 
     //---------------------------------------------------------------- the details block (what the Full table's double-click shows), cached per track
-    std::vector<std::pair<juce::String, juce::String>> facts; juce::String factsFor; uint64_t factsSeq = ~0ull; const void* factsStore = nullptr;
+    std::vector<std::pair<juce::String, juce::String>> facts; juce::String factsFor; uint64_t factsSeq = ~0ull; bool factsMatched = true; const void* factsStore = nullptr;
     std::map<juce::String, mdark::Table> factsGrades; std::map<juce::String, std::map<juce::String, size_t>> factsGradeRow;
     std::map<juce::String, std::map<juce::String, juce::String>> factsUser;
     void buildFacts(const Item& it) {
         auto store = getStore ? getStore() : nullptr;
         facts.clear(); factsFor = it.id;
         if (store == nullptr) return;
-        if (factsStore != store.get() || factsSeq != store->seq()) {
-            factsStore = store.get(); factsSeq = store->seq();
+        if (factsStore != store.get() || factsSeq != store->seq() || factsMatched != loadedMatched) {
+            factsMatched = loadedMatched; factsStore = store.get(); factsSeq = store->seq();
             factsGrades.clear(); factsGradeRow.clear();
             for (auto& v : mdark::Library::versionIds()) {
-                mdark::Table t = store->readings(v);
+                mdark::Table t = store->readings(v, loadedMatched);
                 auto& m = factsGradeRow[v]; for (size_t r = 0; r < t.rows.size(); ++r) m[t.get(r, "id")] = r;
                 factsGrades[v] = std::move(t);
             }
@@ -389,7 +390,7 @@ public:
 
 private:
     std::vector<Item> items; std::vector<size_t> order;
-    juce::String loadedVersion; //the Meter version the grades are from
+    bool loadedMatched = true; juce::String loadedVersion; //the Meter version the grades are from
     void updateGradeHeader() {
         const auto* mv = mdark::findMeterVersion(loadedVersion.toStdString());
         table.getHeader().setColumnName(3, mv != nullptr ? "Grade " + juce::String(mv->version) : juce::String("Grade"));
@@ -562,7 +563,7 @@ private:
         }
     }
     //one row of the Overview from the store's memory (the index row, your values and the track's lean record); false = the track has no lean record yet
-    static bool makeItem(mdark::TrackStore& store, const mdark::Table& idx, size_t r, const std::map<juce::String, juce::String>* uv, Item& it, const juce::String& version) {
+    static bool makeItem(mdark::TrackStore& store, const mdark::Table& idx, size_t r, const std::map<juce::String, juce::String>* uv, Item& it, const juce::String& version, bool matched) {
         const juce::String id = idx.get(r, "id");
         auto rec = store.lean(id);
         if (rec == nullptr) return false;
@@ -570,8 +571,8 @@ private:
         const juce::String artist = juce::String(it.rec.get("artist")), title = juce::String(it.rec.get("title"));
         it.name = title.isNotEmpty() ? (artist.isNotEmpty() ? artist + " - " + title : title) : juce::File(idx.get(r, "file")).getFileNameWithoutExtension();
         //the grade of the version chosen in the Full table (the record's own grade is from the Meter it was built with)
-        it.grade = juce::String(it.rec.get("grade")); double lv = juce::String(it.rec.get("letter_value")).getDoubleValue();
-        { juce::StringArray row, head; if (version.isNotEmpty() && store.readingRow(version, id, row, &head)) { const mdark::Table one{head, {row}}; it.grade = one.get(0, "grade"); lv = one.get(0, "letter_value").getDoubleValue(); } }
+        double lv = 0.0; if (matched == (it.rec.get("level") == "matched")) { it.grade = juce::String(it.rec.get("grade")); lv = juce::String(it.rec.get("letter_value")).getDoubleValue(); }
+        { juce::StringArray row, head; if (version.isNotEmpty() && store.readingRow(version, id, matched, row, &head)) { const mdark::Table one{head, {row}}; it.grade = one.get(0, "grade"); lv = one.get(0, "letter_value").getDoubleValue(); } }
         const int bonus = mdark::gradeNumber(it.grade.toStdString());
         it.key = bonus > 0 ? (double)bonus : 1000.0 - lv;
         it.path = idx.get(r, "source_path");
@@ -589,10 +590,10 @@ private:
         }
         return true;
     }
-    static Item makeSharedItem(const juce::String& id, const mdark::LeanRecord& rec) {
+    static Item makeSharedItem(const juce::String& id, const mdark::LeanRecord& rec, bool matched) {
         Item it; it.id = id; it.shared = true; it.rec = rec;
         const juce::String artist = juce::String(it.rec.get("artist")), title = juce::String(it.rec.get("title"));
-        it.name = sharedRecordName(rec, id) + "  (shared)";
+        it.name = sharedRecordName(rec, id) + (matched == (rec.get("level") == "matched") ? "  (shared)" : matched ? "  (shared, graded at its file level)" : "  (shared, level-matched grade)");
         it.grade = juce::String(it.rec.get("grade"));
         const int bonus = mdark::gradeNumber(it.rec.get("grade"));
         it.key = bonus > 0 ? (double)bonus : 1000.0 - juce::String(it.rec.get("letter_value")).getDoubleValue();
@@ -602,7 +603,7 @@ private:
         it.hay = (it.name + " " + juce::String(it.rec.get("artist")) + " " + juce::String(it.rec.get("title")) + " " + juce::String(it.rec.get("album")) + " " + juce::String(it.rec.get("year")) + " " + juce::String(it.rec.get("genre")) + " " + it.source).toLowerCase();
         return it;
     }
-    static std::vector<Item> gather(const std::shared_ptr<mdark::TrackStore>& store, const std::shared_ptr<const std::set<juce::String>>& allowed, bool withShared, const juce::String& version) {
+    static std::vector<Item> gather(const std::shared_ptr<mdark::TrackStore>& store, const std::shared_ptr<const std::set<juce::String>>& allowed, bool withShared, const juce::String& version, bool matched) {
         std::vector<Item> out;
         const auto idx = store->index();
         const auto users = store->userValues();
@@ -611,14 +612,14 @@ private:
             if (allowed && !allowed->count(id)) continue;
             auto u = users.find(id);
             Item it;
-            if (makeItem(*store, idx, r, u != users.end() ? &u->second : nullptr, it, version)) out.push_back(std::move(it));
+            if (makeItem(*store, idx, r, u != users.end() ? &u->second : nullptr, it, version, matched)) out.push_back(std::move(it));
         }
         if (withShared) { //records shared with you (lean-shared): always shown, marked "(shared)". The Library's filters only judge your own tracks, so they leave these alone.
             std::set<juce::String> have; for (size_t r = 0; r < idx.rows.size(); ++r) have.insert(idx.get(r, "id")); //one you measured yourself is shown as yours
             for (auto& id : store->sharedIds()) {
                 if (have.count(id)) continue;
                 auto rec = store->shared(id);
-                if (rec != nullptr) out.push_back(makeSharedItem(id, *rec));
+                if (rec != nullptr) out.push_back(makeSharedItem(id, *rec, matched));
             }
         }
         groupVersions(out);
@@ -640,7 +641,7 @@ private:
             one.rows.push_back(row);
             auto uv = store->userValuesOf(c.id);
             Item it;
-            if (makeItem(*store, one, 0, uv.empty() ? nullptr : &uv, it, loadedVersion)) { if (at != items.end()) *at = std::move(it); else items.push_back(std::move(it)); any = true; }
+            if (makeItem(*store, one, 0, uv.empty() ? nullptr : &uv, it, loadedVersion, loadedMatched)) { if (at != items.end()) *at = std::move(it); else items.push_back(std::move(it)); any = true; }
             else if (at != items.end()) { items.erase(at); any = true; }
         }
         loadedSeq = now; lastApplyMs = juce::Time::getMillisecondCounter();
@@ -656,9 +657,9 @@ private:
         const auto allowed = getAllowed ? getAllowed() : nullptr;
         juce::Component::SafePointer<GlanceView> sp(this);
         const bool withShared = showShared;
-        loadedVersion = getGradeVersion ? getGradeVersion() : juce::String(); updateGradeHeader();
-        pool.addJob([this, sp, store, allowed, withShared, v = loadedVersion] {
-            std::vector<Item> out = gather(store, allowed, withShared, v);
+        loadedVersion = getGradeVersion ? getGradeVersion() : juce::String(); loadedMatched = getMatched ? getMatched() : true; updateGradeHeader();
+        pool.addJob([this, sp, store, allowed, withShared, v = loadedVersion, matched = loadedMatched] {
+            std::vector<Item> out = gather(store, allowed, withShared, v, matched);
             juce::MessageManager::callAsync([this, sp, out = std::move(out)]() mutable {
                 if (sp == nullptr) return;
                 items = std::move(out); loading = false; loaded = true; restoreColumns();
@@ -685,7 +686,7 @@ private:
         auto store = getStore ? getStore() : nullptr;
         if (building) status.setText("Building records: " + juce::String(buildDone.load()) + " of " + juce::String(buildTotal.load()) + " ...", juce::dontSendNotification);
         else if (store != nullptr && !loading && isShowing()) {
-            if (!loaded || store.get() != loadedFor || (getFilterGen && getFilterGen() != seenGen) || (getGradeVersion && getGradeVersion() != loadedVersion)) load();
+            if (!loaded || store.get() != loadedFor || (getFilterGen && getFilterGen() != seenGen) || (getGradeVersion && getGradeVersion() != loadedVersion) || (getMatched && getMatched() != loadedMatched)) load();
             else if (store->seq() != loadedSeq && juce::Time::getMillisecondCounter() - lastApplyMs > 400) applyChanges(store);
         }
         if (transportReady) {

@@ -9,9 +9,9 @@ class LabView : public juce::Component, private juce::Timer {
 public:
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;                  //the library in memory: window data is read once and kept there, shared by both LABs
-    std::function<mdark::LevelMode()> getLevel;                                      //the Library tab's level mode (original / normalised / mix)
+    std::function<bool()> getMatched;                                                //the Library tab's level choice: true = level-matched, false = as the file is
     std::function<std::shared_ptr<const std::set<juce::String>>()> getAllowed;      //the tracks to use (null = all of them)
-    std::function<int()> getFilterGen;                                             //goes up when the filters or the level mode change
+    std::function<int()> getFilterGen;                                             //goes up when the filters or the level choice change
 
     //kind: 0 = hintLAB (the hints only), 1 = gradeLAB (the original scoring experiment only), -1 = both (old layout)
     explicit LabView(int labKind = -1) : kind(labKind) {
@@ -145,7 +145,7 @@ private:
     std::atomic<int> generation{0};
     std::atomic<int> scoreDone{0}; int scoreTotal = 0; bool scoring = false;
     std::vector<char> use;                       //1 = the track is used (the Library's filters), same order as tracks
-    mdark::LevelMode loadedLevel; int seenGen = -1;
+    bool loadedMatched = true; int seenGen = -1;
     std::atomic<int> loadDone{0}, loadTotal{0};
     bool inUse(size_t i) const { return i >= use.size() || use[i]; }
     void refreshUse() {
@@ -176,8 +176,8 @@ private:
         handlePending();
         auto store = getStore ? getStore() : nullptr;
         if (store == nullptr) return;
-        const mdark::LevelMode lvNow = getLevel ? getLevel() : mdark::LevelMode();
-        if (!loading && !scoring && (!loaded || store.get() != loadedFor || (isShowing() && lvNow.key() != loadedLevel.key()))) load(store);
+        const bool matchedNow = matchedChosen();
+        if (!loading && !scoring && (!loaded || store.get() != loadedFor || (isShowing() && matchedNow != loadedMatched))) load(store);
         else if (loaded && !loading && !scoring && isShowing() && (store->seq() != loadedSeq || !pendingIds.empty())) applyChanges(store); //a new or changed track: just that track
         else if (loaded && !loading && !scoring && getFilterGen && getFilterGen() != seenGen) { //the Library's filters changed
             seenGen = getFilterGen();
@@ -187,7 +187,7 @@ private:
         if (measuring) status.setText("Measuring the real low end: " + juce::String(lowDone.load()) + " of " + juce::String(lowTotal.load()) + " tracks (first time only, it is cached after) ...", juce::dontSendNotification);
         if (loading && loadPhase.load() == 1) status.setText("Loading tracks: " + juce::String(loadDone.load()) + " of " + juce::String(loadTotal.load()) + " ...", juce::dontSendNotification);
         else if (loading && loadTotal.load() > 0)
-            status.setText("Grading the library in " + juce::String(loadedLevel.mode == 1 ? "normalised" : "mix") + " mode: " + juce::String(loadDone.load()) + " of " + juce::String(loadTotal.load()) + " tracks ...", juce::dontSendNotification);
+            status.setText("Loading tracks ...", juce::dontSendNotification);
         if (scoring) {
             status.setText((cancelScoring ? juce::String("Cancelling ... ") : juce::String()) + (lastWasSelection ? "Re-scoring the selected tracks: " + juce::String(scoreDone.load()) + " of " + juce::String(scoreTotal) + " ..." : "Re-scoring with the Lab settings: " + juce::String(scoreDone.load()) + " of " + juce::String(scoreTotal) + " tracks ..."), juce::dontSendNotification);
             if (scoreDone.load() >= scoreTotal) {
@@ -200,12 +200,14 @@ private:
 
     //---------------------------------------------------------------- tracks come from the track store
     juce::String labNewest() const { return kind == 1 ? labVersion : juce::String(mdark::tunableVersionId()); } //hintLAB reads the newest version; gradeLAB the one picked in its version box
-    int labRate() const { return labNewest() == juce::String(mdark::tunableVersionId()) ? 96000 : 0; }         //only the newest version is also stored at the converted 96 kHz; an older one is read as each file has it
+    bool matchedChosen() const { return getMatched ? getMatched() : true; }
+    //the windows a grade was made from: the matched grades use the 96 kHz ones wherever they are stored; "as the file is" does so for the newest version only
+    int labRate() const { return loadedMatched || labNewest() == juce::String(mdark::tunableVersionId()) ? 96000 : 0; }
     mdark::TrackStore::WindowKey labKey(bool blocks) const { return {labNewest(), labRate(), blocks}; }
-    mdark::Table labGrades(mdark::TrackStore& store) const { return labRate() == 96000 ? store.readings(labNewest()) : store.nativeGrades(labNewest()); }
+    mdark::Table labGrades(mdark::TrackStore& store) const { return labRate() == 96000 ? store.readings(labNewest(), loadedMatched) : store.nativeGrades(labNewest()); }
 
     //Tracks for these ids from the store's memory (window data is read from disk only the first time anybody asks, and then kept in the store).
-    static std::vector<Track> makeTracks(mdark::TrackStore& store, const mdark::TrackStore::WindowKey& key, const mdark::Table& g, const std::vector<juce::String>& ids) {
+    static std::vector<Track> makeTracks(mdark::TrackStore& store, const mdark::TrackStore::WindowKey& key, const mdark::Table& g, const std::vector<juce::String>& ids, bool matched) {
         std::map<juce::String, size_t> gRow; for (size_t r = 0; r < g.rows.size(); ++r) gRow[g.get(r, "id")] = r;
         const mdark::TrackStore::WindowKey hintKey{mdark::Library::versionIds().front(), 0, false};   //the hints fall back to the oldest version's windows
         std::vector<Track> out;
@@ -233,8 +235,13 @@ private:
                 tr.w2 = tr.w = store.windows(key, id); if (!tr.w) continue;
                 tr.file = sharedRecordName(lr, id) + " (shared)";
                 tr.grade = juce::String(lr.get("grade")); tr.letterValue = juce::String(lr.get("letter_value")).getDoubleValue();
-                const int b = mdark::gradeNumber(lr.get("grade")); tr.gradeBonus = b > 0 ? juce::String(b) : juce::String();
                 tr.sr = tr.w->sr;
+                const auto* mv = mdark::findMeterVersion(key.version.toStdString());
+                if (mv != nullptr && (mv->version != lr.get("meter_version") || matched != (lr.get("level") == "matched"))) { //graded by another Meter, or at another level choice: work it out here, so the lab's numbers compare like with like
+                    const auto res = mdark::gradeWindows(*mv, tr.sr, tr.w->names, tr.w->values, matched);
+                    tr.grade = juce::String(res.grade); tr.letterValue = res.letterValue;
+                }
+                const int b = mdark::gradeNumber(tr.grade.toStdString()); tr.gradeBonus = b > 0 ? juce::String(b) : juce::String();
                 tr.hay = (tr.file + " " + juce::String(lr.get("artist")) + " " + juce::String(lr.get("title")) + " " + juce::String(lr.get("album")) + " " + juce::String(lr.get("year")) + " " + juce::String(lr.get("genre")) + " " + juce::String(lr.get("source"))).toLowerCase();
             } else continue;
             if (tr.w || tr.w2) out.push_back(std::move(tr));
@@ -242,33 +249,23 @@ private:
         return out;
     }
 
-    //The first load of a library (and after the Meter version, replay blocks or level mode change). The window data goes into the store, so doing this again is quick.
+    //The first load of a library (and after the Meter version, replay blocks or level choice change). The window data goes into the store, so doing this again is quick.
     void load(std::shared_ptr<mdark::TrackStore> store) {
         loading = true; loadPhase = 0;
         loadedFor = store.get(); loadedSeq = store->seq(); pendingIds.clear(); pendingRegrade.clear(); //changes after this moment are put in one by one afterwards
-        const mdark::LevelMode lm = getLevel ? getLevel() : mdark::LevelMode();
-        loadedLevel = lm; loadDone = 0; loadTotal = 0;
+        loadedMatched = matchedChosen(); loadDone = 0; loadTotal = 0;
         status.setText("Loading tracks ...", juce::dontSendNotification);
         juce::Component::SafePointer<LabView> sp(this);
         const bool fromBlocks = useBlocks;
-        const auto key = labKey(fromBlocks); const juce::String newest = labNewest(); const int rate = labRate();
+        const auto key = labKey(fromBlocks); const mdark::Table g = labGrades(*store); const bool matched = loadedMatched;
         const juce::uint32 t0 = juce::Time::getMillisecondCounter();
-        pool.addJob([this, sp, store, lm, fromBlocks, key, newest, rate, t0] {
-            mdark::Table g;
-            if (lm.mode == 0) g = labGrades(*store);
-            else {
-                auto lib = store->library();
-                g = lib->levelGrades(newest, rate, lm, true, [&] {return sp == nullptr;}, [&](int d, int n) {loadDone = d; loadTotal = n;});
-                const auto nat = lib->grades(newest);
-                if (g.header.isEmpty()) g = nat;
-                else for (size_t i = 0; i < nat.rows.size(); ++i) if (g.findRow("id", nat.get(i, "id")) < 0) {juce::StringArray c; for (auto& h : g.header) c.add(nat.get(i, h)); g.rows.push_back(c);}
-            }
+        pool.addJob([this, sp, store, fromBlocks, key, g, matched, t0] {
             std::vector<juce::String> ids;
             { const auto idx = store->index(); for (size_t r = 0; r < idx.rows.size(); ++r) ids.push_back(idx.get(r, "id")); }
             if (fromBlocks) for (auto& sid : store->sharedIds()) ids.push_back(sid);
             loadPhase = 1; loadDone = 0; loadTotal = (int)ids.size();
             store->loadWindows(key, ids, [&](int d, int n) {loadDone = d; loadTotal = n;}, [&] {return sp == nullptr;});   //several cores; what the store already has is not read again
-            std::vector<Track> t = makeTracks(*store, key, g, ids);
+            std::vector<Track> t = makeTracks(*store, key, g, ids, matched);
             const double secs = (juce::Time::getMillisecondCounter() - t0) / 1000.0;
             juce::MessageManager::callAsync([this, sp, t = std::move(t), secs]() mutable {
                 if (sp == nullptr) return;
@@ -306,7 +303,7 @@ private:
         const size_t n = juce::jmin<size_t>(pendingIds.size(), 25);
         std::vector<juce::String> batch(pendingIds.begin(), pendingIds.begin() + (long)n);
         pendingIds.erase(pendingIds.begin(), pendingIds.begin() + (long)n);
-        auto nt = makeTracks(*store, labKey(useBlocks), labGrades(*store), batch);
+        auto nt = makeTracks(*store, labKey(useBlocks), labGrades(*store), batch, loadedMatched);
         ++generation; //a hint calculation still running stops, so the list can be changed at once
         const auto allowed = getAllowed ? getAllowed() : nullptr;
         {
@@ -450,7 +447,7 @@ private:
 
     void exportToMeter() {
         //1. the constants, for meterDARK to read (lab-tuning.xml). 2. the trigger settings, into meterDARK's saved default preset (defaults.xml)
-        const int pluginVersion = 11; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
+        const int pluginVersion = 12; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
         const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK");
         dir.createDirectory();
 
@@ -471,7 +468,7 @@ private:
         lab.setAttribute("exported", juce::Time::getCurrentTime().toISO8601(true));
         const bool ok1 = lab.writeTo(dir.getChildFile("lab-tuning.xml"));
 
-        //The default preset. meterDARK steps an older file forward when it loads it (version 8 added the level settings, 9 turned the 96 kHz rate on), so a file we
+        //The default preset. meterDARK steps an older file forward when it loads it (version 8 added the level settings, 9 turned the 96 kHz rate on, 12 the level matching), so a file we
         //change must already be in the current form: take those steps here, and write the plugin's current version (a fresh file used to be written as version 7, which
         //made the plugin reset the level settings when it loaded it).
         const juce::File defaults = dir.getChildFile("defaults.xml");
@@ -483,6 +480,7 @@ private:
             if (oldVer < 7) {d = std::make_unique<juce::XmlElement>("meterdefaults"); replacedOld = true;} //too old to carry forward: start from the factory preset (the old file is kept)
             else {
                 if (oldVer < 8) {d->setAttribute("tune14", 0.0); d->setAttribute("tune15", 16.0/24.0); d->setAttribute("tune16", 19.0/24.0);} //level mode off, its LUFS defaults
+                if (oldVer < 12) d->setAttribute("tune14", 1.0); //level matching on
                 if (oldVer < 9) d->setAttribute("tune13", 1.0);                                                                                //96 kHz rate on
             }
         } else d = std::make_unique<juce::XmlElement>("meterdefaults");
@@ -557,24 +555,23 @@ private:
         if (scoreTotal == 0) {scoring = false; status.setText("No track passes the Library's filters.", juce::dontSendNotification); return;}
         setScoringButtons(true);
         const mdark::ScoreParams s = score; const int pe = paintEvery; const std::string ver = labVersion.toStdString();
-        const mdark::LevelMode lv = getLevel ? getLevel() : mdark::LevelMode();
+        const bool matched = loadedMatched;
         for (size_t i = 0; i < tracks.size(); ++i) {
             if (!inUse(i) || !sampleMask[i]) continue;
-            pool.addJob([this, i, s, pe, lv, ver] {
+            pool.addJob([this, i, s, pe, matched, ver] {
                 mdark::scoreParams() = s; //this thread's settings
                 ScoreRow row;
                 if (cancelScoring) { ++scoreDone; return; }
                 {
                     const Track& t = tracks[i];
                     if (!t.core2().empty()) {
-                        std::vector<float> scaled; const std::vector<float>* src = &t.core2(); //the level mode's gain on the stored windows
-                        if (lv.mode == 1) {scaled = mdark::scaleWindows(t.names2(), t.core2(), lv.asLufs - lv.inLufs); src = &scaled;}
-                        else if (lv.mode == 2) {scaled = mdark::scaleWindowsEach(t.names2(), t.core2(), mdark::mixWindowGains(t.names2(), t.core2(), t.sr)); src = &scaled;}
+                        std::vector<float> scaled; const std::vector<float>* src = &t.core2();
+                        if (matched) {scaled = mdark::levelMatched(t.names2(), t.core2()); src = &scaled;}
                         try { //one odd track (a damaged replay block, say) must never take the app down
                             auto run = mdark::createTunableRun(ver, t.sr > 1000.0 ? t.sr : 96000.0, pe);
                             for (size_t w = 0; w + t.names2().size() <= src->size(); w += t.names2().size()) run->feedWindow(t.names2(), &(*src)[w]);
                             const auto res = run->result();
-                            row.grade = lv.mark(juce::String(res.grade)); row.bonus = juce::String(res.bonus); row.letterValue = res.letterValue;
+                            row.grade = juce::String(res.grade); row.bonus = juce::String(res.bonus); row.letterValue = res.letterValue;
                         } catch (...) { row.grade = {}; }
                     }
                     row.done = true;
