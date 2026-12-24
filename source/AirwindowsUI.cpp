@@ -181,10 +181,10 @@ AirwindowsMeter::ColumnMetrics AirwindowsMeter::columnMetrics(unsigned long col)
     if (m.meterZeroR > 192.0f) m.meterZeroR = 192.0f;
     m.bassR = fmin((sqrt(m.meterZeroR)*16.2f)-20.0f,199.0f);
     m.psDotSizeL = (dataPL[col]*64.0f) / (fabs((m.peakL*0.945433426957143f)-m.slewL)+6.18033988749894f);
-    m.slewDotSizeL = (sin(0.1618f/m.psDotSizeL)*6.18f)+(sqrt(m.slewL)*0.1618f);
+    m.slewDotSizeL = (m.psDotSizeL > 0.0f ? sin(0.1618f/m.psDotSizeL)*6.18f : 0.0f)+(sqrt(m.slewL)*0.1618f);
     m.bassDotSizeL = sqrt(m.meterZeroL*0.1f*dataPL[col]);
     m.psDotSizeR = (dataPR[col]*64.0f) / (fabs((m.peakR*0.945433426957143f)-m.slewR)+6.18033988749894f);
-    m.slewDotSizeR = (sin(0.1618f/m.psDotSizeR)*6.18f)+(sqrt(m.slewR)*0.1618f);
+    m.slewDotSizeR = (m.psDotSizeR > 0.0f ? sin(0.1618f/m.psDotSizeR)*6.18f : 0.0f)+(sqrt(m.slewR)*0.1618f);
     m.bassDotSizeR = sqrt(m.meterZeroR*0.1f*dataPR[col]);
     return m;
 }
@@ -439,6 +439,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         if (up > 0.0f) g.fillRect((float)col, meterY(1, fullLine-up), 1.9f, meterH(1, up));
         if (wrap > 0.0f) g.fillRect((float)col, meterY(1, 400.9f-wrap), 1.9f, meterH(1, wrap));
     };
+    sustainedClip = 180.0f; //(otherwise the first clip bars on the left would depend on where the last redraw ended)
     for (unsigned long count = 0; count < fmin(displayWidth,5150); ++count) //count through all the points in the array
     {
         g.setColour(juce::Colours::black);
@@ -452,15 +453,18 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         float peakR = dataPR[count] * 200.0f;
         float slewL = sqrt(dataSL[count])*300.0f;
         float slewR = sqrt(dataSR[count])*300.0f;
-        float slewDrawL = slewL*slewDisplayScale; //colours, dot sizes and scoring still use the unscaled slewL
-        float slewDrawR = slewR*slewDisplayScale;
+        //LEVEL MATCHING (1 = off): the peak meter is a dB scale, so its dots and line sit at the real level. The detail meter's scale is words (relaxed / present /
+        //exciting), so it is drawn level-matched and the words mean the same at any volume. Colours, sizes and line bodies are matched everywhere.
+        const float lift = dataG[count], gain = lift*lift; //positions scale with the square root of the gain, amplitudes with the gain
+        float slewDrawL = slewL*lift*slewDisplayScale; //colours, dot sizes and scoring do not use the zoom
+        float slewDrawR = slewR*lift*slewDisplayScale;
         float meterZeroL = (sqrt(dataZL[count])*6.0f)-6.0f;
         if (meterZeroL > 192.0f) meterZeroL = 192.0f;
         float bassL = fmin((sqrt(meterZeroL)*16.2f)-20.0f,199.0f);
         float meterZeroR = (sqrt(dataZR[count])*6.0f)-6.0f;
         if (meterZeroR > 192.0f) meterZeroR = 192.0f;
         float bassR = fmin((sqrt(meterZeroR)*16.2f)-20.0f,199.0f);
-        float beamRaw = sqrt(dataBL[count]+dataBR[count])*700.0f*slewDisplayScale; //drawn position follows the slew zoom
+        float beamRaw = sqrt((dataBL[count]+dataBR[count])*gain)*700.0f*slewDisplayScale; //drawn position follows the slew zoom
         //The original capped the beam at 199, so on loud material it sat flat against the top edge and hid its own movement.
         //Now it is the original (linear) up to beamKnee and then a gentle log curve, so higher values still sit higher and still move.
         const float beamKnee = 165.0f;
@@ -468,28 +472,28 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         float beam = beamRaw;
         if (beamRaw > beamKnee) beam = beamKnee + (199.0f-beamKnee) * (log2f(1.0f+(beamRaw-beamKnee)/45.0f) / log2f(1.0f+beamSpan/45.0f));
         beam = fmin(beam, 199.0f);
-        float departure = fmax(0.0f,5.0f-(dataDL[count]+dataDR[count])*1500.0f) * 100.0f * fmax(dataBL[count],dataBR[count]) * slewDisplayScale;
+        float departure = fmax(0.0f,5.0f-((dataDL[count]+dataDR[count])*gain)*1500.0f) * 100.0f * (fmax(dataBL[count],dataBR[count])*gain) * slewDisplayScale;
         if (hasZeroRmsLines) { //Meter 0.5.6 on: Chris's newer slew line (his formula), with the same gentle top curve as above
-            beamRaw = sqrt(dataBL[count]+dataBR[count])*618.033988749894f*slewDisplayScale;
+            beamRaw = sqrt((dataBL[count]+dataBR[count])*gain)*618.033988749894f*slewDisplayScale;
             beam = beamRaw;
             if (beamRaw > beamKnee) beam = beamKnee + (199.0f-beamKnee) * (log2f(1.0f+(beamRaw-beamKnee)/45.0f) / log2f(1.0f+beamSpan/45.0f));
             beam = fmin(beam, 199.0f);
-            departure = fmin(6.18033988749894f, fmax(0.0f, (5.0f-(dataDL[count]+dataDR[count])) * sqrt(fmax(dataBL[count],dataBR[count]))) * 6.18033988749894f);
+            departure = fmin(6.18033988749894f, fmax(0.0f, (5.0f-((dataDL[count]+dataDR[count])*gain)) * sqrt((fmax(dataBL[count],dataBR[count])*gain))) * 6.18033988749894f);
         }
         //Meter 0.5.7 on: Chris thins the slew line when the highs are ear-splitting (his beam above 186) and drops it to nothing above 198, so those moments
         //count less in the score. meterDARK keeps drawing the line at full body (you need to SEE what triggers it to fix it) and turns it yellow by how much
         //Chris's rule cuts it. His beam is used as he computes it (not zoomed or curved), so the yellow does not move with the detail zoom.
         float brightCut = 0.0f;
         if (numberOnly && hasZeroRmsLines) { //Meter 0.6.4 on: his new slew line (louder of the two channels, his new scale), same gentle top curve
-            beamRaw = sqrt(fmax(dataBL[count],dataBR[count]))*825.0f*slewDisplayScale;
+            beamRaw = sqrt((fmax(dataBL[count],dataBR[count])*gain))*825.0f*slewDisplayScale;
             beam = beamRaw;
             if (beamRaw > beamKnee) beam = beamKnee + (199.0f-beamKnee) * (log2f(1.0f+(beamRaw-beamKnee)/45.0f) / log2f(1.0f+beamSpan/45.0f));
             beam = fmin(beam, 199.0f);
-            const float dep = fmax(dataDL[count],dataDR[count]);
-            departure = (0.001f/fmax(dep*dep,0.0001f)) * fmin(fmax(dataPL[count]*dataPL[count],dataPR[count]*dataPR[count])*4.0f, 1.0f); //near-silence gives no body
+            const float dep = fmax(dataDL[count],dataDR[count])*gain;
+            departure = (0.001f/fmax(dep*dep,0.0001f)) * fmin(fmax(dataPL[count]*dataPL[count],dataPR[count]*dataPR[count])*gain*4.0f, 1.0f); //near-silence gives no body
         }
         if (chrisVersion >= 507 && !numberOnly && hasZeroRmsLines) {
-            const float chrisBeam = fmin(199.0f, sqrt(dataBL[count]+dataBR[count])*618.033988749894f);
+            const float chrisBeam = fmin(199.0f, sqrt((dataBL[count]+dataBR[count])*gain)*618.033988749894f);
             if (chrisBeam > 198.0f) brightCut = 1.0f;
             else if (chrisBeam > 186.0f && departure > 1.0e-6f) {
                 const float his = fmin(6.18033988749894f/(1.0f+(chrisBeam-186.0f)*0.2f), departure); //his 0.5.7 thickness
@@ -520,10 +524,10 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         if (hasZeroRmsLines && numberOnly) { //the same from 0.6.4 on: louder of the two channels, lined up with the frequency and dB markings
             const float beamZ = (sqrt(fmax(dataBZL[count],dataBZR[count])*0.5f)*6.0f)-6.0f;
             const float beamZero = fmax((sqrt(fmax(beamZ, 0.0f))*20.3f)-20.0f, 0.618f);
-            const float departureZero = fmin(fmax(dataDZL[count],dataDZR[count]) * 1.618f/sqrt(beamZero), fmax(peakL,peakR)*0.05f);
+            const float departureZero = fmin(fmax(dataDZL[count],dataDZR[count]) * 1.618f/sqrt(beamZero), fmax(peakL,peakR)*lift*0.05f);
             const float topRMS = fmax(dataBRL[count],dataBRR[count]);
             const float beamRMS = sqrt(topRMS)*205.0f;
-            const float departureRMS = sqrt(fabs(fmax(dataDRL[count],dataDRR[count])*16.18033988749894f))/(topRMS+0.075f);
+            const float departureRMS = sqrt(fabs(fmax(dataDRL[count],dataDRR[count])*gain*16.18033988749894f))/(topRMS*gain+0.075f);
             if (beamZero < 199.0f && dataBZL[count]+dataBZR[count] > 0.0f) drawLine(0, fmax(beamZero-departureZero*0.5f, 0.0f), departureZero);
             if (topRMS > 0.0f) drawLine(1, fmax(pk(400.0f-(beamRMS+departureRMS)), 200.0f), departureRMS*peakDisplayScale);
         } else if (hasZeroRmsLines) { //Chris's formulas for where the zero cross and RMS lines sit and how thick they are
@@ -531,15 +535,17 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             const float beamZero = fmax(fmin((sqrt(fmax(beamZ, 0.0f))*16.2f)-20.0f, 199.0f), 0.5f);
             const float departureZero = fmin(6.18033988749894f, (dataDZL[count]*dataDZR[count])*(float)(23000000.0/pow(beamZero, 4.0)));
             const float beamRMS = fmin(199.0f, sqrt(dataBRL[count]+dataBRR[count])*140.0f);
-            const float departureRMS = fmin(6.18033988749894f, (dataDRL[count]*dataDRR[count])*12000.0f);
+            const float departureRMS = fmin(6.18033988749894f, (dataDRL[count]*dataDRR[count])*gain*gain*12000.0f);
             drawLine(0, beamZero, departureZero);
             drawLine(1, pk(400.0f-beamRMS), departureRMS*peakDisplayScale);
         }
         
-        psDotSizeL = (dataPL[count]*64.0f) / (fabs((peakL*0.945433426957143f)-slewL)+6.18033988749894f);
-        slewDotSizeL = (sin(0.1618f/psDotSizeL)*6.18f)+(sqrt(slewL)*0.1618f);
-        bassDotSizeL = sqrt(meterZeroL*0.1f*dataPL[count]);
-        const juce::Colour dotL = dotColour(slewL, peakL, psDotSizeL); //set COLOR
+        //COLOUR and SIZE come from the level-matched values (what his scoring sees), so blue means balanced at any volume. (Positions: see LEVEL MATCHING above.)
+        const float peakML = peakL*lift, slewML = slewL*lift;
+        psDotSizeL = (dataPL[count]*lift*64.0f) / (fabs((peakML*0.945433426957143f)-slewML)+6.18033988749894f);
+        slewDotSizeL = (psDotSizeL > 0.0f ? sin(0.1618f/psDotSizeL)*6.18f : 0.0f)+(sqrt(slewML)*0.1618f); //(silence: no division by zero)
+        bassDotSizeL = sqrt(meterZeroL*0.1f*dataPL[count]*lift)+pow(peakML/140.0f,4.0f);
+        const juce::Colour dotL = dotColour(slewML, peakML, psDotSizeL); //set COLOR
         g.setColour(shade(dotL, 1, count));
         g.fillRect((float)count, meterY(1, 400.0f - fmin(peakL*peakDisplayScale, 200.0f)), psDotSizeL+0.618f, (psDotSizeL+0.618f)*vS);
         
@@ -548,7 +554,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         else g.fillRect((float)count, meterY(2, 600.0f-slewDrawL), slewDotSizeL+0.618f, slewDotSizeL*vS); //draw slew
         
         g.setColour(shade(dotL, 0, count));
-        if (bassL < 199.0f-(bassDotSizeL+fmax(pow(peakL/140.0f,4.0f),0.0f))) g.fillRect((float)count, meterY(0, fmax(bassL, 0.0f)), bassDotSizeL+fmax(pow(peakL/140.0f,4.0f),0.0f), (bassDotSizeL+fmax(pow(peakL/140.0f,4.0f),0.0f))*vS); //zero cross subs
+        if (bassL < 199.0f-bassDotSizeL) g.fillRect((float)count, meterY(0, fmax(bassL, 0.0f)), bassDotSizeL, bassDotSizeL*vS); //zero cross subs
         //end draw dots on meters L
         //begin draw dots on meters R
         if (peakR > 197.0f) {
@@ -558,10 +564,12 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             if (peakL > 197.0f) sustainedClip *= 0.975f; //if both are clipping, escalate
         } else sustainedClip = 180.0f;
         
-        psDotSizeR = (dataPR[count]*64.0f) / (fabs((peakR*0.945433426957143f)-slewR)+6.18033988749894f);
-        slewDotSizeR = (sin(0.1618f/psDotSizeR)*6.18f)+(sqrt(slewR)*0.1618f);
-        bassDotSizeR = sqrt(meterZeroR*0.1f*dataPR[count]);
-        const juce::Colour dotR = dotColour(slewR, peakR, psDotSizeR); //set COLOR
+        //COLOUR and SIZE come from the level-matched values (what his scoring sees), so blue means balanced at any volume. (Positions: see LEVEL MATCHING above.)
+        const float peakMR = peakR*lift, slewMR = slewR*lift;
+        psDotSizeR = (dataPR[count]*lift*64.0f) / (fabs((peakMR*0.945433426957143f)-slewMR)+6.18033988749894f);
+        slewDotSizeR = (psDotSizeR > 0.0f ? sin(0.1618f/psDotSizeR)*6.18f : 0.0f)+(sqrt(slewMR)*0.1618f); //(silence: no division by zero)
+        bassDotSizeR = sqrt(meterZeroR*0.1f*dataPR[count]*lift)+pow(peakMR/140.0f,4.0f);
+        const juce::Colour dotR = dotColour(slewMR, peakMR, psDotSizeR); //set COLOR
         g.setColour(shade(dotR, 1, count));
         g.fillRect((float)count, meterY(1, 400.0f - fmin(peakR*peakDisplayScale, 200.0f)), psDotSizeR+0.618f, (psDotSizeR+0.618f)*vS);
         
@@ -570,7 +578,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         else g.fillRect((float)count, meterY(2, 600.0f-slewDrawR), slewDotSizeR+0.618f, slewDotSizeR*vS); //draw slew
         
         g.setColour(shade(dotR, 0, count));
-        if (bassR < 199.0f-(bassDotSizeR+fmax(pow(peakR/140.0f,4.0f),0.0f))) g.fillRect((float)count, meterY(0, fmax(bassR, 0.0f)), bassDotSizeR+fmax(pow(peakR/140.0f,4.0f),0.0f), (bassDotSizeR+fmax(pow(peakL/140.0f,4.0f),0.0f))*vS); //zero cross subs
+        if (bassR < 199.0f-bassDotSizeR) g.fillRect((float)count, meterY(0, fmax(bassR, 0.0f)), bassDotSizeR, bassDotSizeR*vS); //zero cross subs
         //end draw dots on meters R
         
         g.setColour(juce::Colour::fromFloatRGBA(backR[count], backG[count], backB[count], 1.0f)); //set backdrop colour
@@ -798,7 +806,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             }
             {   //THE LEVEL SETTINGS (what Chris's scoring is given): shown while tune is open, or while something other than stock is on
                 const int anchorSel = tune[13] > 0.75f ? 2 : (tune[13] > 0.25f ? 1 : 0), modeSel = tune[14] > 0.75f ? 2 : (tune[14] > 0.25f ? 1 : 0);
-                const char* rateNames[3] = {"off", "44.1k", "96k"}; const char* modeNames[3] = {"original", "normalised", "mix"};
+                const char* rateNames[3] = {"off", "44.1k", "96k"}; const char* modeNames[3] = {"original", "normalised", "matched"};
                 auto slotText = [&](int k, const juce::String& t, float op) {
                     int x, w; levelSlot(displayWidth, vS, k, x, w);
                     g.setColour(labelCol); g.setOpacity(op);

@@ -162,7 +162,7 @@ void PluginEditor::resetChris()
     for (auto& b : chrisTunedMeter.mdHitPrev) b = false;
     for (auto& b : chrisTunedMeter.mdHitNow) b = false;
     chrisTunedMeter.outputR = 10.0; chrisTunedMeter.outputG = 10.0; chrisTunedMeter.outputB = 10.0;
-    processorRef.requestLevelReset(); //the mix gain starts again too
+    levelMatch.reset(); window.clear(); //the level matching starts again too
 }
 
 //Everything Chris's meter worked out goes to the display: the grades, the scores behind the tone colour, the tone colour itself
@@ -231,12 +231,26 @@ void PluginEditor::idle()
     //At most a few windows per screen tick (real time needs one or two): if the host renders faster than real time, the rest wait in
     //the queue (and, as in Chris's plugin, windows beyond its size are skipped), so the screen and the host never stall.
     int windowsThisTick = 0;
+    auto nameOf = [](const chris::PluginProcessor::AudioToUIMessage& m) {return std::string((int)m.what >= 0 && (int)m.what < chris::kNumWhats ? chris::kWhatNames[(int)m.what] : "");};
     while (windowsThisTick < 6 && processorRef.chrisAudio.audioToUI.pop(msg)) {
-        bool chrisRepaint = false;
-        chris::dispatch(chrisMeter, msg, chrisRepaint);
-        chrisTuned::dispatch(chrisTunedMeter, msg, chrisRepaint); //the tuned copy always runs alongside, so ticking "grade" mid-track has the whole history
-        const juce::String what((int)msg.what >= 0 && (int)msg.what < chris::kNumWhats ? chris::kWhatNames[(int)msg.what] : "");
+        const juce::String what(nameOf(msg));
         if (what == "INCREMENT") {
+            //LEVEL: the finished window is scaled as a whole, then goes to his scoring (see LevelMatch.h). The display keeps the real values, plus the gain for the dot colours.
+            meter.levelMode = meter.tune[14] > 0.75f ? 2 : (meter.tune[14] > 0.25f ? 1 : 0);
+            double gain = 1.0, peak = 0.0;
+            for (auto& m : window) if (nameOf(m).rfind("PEAK", 0) == 0) peak = std::max(peak, (double)m.newValue*(double)m.newValue); //(sent square-rooted)
+            const double matched = levelMatch.next(peak); //always kept up to date, so switching to it mid-track has the whole history
+            if (meter.levelMode == 2) gain = matched;
+            else if (meter.levelMode == 1) gain = std::pow(10.0, (PluginProcessor::tuneToLufs(meter.tune[16]) - PluginProcessor::tuneToLufs(meter.tune[15]))/20.0);
+            window.push_back(msg);
+            for (auto m : window) {
+                if (gain != 1.0) m.newValue = (float)((double)m.newValue*mddsp::LevelMatch::factor(nameOf(m), gain));
+                bool chrisRepaint = false;
+                chris::dispatch(chrisMeter, m, chrisRepaint);
+                chrisTuned::dispatch(chrisTunedMeter, m, chrisRepaint); //the tuned copy always runs alongside, so ticking "grade" mid-track has the whole history
+            }
+            window.clear();
+            meter.pushLevelGain((float)gain);
             chrisMeter.paint(noDraw); //his scoring for this window
             const bool gradeTick = meter.tune[12] > 0.5f;
             chrisTunedMeter.mdDecay = gradeTick ? meter.tune[6] : 0.0f; chrisTunedMeter.mdGate = gradeTick ? meter.tune[7] : 0.0f; //the Detail settings only reach the grade when "grade" is ticked
@@ -244,20 +258,12 @@ void PluginEditor::idle()
             //"grade" ticked and a Detail setting above 0: the grade and tone colours come from the tuned copy. Otherwise they are exactly Chris's.
             meter.gradeTuned = (gradeTick && (meter.tune[6] > 0.0f || meter.tune[7] > 0.0f)) || gradeLabActive; //or gradeLAB's constants are in use
             if (meter.gradeTuned) takeScores(chrisTunedMeter); else takeScores(chrisMeter);
-            meter.levelMode = meter.tune[14] > 0.75f ? 2 : (meter.tune[14] > 0.25f ? 1 : 0);
             meter.pushIncrement(); repaintTS = true;
             ++windowsThisTick;
             continue;
         }
-        //meterDARK's display shows the REAL level: take the level gain (normalised / mix modes) off again. Peaks are square-rooted amplitudes, slews and the beam/departure
-        //lines scale with amplitude, zero-cross lengths do not change.
-        const double gn = msg.mdGain > 0.0f ? (double)msg.mdGain : 1.0;
-        float v = msg.newValue;
-        if (gn != 1.0) {
-            if (what.startsWith("PEAK")) v = (float)(v/std::sqrt(gn));
-            else if (what.startsWith("SLEW") || what.startsWith("BSLW") || what.startsWith("DSLW") || what.startsWith("BEAM") || what.startsWith("DEPT")
-                     || what.startsWith("BRMS") || what.startsWith("DRMS")) v = (float)(v/gn);
-        }
+        window.push_back(msg); //held until the window is finished
+        const float v = msg.newValue; //meterDARK's display shows the REAL level
         if (what == "PEAK_LEFT") meter.pushPeakL(v); else if (what == "PEAK_RIGHT") meter.pushPeakR(v);
         else if (what == "SLEW_LEFT") meter.pushSlewL(v); else if (what == "SLEW_RIGHT") meter.pushSlewR(v);
         else if (what == "ZERO_LEFT") meter.pushZeroL(v); else if (what == "ZERO_RIGHT") meter.pushZeroR(v);

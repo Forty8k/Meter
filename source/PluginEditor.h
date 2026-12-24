@@ -4,6 +4,8 @@
 #include "PluginProcessor.h"
 #include "BinaryData.h"
 #include "GradeTuning.h"
+#include "LevelMatch.h"
+#include <vector>
 
 
 //==============================================================================
@@ -40,13 +42,15 @@ private:
     
    std::unique_ptr<IdleTimer> idleTimer;
    float lastPeakTrimSeen = 0.0f;
-   float lastTuneSeen[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 0.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
+   float lastTuneSeen[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
    float lastSlewTrimSeen = 0.0f; //keeps the on-screen slew trim and the saved one in step, in both directions
     AirwindowsLookAndFeel airwindowsLookAndFeel;
     AirwindowsMeter meter;
     chris::AirwindowsMeter chrisMeter;   //Chris's original meter, never on screen: it does the scoring
     chrisTuned::AirwindowsMeter chrisTunedMeter; //the same with meterDARK's Detail decay and fill gate: used for the grade when "grade" is ticked
     GradeTuning gradeLab; int gradeLabCounter = 0; bool gradeLabDisabledSeen = false; bool gradeLabActive = false;
+    mddsp::LevelMatch levelMatch;                                 //the same music scores the same however loud it is
+    std::vector<chris::PluginProcessor::AudioToUIMessage> window; //the window still coming in
     void applyGradeLab(); //puts the gradeLAB constants (or the originals) into chrisTunedMeter and sets the marker
     chris::juce::Graphics noDraw;        //where its drawing goes (nowhere)
     

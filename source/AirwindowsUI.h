@@ -219,13 +219,13 @@ struct AirwindowsMeter : public juce::Component
     //DYNAMICS: the same idea. The reading is how flat the peaks are (0 = peaks swing a lot, 1 = every window peaks at the same level), measured as how far each window's
     //peak lands from the slow mean peak level, so it does not depend on how loud the material is. tune[11] = the balance point, tune[2] = how far BELOW it counts as headroom
     //(undercompressed), tune[3] = how far ABOVE it counts as squashed (a flat line, a test tone, an over-compressed or saturated sound).
-    float tune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 0.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
-    static constexpr float tuneDefault[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 0.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
-    float tuneUser[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 0.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
+    float tune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
+    static constexpr float tuneDefault[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
+    float tuneUser[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
     //LEVEL (not hints, they are about what Chris's scoring is given; see PluginProcessor::feedChris). tune[13] = anchor rate (0 off, .5 = 44.1 kHz, 1 = 96 kHz): the
-    //audio is converted to that rate before Chris's loop. tune[14] = level mode (0 original, .5 normalised, 1 mix). tune[15] = "input at" and tune[16] = "score as if at"
+    //audio is converted to that rate before Chris's loop. tune[14] = level mode (0 original, .5 normalised, 1 matched = the default, see LevelMatch.h). tune[15] = "input at" and tune[16] = "score as if at"
     //(LUFS = -30 + 24 x value) for normalised. Everything on screen stays at the real level; only the scoring and the grade see the mode's gain (grade letter N or M).
-    int levelMode = 0; //set by the editor from tune[14]: 0 original, 1 normalised, 2 mix
+    int levelMode = 0; //set by the editor from tune[14]: 0 original, 1 normalised, 2 matched
     std::function<void()> onSaveDefault; //set by the editor: writes tune and trims to the preset file
     juce::uint32 savedAtMs = 0;
     //LAB TUNING: the constants that shape the hint readings. Factory values below; the Analyser's hintLAB can export new ones to
@@ -325,6 +325,7 @@ struct AirwindowsMeter : public juce::Component
     std::array<float, dataPoints+2> devP; //how far that meter sits above (+) or below (-) the average of the other two
     std::array<float, dataPoints+2> devS; //zero crosses, peaks, slews. 0 = in balance
 
+    std::array<float, dataPoints+2> dataG{}; //the level gain of each window, as a scale on meter positions (its square root): the dots are coloured and sized with it, never moved
     void pushPeakL(float X) {dataPL[dataPosition] = X; dataPL[dataPosition+1] = X;}
     void pushPeakR(float X) {dataPR[dataPosition] = X; dataPR[dataPosition+1] = X;}
     void pushSlewL(float X) {dataSL[dataPosition] = X; dataSL[dataPosition+1] = X;}
@@ -352,6 +353,7 @@ struct AirwindowsMeter : public juce::Component
     void scoreColumn(unsigned long col); //reads one finished audio window, once, as it arrives (hints and per-meter tone; the grades are Chris's)
     std::function<void()> onReset; //set by the editor: a double-click also restarts Chris's meter underneath
     double scoreSustainedClip = 180.0;
+    void pushLevelGain(float gain) {dataG[dataPosition] = std::sqrt(gain); dataG[dataPosition+1] = dataG[dataPosition];}
     void pushIncrement() {
         scoreColumn(dataPosition); //the window that just finished is scored here, not while painting
         dataPosition++;
@@ -407,7 +409,7 @@ struct AirwindowsMeter : public juce::Component
         }
         for (unsigned long count = 0; count < dataPoints; ++count) //count through all the points in the array
         {
-            dataPL[count] = 0.0f;
+            dataPL[count] = 0.0f; dataG[count] = 1.0f;
             dataPR[count] = 0.0f;
             dataSL[count] = 0.0f;
             dataSR[count] = 0.0f;

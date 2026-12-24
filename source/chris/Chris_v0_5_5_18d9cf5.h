@@ -55,7 +55,7 @@ enum Parameters
             INCREMENT
         } what{NEW_VALUE};
         Parameters which;
-        float newValue = 0.0; float mdGain = 1.0f; //(added) gain the scratch audio carried when this window was measured
+        float newValue = 0.0;
     };
     //This is kinds of information the audio thread can give the interface.
     
@@ -119,7 +119,6 @@ enum Parameters
 
     ::juce::AudioProcessor* host = nullptr; //(added) the real processor
     double mdRate = 0.0;     //(added) 0 = the host's sample rate; else the anchor rate meterDARK converted the audio to
-    double mdGainNow = 1.0;  //(added) the level gain on the audio being measured (1 = none)
     double getSampleRate() const { return mdRate > 0.0 ? mdRate : host->getSampleRate(); }
     int getTotalNumInputChannels() const { return host->getTotalNumInputChannels(); }
     int getTotalNumOutputChannels() const { return host->getTotalNumOutputChannels(); }
@@ -219,7 +218,7 @@ void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessa
         
         if (windowCount > windowSize)
         {
-            AudioToUIMessage msg; msg.mdGain = (float)mdGainNow; //(added) //define the thing we're telling JUCE
+            AudioToUIMessage msg; //define the thing we're telling JUCE
             msg.what = AudioToUIMessage::PEAK_LEFT; msg.newValue = (float)sqrt(peakLeft); audioToUI.push(msg);
             msg.what = AudioToUIMessage::PEAK_RIGHT; msg.newValue = (float)sqrt(peakRight); audioToUI.push(msg);
             msg.what = AudioToUIMessage::SLEW_LEFT; msg.newValue = (float)slewLeft; audioToUI.push(msg);
@@ -338,7 +337,7 @@ void processBlock (juce::AudioBuffer<double>& buffer, juce::MidiBuffer& midiMess
         
         if (windowCount > windowSize)
         {
-            AudioToUIMessage msg; msg.mdGain = (float)mdGainNow; //(added) //define the thing we're telling JUCE
+            AudioToUIMessage msg; //define the thing we're telling JUCE
             msg.what = AudioToUIMessage::PEAK_LEFT; msg.newValue = (float)sqrt(peakLeft); audioToUI.push(msg);
             msg.what = AudioToUIMessage::PEAK_RIGHT; msg.newValue = (float)sqrt(peakRight); audioToUI.push(msg);
             msg.what = AudioToUIMessage::SLEW_LEFT; msg.newValue = (float)slewLeft; audioToUI.push(msg);

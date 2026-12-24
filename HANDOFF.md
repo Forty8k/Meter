@@ -4,7 +4,18 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 24 Dec 2026, Meter 0.6.5 (Opus 5.6)
+## LATEST: 24 Dec 2026, level matching on by default (Opus 5.6), his request
+- He looks for BLUE (balanced) dots and wants the same verdict at any volume. Before: grade AND dot colours moved with level (a squashed test signal could be turned down to a better grade).
+- `source/LevelMatch.h` (identical copy in the Analyser): ceiling hold 8 s, 20 s release, target -1 dBFS, gain 0.1 to 100 (+40 dB). Works on FINISHED WINDOWS in PluginEditor::idle
+  (collected in `window` until INCREMENT, scaled, then dispatched to his two meters). The old mix gain was applied to the AUDIO in 64-sample steps, which made false slews; that code and
+  mdGain in the generated layer are gone. The audio loop always measures the real audio.
+- Display: `dataG` = sqrt(gain) per column. Dot colour + size, line bodies (so their yellow) and the whole DETAIL meter are matched; the PEAK meter's positions stay real dB. Tone positions have no level.
+- tune14: 0 original, .5 normalised, 1 matched = default. Preset / project version 12 (older ones are switched to matched). The `*` shows, as the grade is not stock.
+- Consequence: peaks sit at -1 dBFS when matched, so Chris's clip penalty (from about -0.3 dBFS) does not fire; yellow clip columns still show real clipping, and the squashing itself still costs grade.
+- Also fixed: division by zero for silent columns, right-channel low dots sized with the left peak, first clip bars depending on the previous redraw.
+- Checked off screen: same dot verdicts and grade from 0 to -36 dB; tone and detail meters pixel-identical 12 dB apart; "level original" pixel-identical to the build before; within 1 of the Analyser.
+
+## 24 Dec 2026, Meter 0.6.5 (Opus 5.6)
 - chris/0.6.5-e006fcd added, generator run: Current.h on 0.6.5, kChrisVersion 605, VERSION 0.6.5.
 - Chris's 0.6.4 / 0.6.5: the grade is ONE NUMBER (1 best, blank from 1000 up), no letters. meterDARK follows with `numberOnly` (chrisVersion >= 604) in AirwindowsUI.cpp:
   - "tone + / punch - / detail" instead of letters: + = furthest behind, - = furthest ahead (takeScores).
@@ -29,7 +40,7 @@ never merge into `main`, never hand-edit generated files.
   analyser `analyser/tools/make_original_scorer.py` -> `analyser/src/gen/`. Upstream sources: `chris/<ver>/`, `analyser/original/<ver>/`.
   New Airwindows versions drop in this way: the plugin stays a skin on top.
 - `gh` works with REST only (`gh api ...`). `git push` prints a "repository moved" warning (harmless).
-- Every new setting: 0 / off = stock Chris, except the 96 kHz rate which is on by default (his choice).
+- Every new setting: 0 / off = stock Chris, except the 96 kHz rate and level matching, which are on by default (his choice).
 
 ## meterDARK (plugin) - what it is now
 - Skin over Chris's Meter 0.6.5 (0.5.5 to 0.6.3 also kept; `python3 tools/make_chris_layer.py <id>` picks another): dark mode with correct colours (including 0.5.6's new lines),
@@ -38,10 +49,9 @@ never merge into `main`, never hand-edit generated files.
 - Fixed: identical audio at different sample rates graded differently (Chris's slew = sample step x rate, peak = highest sample).
   Chris's loop now gets a scratch copy of the audio converted to an anchor rate: tune "rate" off / 44.1k / 96k, default 96k.
   Host audio is never touched. Resampler: `source/Resampler.h` (identical copy in `analyser/src/Resampler.h`).
-- Level modes in tune: original (default) / normalised (input at -14, score as if at -11 LUFS) / mix (floating gain, -1 dBFS ceiling,
-  8 s hold, 20 s release, max +24 dB). Display always shows the real level (gain removed again).
+- Level modes in tune: matched (default, see above) / original (stock) / normalised (fixed gain, input at -14, score as if at -11 LUFS).
 - Grade shows a single `*` when it is not exactly Chris's stock grade (Detail tune ticked, a level mode on, or audio being converted).
-- Presets/projects version 9 (older ones load with 96k on).
+- Presets/projects version 12 (older ones load with 96k and level matching on).
 - HINTS (dark / bright / squashed / headroom / light / heavy): made level-independent (gates relative to the track's own ceiling),
   but the readings still aren't right. He's leaning towards removing them, reclassifying what each meter can really show, and rebuilding simpler.
 

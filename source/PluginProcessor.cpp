@@ -55,6 +55,7 @@ void PluginProcessor::loadUserDefaults()
     if (fileVer < 7) {userTune[6] = 0.0f; userTune[7] = 0.0f; userTune[12] = 0.0f;} //version 7: Detail decay and fill gate start at 0 (stock)
     if (fileVer < 8) {userTune[13] = 0.0f; userTune[14] = 0.0f; userTune[15] = kTuneInputAtDefault; userTune[16] = kTuneAsIfAtDefault;} //version 8: anchor rate and level mode start off (stock)
     if (fileVer < 9) userTune[13] = 1.0f; //version 9: the 96 kHz anchor rate is on by default
+    if (fileVer < 12) userTune[14] = 1.0f; //version 12: level matching is on by default
     if (fileVer < 10) userTune[17] = 1.0f; //version 10: hide hints (tune17); hidden is the default now
     if (fileVer < 11) {userTune[0] = 0.30f; userTune[1] = 0.30f; userTune[9] = 0.50f; userTune[4] = 0.30f; userTune[5] = 0.30f; userTune[18] = 0.50f;} //version 11: weight is thin <-> full and dark <-> bright is one gauge, so those settings measure something else and restart from the new defaults
     const double pt = xml->getDoubleAttribute("peaktrim", 0.0);
@@ -70,7 +71,7 @@ void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, fl
     userSlewTrim = slewTrimIn;
     juce::XmlElement xml("meterdefaults");
     for (int i = 0; i < kTuneCount; ++i) xml.setAttribute(juce::String("tune")+juce::String(i), (double)userTune[i]);
-    xml.setAttribute("ver", 11); //version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
+    xml.setAttribute("ver", 12); //version 12: level matching (tune14) is on by default. Version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
     xml.setAttribute("peaktrim", (double)userPeakTrim);
     xml.setAttribute("slewtrim", (double)userSlewTrim);
     const juce::File f = userDefaultsFile();
@@ -141,7 +142,6 @@ void PluginProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     rsOutL.reserve((size_t)juce::jmax(samplesPerBlock, 64)*4 + 2048);
     rsOutR.reserve((size_t)juce::jmax(samplesPerBlock, 64)*4 + 2048);
     convL.reserve((size_t)juce::jmax(samplesPerBlock, 64)); convR.reserve((size_t)juce::jmax(samplesPerBlock, 64));
-    mixCeiling = 0.0; mixHold = 0;
 }
 
 void PluginProcessor::prepareAnchors(double sampleRate, int samplesPerBlock)
@@ -204,7 +204,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml->setAttribute(juce::String("awm_slewtrim"), (double)slewTrimDb);
     xml->setAttribute(juce::String("awm_peaktrim"), (double)peakTrimDb);
     for (int i = 0; i < kTuneCount; ++i) xml->setAttribute(juce::String("awm_tune")+juce::String(i), (double)hintTune[i]);
-    xml->setAttribute("awm_tunever", 11); //version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
+    xml->setAttribute("awm_tunever", 12); //version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
     copyXmlToBinary(*xml, destData);
 }
 
@@ -242,6 +242,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (stateVer < 7) {hintTune[6] = 0.0f; hintTune[7] = 0.0f; hintTune[12] = 0.0f;} //older project: Detail decay and fill gate start at 0 (stock)
             if (stateVer < 8) {hintTune[13] = 0.0f; hintTune[14] = 0.0f; hintTune[15] = kTuneInputAtDefault; hintTune[16] = kTuneAsIfAtDefault;} //older project: anchor rate and level mode start off (stock)
             if (stateVer < 9) hintTune[13] = 1.0f; //version 9: the 96 kHz anchor rate is on by default
+            if (stateVer < 12) hintTune[14] = 1.0f; //version 12: level matching is on by default
             if (stateVer < 10) hintTune[17] = 0.0f; //version 10: hide hints starts off (the hints show)
             if (xmlState->hasAttribute("awm_tune5") && stateVer < 5) hintTune[5] = fmin(1.0f - powf(1.0f - hintTune[5], 3.375f), 0.98f); //older project: same trigger point on the spread bright scale
             if (stateVer < 11) {hintTune[18] = 0.5f; if (xmlState->hasAttribute("awm_tune0")) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[4] = 0.30f; hintTune[5] = 0.30f;}} //version 11: those settings measure something else now, so an older project restarts them
@@ -278,32 +279,14 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 }
 
 
-//The level gain for the next stretch of scratch audio (at the rate Chris's loop sees). normalised: a fixed gain. mix: a floating gain from the running peak ceiling.
-double PluginProcessor::levelGain(int mode, const float* l, const float* r, int count, double rate)
-{
-    if (mode == 1) return std::pow(10.0, (tuneToLufs(hintTune[16]) - tuneToLufs(hintTune[15]))/20.0);
-    if (mode != 2) return 1.0;
-    float pk = 0.0f;
-    for (int i = 0; i < count; ++i) pk = std::max(pk, std::max(std::fabs(l[i]), std::fabs(r[i])));
-    //Fast attack: a louder peak sets the ceiling at once, so the gain never lets a peak past the target. Slow release: the ceiling is held for 8 seconds
-    //after its last peak, then falls with a 20 second time constant, so a quiet passage keeps the gain it had and the gain climbs only slowly.
-    if ((double)pk > mixCeiling) {mixCeiling = pk; mixHold = (int)(8.0*rate);}
-    else if (mixHold > 0) mixHold -= count;
-    else mixCeiling *= std::exp(-(double)count/(20.0*rate));
-    const double target = 0.8912509381337456; //-1 dBFS
-    return juce::jlimit(0.1, 15.848931924611133, target/std::max(mixCeiling, 1.0e-9)); //at most +24 dB
-}
-
 //Chris's audio loop gets a scratch copy of the audio, never the host's buffer, so the host's audio passes through untouched.
 template <typename T> void PluginProcessor::feedChris(juce::AudioBuffer<T>& buffer, juce::MidiBuffer& midi)
 {
     const int anchorSel = hintTune[13] > 0.75f ? 2 : (hintTune[13] > 0.25f ? 1 : 0);
-    const int mode = hintTune[14] > 0.75f ? 2 : (hintTune[14] > 0.25f ? 1 : 0);
     const int nIn = buffer.getNumSamples(), nch = buffer.getNumChannels();
     if (nIn <= 0 || nch < 1) return;
-    if (levelResetPending.exchange(false)) {mixCeiling = 0.0; mixHold = 0;}
-    if (anchorSel == 0 && mode == 0) { //stock: an exact copy, measured as Chris's plugin would
-        chrisAudio.mdRate = 0.0; chrisAudio.mdGainNow = 1.0;
+    if (anchorSel == 0) { //stock: an exact copy, measured as Chris's plugin would
+        chrisAudio.mdRate = 0.0;
         if constexpr (std::is_same_v<T, double>) {
             scratchD.setSize(nch, nIn, false, false, true);
             for (int c = 0; c < nch; ++c) scratchD.copyFrom(c, 0, buffer, c, 0, nIn);
@@ -349,20 +332,8 @@ template <typename T> void PluginProcessor::feedChris(juce::AudioBuffer<T>& buff
     } else {
         for (int c = 0; c < nch; ++c) { float* d = scratchF.getWritePointer(c); const T* sIn = buffer.getReadPointer(c); for (int i = 0; i < n; ++i) d[i] = (float)sIn[i]; }
     }
-    //gain, in stretches of 64 samples so the mix gain can follow the ceiling; each stretch is measured with its own gain tag
-    const double rate = chrisAudio.mdRate > 0.0 ? chrisAudio.mdRate : hostRate;
-    const int stretch = mode == 2 ? 64 : n;
-    for (int start = 0; start < n; start += stretch) {
-        const int cnt = std::min(stretch, n - start);
-        float* l = scratchF.getWritePointer(0) + start;
-        float* r = scratchF.getWritePointer(nch > 1 ? 1 : 0) + start;
-        const double g = levelGain(mode, l, r, cnt, rate);
-        if (g != 1.0) for (int c = 0; c < std::min(nch, 2); ++c) { float* d = scratchF.getWritePointer(c) + start; for (int i = 0; i < cnt; ++i) d[i] = (float)(d[i]*g); }
-        chrisAudio.mdGainNow = g;
-        juce::AudioBuffer<float> view(scratchF.getArrayOfWritePointers(), nch, start, cnt);
-        chrisAudio.processBlock(view, midi);
-    }
-    chrisAudio.mdGainNow = 1.0;
+    juce::AudioBuffer<float> view(scratchF.getArrayOfWritePointers(), nch, 0, n);
+    chrisAudio.processBlock(view, midi);
 }
 
 void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
