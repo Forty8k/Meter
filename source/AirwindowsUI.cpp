@@ -324,6 +324,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     
     //THEME: dark meters with light text, so that a strip lighting up draws the eye. Set kDarkTheme to false for the original light look.
     static const bool kDarkTheme = true;
+    const bool numberOnly = chrisVersion >= 604; //Meter 0.6.4 on: one number for a grade, new black lines, score bars at the moving line
     const bool bigLayout = (sqrt(vS*61.8f)*1.618f) > 10.0f; //the full three-meter layout, as opposed to the tiny-window grade display
     const bool dark = kDarkTheme && bigLayout;
     const juce::Colour meterBg = dark ? juce::Colour(14, 16, 20) : juce::Colours::white;
@@ -479,7 +480,15 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         //count less in the score. meterDARK keeps drawing the line at full body (you need to SEE what triggers it to fix it) and turns it yellow by how much
         //Chris's rule cuts it. His beam is used as he computes it (not zoomed or curved), so the yellow does not move with the detail zoom.
         float brightCut = 0.0f;
-        if (chrisVersion >= 507 && hasZeroRmsLines) {
+        if (numberOnly && hasZeroRmsLines) { //Meter 0.6.4 on: his new slew line (louder of the two channels, his new scale), same gentle top curve
+            beamRaw = sqrt(fmax(dataBL[count],dataBR[count]))*825.0f*slewDisplayScale;
+            beam = beamRaw;
+            if (beamRaw > beamKnee) beam = beamKnee + (199.0f-beamKnee) * (log2f(1.0f+(beamRaw-beamKnee)/45.0f) / log2f(1.0f+beamSpan/45.0f));
+            beam = fmin(beam, 199.0f);
+            const float dep = fmax(dataDL[count],dataDR[count]);
+            departure = (0.001f/fmax(dep*dep,0.0001f)) * fmin(fmax(dataPL[count]*dataPL[count],dataPR[count]*dataPR[count])*4.0f, 1.0f); //near-silence gives no body
+        }
+        if (chrisVersion >= 507 && !numberOnly && hasZeroRmsLines) {
             const float chrisBeam = fmin(199.0f, sqrt(dataBL[count]+dataBR[count])*618.033988749894f);
             if (chrisBeam > 198.0f) brightCut = 1.0f;
             else if (chrisBeam > 186.0f && departure > 1.0e-6f) {
@@ -508,7 +517,16 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             g.fillRect((float)count, meterY(sec, yv) - (drawPx-bodyPx)*0.5f*(dark ? 1.0f : 0.0f), 1.0f, dark ? drawPx : bodyPx);
         };
         drawLine(2, 600.0f-beam, departure, brightCut); //the slew line
-        if (hasZeroRmsLines) { //Chris's formulas for where the zero cross and RMS lines sit and how thick they are
+        if (hasZeroRmsLines && numberOnly) { //the same from 0.6.4 on: louder of the two channels, lined up with the frequency and dB markings
+            const float beamZ = (sqrt(fmax(dataBZL[count],dataBZR[count])*0.5f)*6.0f)-6.0f;
+            const float beamZero = fmax((sqrt(fmax(beamZ, 0.0f))*20.3f)-20.0f, 0.618f);
+            const float departureZero = fmin(fmax(dataDZL[count],dataDZR[count]) * 1.618f/sqrt(beamZero), fmax(peakL,peakR)*0.05f);
+            const float topRMS = fmax(dataBRL[count],dataBRR[count]);
+            const float beamRMS = sqrt(topRMS)*205.0f;
+            const float departureRMS = sqrt(fabs(fmax(dataDRL[count],dataDRR[count])*16.18033988749894f))/(topRMS+0.075f);
+            if (beamZero < 199.0f && dataBZL[count]+dataBZR[count] > 0.0f) drawLine(0, fmax(beamZero-departureZero*0.5f, 0.0f), departureZero);
+            if (topRMS > 0.0f) drawLine(1, fmax(pk(400.0f-(beamRMS+departureRMS)), 200.0f), departureRMS*peakDisplayScale);
+        } else if (hasZeroRmsLines) { //Chris's formulas for where the zero cross and RMS lines sit and how thick they are
             const float beamZ = (sqrt((dataBZL[count]+dataBZR[count])*0.5f)*6.0f)-6.0f;
             const float beamZero = fmax(fmin((sqrt(fmax(beamZ, 0.0f))*16.2f)-20.0f, 199.0f), 0.5f);
             const float departureZero = fmin(6.18033988749894f, (dataDZL[count]*dataDZR[count])*(float)(23000000.0/pow(beamZero, 4.0)));
@@ -557,6 +575,11 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         
         g.setColour(juce::Colour::fromFloatRGBA(backR[count], backG[count], backB[count], 1.0f)); //set backdrop colour
         g.fillRect((float)(count)-0.25f, 0.0f, 1.5f, 19.5f*vS); //top bar
+        if (numberOnly && backK[count] > 0.004f) { //his score trace on the top bar: darker = more score earned in that moment, higher = stronger meters
+            g.setColour(juce::Colours::black); g.setOpacity(fmin(backK[count], 1.0f));
+            g.fillRect((float)(count)-0.25f, fmin(fmax(backP[count]-backB[count], 0.0f), 18.0f)*vS, 1.5f, (1.0f+backB[count])*vS);
+            g.setOpacity(1.0f);
+        }
         
         if (textStrips) { //PER-METER TONE behind each meter's title and hint. It is the tone color split up by meter.
             const float devs[3] = {devZ[count], devP[count], devS[count]};
@@ -629,7 +652,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         }
     }
     
-    const juce::String scoreStr = bonusScore+totalPackage+authority+power+detail+((gradeTuned || levelMode != 0) ? "*" : ""); //* = this grade is not exactly Chris's stock grade: the Detail decay / fill gate are in the scoring (grade ticked), or a level mode is on. The anchor-rate conversion never counts (it is always on, as a fix), nor do the hint settings.
+    const juce::String scoreStr = (numberOnly ? bonusScore : bonusScore+totalPackage+authority+power+detail) + ((gradeTuned || levelMode != 0) && !(numberOnly && bonusScore.isEmpty()) ? "*" : ""); //* = this grade is not exactly Chris's stock grade: the Detail decay / fill gate are in the scoring (grade ticked), or a level mode is on. The anchor-rate conversion never counts (it is always on, as a fix), nor do the hint settings.
     float scaleFont = (sqrt(vS*64.0f)*1.618f);
     if (scaleFont > 10.0f) {
         g.setFont(scaleFont*1.618f);
@@ -978,38 +1001,49 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             g.fillRect((int)dataPosition-1, stripFrom, 3, stripTo - stripFrom);
         }
     }
-    if (chrisVersion >= 603) { //Chris's score nub (0.6.3): sits just below the score height, grows and brightens the more steadily the score builds,
-        //and shows a white inner ring each time it rises. His sizes and positions; his black outer ring is a mid grey on the dark skin so it shows.
-        const float scoreFactor = (float)pow(cumulativeUp/durationUp, 2.0);
-        const float scaleNub = sqrt(vS*animateUp*scoreFactor);
-        const float nubY = (float)(getHeight()*(1.0-scoreNub))+(22.0f*vS);
-        g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
-        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
+    const juce::Colour nubRing = dark ? juce::Colour(0xff8a8a8a) : juce::Colours::black; //his black ring is a mid grey on the dark skin so it shows
+    auto drawNub = [&](float y, float size, float bright, float whiteInset) { //Chris's score nub: tone colour, whiter the better the score, with a white inner ring while it rises
+        bright = fmin(fmax(bright, 0.0f), 1.0f);
+        g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(bright, bright, bright, 1.0f), bright));
+        g.fillEllipse((float)dataPosition-size, y, size*2.0f, size*2.0f);
+        const float line = sqrt(vS)*1.618f;
         if (indicateUp) {
-            const float workPlz = 0.875f;
             g.setColour(juce::Colours::white);
-            g.drawEllipse((float)dataPosition-(scaleNub*workPlz), nubY+(scaleNub*(1.0f-workPlz)), scaleNub*2.0f*workPlz, scaleNub*2.0f*workPlz, sqrt(vS)*1.618f);
+            g.drawEllipse((float)dataPosition-(size*whiteInset), y+(size*(1.0f-whiteInset)), size*2.0f*whiteInset, size*2.0f*whiteInset, line);
         }
-        g.setColour(dark ? juce::Colour(0xff8a8a8a) : juce::Colours::black);
-        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, sqrt(vS)*1.618f);
-    } else if (chrisVersion >= 602) { //Chris's score nub (0.6.2): higher = further into the score zone; it grows and brightens the more steadily the score builds,
-        //and pulses each time it rises. His sizes and positions; his black outline is white on the dark skin so it shows.
-        const float scoreFactor = (float)pow(cumulativeUp/durationUp, 2.0);
-        const float scaleNub = sqrt(vS*animateUp*scoreFactor);
-        const float nubY = (float)(getHeight()*(1.0-scoreNub))-(scaleNub*0.618f)+sqrt(128.0f*vS)+(20.0f*vS);
-        g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
-        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
-        g.setColour(dark ? juce::Colours::white.withAlpha(0.85f) : juce::Colours::black);
-        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, sqrt(vS)*1.618f);
-    } else if (chrisVersion >= 509) { //Chris's score nub (0.5.9): a dot on the moving line, higher = further into the score zone, filled with the tone colour
-        const float scaleNub = sqrt(vS*64.0f);
-        const float nubY = (float)(getHeight()*(1.0-scoreNub));
-        g.setColour(backdropColour);
-        g.fillEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f);
-        g.setColour(dark ? juce::Colours::white.withAlpha(0.85f) : juce::Colours::black); //his black outline would vanish on the dark skin
-        g.drawEllipse((float)dataPosition-scaleNub, nubY, scaleNub*2.0f, scaleNub*2.0f, scaleNub*0.1618f);
+        g.setColour(nubRing);
+        g.drawEllipse((float)dataPosition-size, y, size*2.0f, size*2.0f, line);
+    };
+    if (numberOnly) {
+        //HIS SCORE BARS (0.6.4 on) at the moving line: each meter's strength now (height) and its black line (width). The glow behind them sits at the average of the three and
+        //is larger and brighter the better they match, which is when the score is earned. Softer than his, so the dots stay readable, and kept inside each meter.
+        const float glowSize = (float)sqrt(fmax(wideFlash, 0.0)), glowAlpha = fmin((float)wideFlash*0.0005f, 1.0f);
+        const float level = (scoreBar[0]+scoreBar[1]+scoreBar[2])/3.0f;
+        if (std::isfinite(glowSize) && std::isfinite(level)) for (int sec = 0; sec < 3; ++sec) {
+            const float bottom = 200.0f*(float)(sec+1);
+            const int top = (int)meterY(sec, bottom-200.0f), end = (int)meterY(sec, bottom);
+            juce::Graphics::ScopedSaveState keep(g);
+            g.reduceClipRegion(0, top, getWidth(), end-top);
+            const float cy = meterY(sec, bottom-level);
+            g.setColour(stripGlow[sec].withAlpha(0.35f*glowAlpha));
+            g.fillEllipse((float)dataPosition-glowSize, cy-glowSize, glowSize*2.0f, glowSize*2.0f);
+            g.setColour(stripGlow[sec].withAlpha(0.9f*glowAlpha));
+            g.drawEllipse((float)dataPosition-glowSize, cy-glowSize, glowSize*2.0f, glowSize*2.0f, sqrt(vS)*1.618f);
+            const float half = std::isfinite(scoreBarWidth[sec]) ? fmin(fmax(scoreBarWidth[sec], 0.5f), 12.0f) : 0.5f;
+            const float barTop = meterY(sec, bottom-fmin(fmax(scoreBar[sec], 0.0f), 199.0f));
+            g.setColour(stripGlow[sec]);
+            g.fillRect((float)dataPosition-half, barTop, half*2.0f, (float)end-barTop);
+        }
+        //the nub: near the top = close to 1, a quarter down = 10; 40 and worse rest at the bottom (his leaves the screen there)
+        const double earned = durationPlus > 0.0 ? cumulativePlus/durationPlus : 0.0, rising = durationUp > 0.0 ? cumulativeUp/durationUp : 0.0;
+        const float size = (float)sqrt(vS*animateUp*fmax(earned, 0.0));
+        const float y = (float)fmin((double)getHeight()*numberScore*0.025, (double)getHeight()-size*2.0-4.0);
+        drawNub(y, size, (float)pow(pow(fmax(earned, 0.0),1.618033988749894)*pow(fmax(rising, 0.0),1.618033988749894),1.618033988749894), 0.86f);
+    } else if (chrisVersion >= 509) { //0.5.9 - 0.6.3: just below the score height, growing the more steadily the score builds
+        const float factor = (float)pow(cumulativeUp/durationUp, 2.0);
+        drawNub((float)(getHeight()*(1.0-scoreNub))+(22.0f*vS), sqrt(vS*animateUp*factor), factor, 0.875f);
     }
-        
+
     g.setColour (findColour(juce::ResizableWindow::backgroundColourId).interpolatedWith (juce::Colours::black, 0.25f));
     g.fillRect(0, 0, getWidth(), 2);
     g.fillRect(0, 0, 2, getHeight());

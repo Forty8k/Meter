@@ -167,18 +167,13 @@ struct AirwindowsMeter : public juce::Component
     int displayWidth = 1280;
     int displayHeight = 720;
     unsigned long dataPosition = 0;
-    int peakGrade = 0;
-    int slewGrade = 0;
-    int bassGrade = 0;
-    double peakPrevGrade = 0.0;
-    double slewPrevGrade = 0.0;
-    double bassPrevGrade = 0.0;
-    double cumulative = 0.0000001;
-    double duration = 0.00001;
     double cumulativePlus = 0.0000001;
     double durationPlus = 0.000001;
     juce::String totalPackage = juce::String();
     juce::String bonusScore = juce::String();
+    //Meter 0.6.4 on: the grade is this number (1 best, not shown from 1000 up). scoreBar / scoreBarWidth: how strong each meter's score is right now (height 0-199) and
+    //its black line (width), drawn at the moving line in the order tone, punch, detail; wideFlash: how well the three match right now (the glow behind them).
+    double numberScore = 10000.0, wideFlash = 0.0; float scoreBar[3] = {}, scoreBarWidth[3] = {};
     double scoreNub = 0.0; //Meter 0.5.9 on: the score as 0-1 (Chris draws it as a dot on the moving line); 0 before 0.5.9
     double cumulativeUp = 0.0000001, durationUp = 0.0000001; bool indicateUp = false; float animateUp = 64.0f; //Meter 0.6.0 on: steady score building (nub size, brightness, pulse)
     juce::String hintTextMore[3];
@@ -325,6 +320,7 @@ struct AirwindowsMeter : public juce::Component
     std::array<float, dataPoints+2> backR;//backdrop red channel: loud
     std::array<float, dataPoints+2> backG;//backdrop green channel: bright
     std::array<float, dataPoints+2> backB;//backdrop blue channel: bass
+    std::array<float, dataPoints+2> backK{}, backP{}; //0.6.4 on: the score trace on the top bar (strength 0-1, and position)
     std::array<float, dataPoints+2> devZ; //per-meter tone history, drawn as shading behind each meter's text strip:
     std::array<float, dataPoints+2> devP; //how far that meter sits above (+) or below (-) the average of the other two
     std::array<float, dataPoints+2> devS; //zero crosses, peaks, slews. 0 = in balance
@@ -364,14 +360,10 @@ struct AirwindowsMeter : public juce::Component
 
     void resetArrays(){
         dataPosition = 0;
-        peakGrade = 0;
-        slewGrade = 0;
-        bassGrade = 0;
-        peakPrevGrade = 0.0;
-        slewPrevGrade = 0.0;
-        bassPrevGrade = 0.0; //to bump a grade you have to exceed it persistently
         totalPackage = juce::String();
         bonusScore = juce::String();
+        numberScore = 10000.0; wideFlash = 0.0;
+        for (int k = 0; k < 3; ++k) {scoreBar[k] = 0.0f; scoreBarWidth[k] = 0.0f;}
         for (int hint = 0; hint < 3; ++hint) {
             hintText[hint] = juce::String();
             hintOpacity[hint] = 0.0f;
@@ -386,8 +378,6 @@ struct AirwindowsMeter : public juce::Component
         for (unsigned long b = 0; b < totalBins+2; ++b) {slewHitNow[b] = false; slewHitPrev[b] = false;}
         hintRedRun = 0.0f; hintRedPrev = false;
         hintGreenRun = 0.0f;
-        cumulative = 0.0000001;
-        duration = 0.00001;
         cumulativePlus = 0.0000001;
         durationPlus = 0.00001;
         power = juce::String();
@@ -427,6 +417,7 @@ struct AirwindowsMeter : public juce::Component
             dataBR[count] = 0.0f;
             dataDL[count] = 0.0f;
             dataDR[count] = 0.0f;
+            backK[count] = 0.0f; backP[count] = 0.0f;
             devZ[count] = 0.0f;
             devP[count] = 0.0f;
             devS[count] = 0.0f;

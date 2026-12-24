@@ -172,11 +172,21 @@ template <typename M> void PluginEditor::takeScores(const M& c)
     meter.outputVol = c.outputVol; meter.outputMin = c.outputMin; meter.outputMax = c.outputMax; meter.gradientMin = c.gradientMin;
     meter.storeR = c.storeR; meter.storeG = c.storeG; meter.storeB = c.storeB; meter.cyanFix = c.cyanFix;
     meter.backdropColour = c.backdropColour;
-    meter.peakPrevGrade = c.peakPrevGrade; meter.slewPrevGrade = c.slewPrevGrade; meter.bassPrevGrade = c.bassPrevGrade;
-    meter.peakGrade = c.peakGrade; meter.slewGrade = c.slewGrade; meter.bassGrade = c.bassGrade;
-    meter.cumulative = c.cumulative; meter.duration = c.duration; meter.cumulativePlus = c.cumulativePlus; meter.durationPlus = c.durationPlus;
-    meter.totalPackage = c.totalPackage; meter.bonusScore = c.bonusScore;
-    meter.authority = c.authority; meter.power = c.power; meter.detail = c.detail;
+    meter.cumulativePlus = c.cumulativePlus; meter.durationPlus = c.durationPlus;
+    meter.bonusScore = c.bonusScore;
+    if constexpr (requires { c.numberScore; }) { //Meter 0.6.4 on: the grade is one number, and instead of letters each meter shows "+" (furthest behind) or "-" (furthest ahead)
+        meter.numberScore = c.numberScore; meter.bonusScore = c.bonusScore.trim(); meter.totalPackage = juce::String();
+        auto mark = [](double v, double a, double b) { return juce::String(v < a && v < b ? "+" : v > a && v > b ? "-" : ""); };
+        meter.authority = mark(c.storeG, c.storeR, c.storeB); meter.power = mark(c.storeB, c.storeR, c.storeG); meter.detail = mark(c.storeR, c.storeG, c.storeB);
+        if (c.dataPosition > 0) { //(his scoring skips the window where the display wraps round)
+            meter.backK[meter.dataPosition] = c.backK[c.dataPosition-1]; meter.backP[meter.dataPosition] = c.backP[c.dataPosition-1];
+            meter.wideFlash = c.wideFlash;
+            meter.scoreBar[0] = c.bassBar; meter.scoreBar[1] = c.peakBar; meter.scoreBar[2] = c.slewBar; //his paint has already turned these into heights, 0-199
+            meter.scoreBarWidth[0] = c.bassBarWidth; meter.scoreBarWidth[1] = c.peakBarWidth; meter.scoreBarWidth[2] = c.slewBarWidth;
+        }
+    } else { //up to 0.6.3: number and letters
+        meter.totalPackage = c.totalPackage; meter.authority = c.authority; meter.power = c.power; meter.detail = c.detail;
+    }
     if constexpr (requires { c.scoreNub; }) meter.scoreNub = c.scoreNub; //Meter 0.5.9 on: how far into the score zone (0-1), drawn as a dot on the moving line
     if constexpr (requires { c.cumulativeUp; }) { //Meter 0.6.0 on: how steadily the score builds (the "+" and the nub's size and brightness), and the nub's pulse
         meter.cumulativeUp = c.cumulativeUp; meter.durationUp = c.durationUp; meter.indicateUp = c.indicateUp; meter.animateUp = c.animateUp;

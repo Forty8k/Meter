@@ -44,6 +44,7 @@ GRADE_RULES = [
     ("clipDecayBoth", "sustainedClip *= 0.975f;", "sustainedClip *= (float)mdP.clipDecayBoth;", "paint"),
     ("clipWeight", "(180.0f-sustainedClip)*1.618033988749894f)", "(180.0f-sustainedClip)*(float)mdP.clipWeight)", "paint"),
     ("blackLine",  " * departureSlew)*0.3;", " * departureSlew)*mdP.blackLine;", "paint"),
+    ("blackLine",  " * departureSlew)*0.3f;", " * departureSlew)*(float)mdP.blackLine;", "paint"),   # 0.6.4 on
     ("toneDecay",  "*0.125f*meter.outputVol", "*(float)meter.mdP.toneDecay*meter.outputVol", "editor"),
 ]
 
