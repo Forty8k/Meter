@@ -111,7 +111,7 @@ inline bool conditionPasses(const FilterCondition& c, int type, const juce::Stri
         if (c.op == "at most") return x <= y;
         return true;
     }
-    if (type == 5) { //the bonus number (the one SHOWN: 1-80 up to Meter 0.5.7, 1-99 with an A balance from 0.5.8); tracks without one have none. "up to 40" = 1 to 40, "from 40" = 40 and up (numbers, not goodness).
+    if (type == 5) { //the bonus number (the one SHOWN: 1-80 up to Meter 0.5.7, 1-99 with an A balance from 0.5.8, the whole grade from 0.6.4); tracks without one have none. "up to 40" = 1 to 40, "from 40" = 40 and up (numbers, not goodness).
         if (v.isEmpty() || !v.containsAnyOf("0123456789")) return false;
         const double x = v.removeCharacters(",").getDoubleValue();
         const juce::String t = c.value.trim();

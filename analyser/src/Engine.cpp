@@ -169,6 +169,7 @@ juce::File Library::rateCoreFile(const juce::String& id, const juce::String& vid
 
 const std::vector<int>& Library::anchorRates() { static const std::vector<int> r{44100, 96000}; return r; }
 juce::File Library::coreFile(const juce::String& id, const juce::String& vid) const { return folder.getChildFile("tracks").getChildFile(id + ".core-" + vid + ".csv"); }
+juce::File Library::coreFileGz(const juce::String& id, const juce::String& vid) const { return folder.getChildFile("tracks").getChildFile(id + ".core-" + vid + ".csv.gz"); }
 
 std::vector<juce::String> Library::versionIds()
 {
@@ -287,7 +288,7 @@ Table Library::levelGrades(const juce::String& vid, int rate, const LevelMode& l
                 auto run = mv->create(sr, 1);
                 for (size_t w = 0; w + names.size() <= scaled.size(); w += names.size()) run->feedWindow(names, &scaled[w]);
                 const OriginalResult o = run->result();
-                const juce::StringArray cells{id, juce::String(o.grade) + lm.suffix(), juce::String(o.letter), juce::String(o.bonus), juce::String(o.authority), juce::String(o.power),
+                const juce::StringArray cells{id, lm.mark(juce::String(o.grade)), juce::String(o.letter), juce::String(o.bonus), juce::String(o.authority), juce::String(o.power),
                     juce::String(o.detail), juce::String(o.directionsMain), juce::String(o.directions), num(o.bassPrevGrade, 3), num(o.peakPrevGrade, 3), num(o.slewPrevGrade, 3),
                     num(o.letterValue, 3), juce::String(o.bonusValue), juce::String((int)o.windows), base.get(r, "scored")};
                 const juce::ScopedLock sl(mine); made.push_back(cells);
@@ -311,7 +312,8 @@ Table Library::levelGrades(const juce::String& vid, int rate, const LevelMode& l
     return out;
 }
 
-static void writeCore(const juce::File& f, const MeterRun& run, double sr)
+// f = the .csv.gz file; an older plain .csv of the same data goes once this one is safely written
+static void writeCore(const juce::File& f, const juce::File& plain, const MeterRun& run, double sr)
 {
     juce::String csv;
     csv.preallocateBytes(run.core.size() * 14 + 200);
@@ -327,7 +329,9 @@ static void writeCore(const juce::File& f, const MeterRun& run, double sr)
         for (size_t i = 0; i < k; ++i) {snprintf(num, sizeof num, ",%.9g", run.core[w*k + i]); csv << num;}
         csv << "\r\n";
     }
-    f.replaceWithText(csv, false, false, "\r\n");
+    juce::MemoryBlock mb;
+    { juce::MemoryOutputStream mos(mb, false); juce::GZIPCompressorOutputStream gz(mos, 6, juce::GZIPCompressorOutputStream::windowBitsGZIP); gz.write(csv.toRawUTF8(), csv.getNumBytesAsUTF8()); gz.flush(); }
+    if (f.replaceWithData(mb.getData(), mb.getSize())) plain.deleteFile();
 }
 
 // The window data at a converted rate: float32 rows (one per window, the version's messages in order), gzip compressed. The column names live in meta.json.
@@ -368,11 +372,16 @@ bool Library::readCoreAt(const juce::String& id, const juce::String& vid, int ra
 // Reads a stored core file. Files from the first analyser versions (<id>.core.csv) hold Meter 0.5.5's ten values under short names.
 bool Library::readCore(const juce::String& id, const juce::String& vid, std::vector<std::string>& names, std::vector<float>& values)
 {
-    juce::File f = coreFile(id, vid);
+    juce::File f = coreFileGz(id, vid);
+    const bool packed = f.existsAsFile();
+    if (!packed) f = coreFile(id, vid);
     bool legacy = false;
     if (!f.existsAsFile() && vid == juce::String(meterVersions().front().id)) {f = folder.getChildFile("tracks").getChildFile(id + ".core.csv"); legacy = true;}
     if (!f.existsAsFile()) { const juce::String src = windowSource(vid); return src != vid && readCore(id, src, names, values); } //measures exactly like an older version
-    juce::StringArray lines; lines.addLines(f.loadFileAsString());
+    juce::String text;
+    if (packed) { juce::FileInputStream fis(f); if (!fis.openedOk()) return false; juce::GZIPDecompressorInputStream gz(&fis, false, juce::GZIPDecompressorInputStream::gzipFormat); text = gz.readEntireStreamAsString(); }
+    else text = f.loadFileAsString();
+    juce::StringArray lines; lines.addLines(text);
     if (lines.size() < 2) return false;
     juce::StringArray head; head.addTokens(lines[0], ",", "");
     names.clear(); values.clear();
@@ -619,7 +628,8 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
     std::vector<OriginalResult> results;
     for (size_t i = 0; i < runs.size(); ++i) {
         const juce::String vid(meterVersions()[i].id);
-        writeCore(coreFile(id, vid), *runs[i], sr);
+        if (windowSource(vid) == vid) writeCore(coreFileGz(id, vid), coreFile(id, vid), *runs[i], sr);
+        else { coreFile(id, vid).deleteFile(); coreFileGz(id, vid).deleteFile(); } //measures exactly like an older version: that one's file is read for it, no second copy
         results.push_back(runs[i]->result());
         putGradeRow(vid, id, results.back());
     }
@@ -630,7 +640,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
     }
     for (int a : anchorRates()) if (juce::roundToInt(sr) == a || std::none_of(lanes.begin() + 1, lanes.end(), [&](const Lane& l) { return l.rate == a; })) {
         for (auto& v : versionIds()) rateCoreFile(id, v, a).deleteFile(); //nothing stale left from an earlier scan
-    }
+    } else for (auto& v : versionIds()) if (v != versionIds().back()) rateCoreFile(id, v, a).deleteFile(); //the new meta.json only lists the newest version's
     tracks.getChildFile(id + ".core.csv").deleteFile(); //the first analyser versions' file, now replaced by core-<version>.csv
     if (progress) progress(0.93);
     //PITCH: little-endian float32 rows of 13 (12 note strengths C..B, then RMS), gzip compressed
@@ -679,7 +689,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
         for (size_t i = 0; i < runs.size(); ++i) {
             auto* v = new juce::DynamicObject();
             v->setProperty("id", juce::String(meterVersions()[i].id)); v->setProperty("version", juce::String(meterVersions()[i].version));
-            v->setProperty("commit", juce::String(meterVersions()[i].commit)); v->setProperty("core_file", id + ".core-" + juce::String(meterVersions()[i].id) + ".csv");
+            v->setProperty("commit", juce::String(meterVersions()[i].commit)); v->setProperty("core_file", id + ".core-" + windowSource(juce::String(meterVersions()[i].id)) + ".csv.gz");
             juce::Array<juce::var> nm; for (auto& n : runs[i]->names) nm.add(juce::String(n));
             v->setProperty("core_columns", nm); v->setProperty("core_windows", (int)runs[i]->windowCount());
             v->setProperty("grade", juce::String(results[i].grade));
@@ -739,7 +749,30 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
 
 // Runs only the given Meter versions over a track already in the library (for versions added after it was scanned),
 // at the file's own rate and at each anchor rate.
-bool Library::scanVersions(const juce::String& id, const juce::File& audio, const std::vector<juce::String>& vids, std::function<void(double)> progress, std::function<bool()> shouldStop)
+// meta.json lists which version's windows are stored at each converted rate (readCoreAt looks them up there). A version that measures differently adds its own
+// entries next to the older ones, so both can be read.
+void Library::addRateRuns(const juce::String& id, const juce::String& vid, const std::vector<std::pair<int, const MeterRun*>>& runs)
+{
+    if (runs.empty()) return;
+    const juce::File mf = folder.getChildFile("tracks").getChildFile(id + ".meta.json");
+    juce::var meta = juce::JSON::parse(mf);
+    if (!meta.isObject()) return;
+    juce::Array<juce::var> list;
+    if (auto* old = meta.getProperty("rate_runs", juce::var()).getArray())
+        for (auto& r : *old) if (r.getProperty("core_version", "").toString() != vid) list.add(r);
+    for (auto& [rate, run] : runs) {
+        auto* r = new juce::DynamicObject();
+        r->setProperty("rate", rate); r->setProperty("core_version", vid); r->setProperty("core_file", rateCoreFile(id, vid, rate).getFileName());
+        juce::Array<juce::var> nm; for (auto& n : run->names) nm.add(juce::String(n));
+        r->setProperty("core_columns", nm); r->setProperty("core_windows", (int)run->windowCount());
+        r->setProperty("core_window_samples", (int)std::floor((1881.0/44100.0)*rate) + 1);
+        list.add(juce::var(r));
+    }
+    meta.getDynamicObject()->setProperty("rate_runs", list);
+    mf.replaceWithText(juce::JSON::toString(meta), false, false, "\n");
+}
+
+bool Library::scanVersions(const juce::String& id, const juce::File& audio, const std::vector<juce::String>& vids, std::function<void(double)> progress, std::function<bool()> shouldStop, GradeSink grades)
 {
     juce::AudioFormatManager fm; fm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> probe(fm.createReaderFor(audio));
@@ -749,11 +782,18 @@ bool Library::scanVersions(const juce::String& id, const juce::File& audio, cons
     std::vector<Lane> lanes = makeLanes(sr, vids);
     juce::String error;
     if (!scanAudio(audio, nullptr, lanes, progress, shouldStop, error, nullptr)) return false;
+    //the window data first, the grades last: a grade row means "this version is done" (a stop in between simply does this track again)
+    const juce::String newest(meterVersions().back().id);
+    std::vector<std::pair<int, const MeterRun*>> rateRuns;
     for (auto& ln : lanes)
         for (size_t i = 0; i < ln.runs.size(); ++i) {
-            if (ln.rate == 0) writeCore(coreFile(id, vids[i]), *ln.runs[i], sr);
-            else if (vids[i] == juce::String(meterVersions().back().id)) writeCoreGz(rateCoreFile(id, vids[i], ln.rate), *ln.runs[i]);
-            putGradeRow(vids[i], id, ln.runs[i]->result(), ln.rate);
+            if (ln.rate == 0) { const juce::String src = windowSource(vids[i]); if (src == vids[i] || !(coreFile(id, src).existsAsFile() || coreFileGz(id, src).existsAsFile())) writeCore(coreFileGz(id, src), coreFile(id, src), *ln.runs[i], sr); }
+            else if (vids[i] == newest) { writeCoreGz(rateCoreFile(id, vids[i], ln.rate), *ln.runs[i]); rateRuns.push_back({ln.rate, ln.runs[i].get()}); }
+        }
+    addRateRuns(id, newest, rateRuns);
+    for (auto& ln : lanes)
+        for (size_t i = 0; i < ln.runs.size(); ++i) {
+            if (grades) grades(vids[i], ln.rate, ln.runs[i]->result()); else putGradeRow(vids[i], id, ln.runs[i]->result(), ln.rate);
         }
     return true;
 }
@@ -876,7 +916,7 @@ bool Library::removeTrack(const juce::String& id)
     for (auto* ext : {".core.csv", ".fine.f32.gz", ".pitch.f32.gz", ".meta.json"}) folder.getChildFile("tracks").getChildFile(id + ext).deleteFile();
     leanFile(id).deleteFile();
     for (auto& v : versionIds()) {
-        coreFile(id, v).deleteFile();
+        coreFile(id, v).deleteFile(); coreFileGz(id, v).deleteFile();
         for (int rate : {0, 44100, 96000}) {
             if (rate > 0) rateCoreFile(id, v, rate).deleteFile();
             Table gt; gt.load(gradesFile(v, rate));
@@ -1211,21 +1251,41 @@ std::map<juce::String, double> Library::lowEndShares(std::function<bool()> shoul
     return out;
 }
 
+int Library::removeDuplicateWindows(std::function<bool()> shouldStop)
+{
+    int n = 0;
+    for (auto& v : versionIds()) {
+        const juce::String src = windowSource(v);
+        if (src == v) continue;
+        for (auto& f : folder.getChildFile("tracks").findChildFiles(juce::File::findFiles, false, "*.core-" + v + ".csv")) {
+            if (shouldStop && shouldStop()) return n;
+            const juce::File first = coreFile(f.getFileName().upToFirstOccurrenceOf(".", false, false), src);
+            if (first.existsAsFile() && first.getSize() == f.getSize() && first.hasIdenticalContentTo(f) && f.deleteFile()) ++n; //only when byte for byte the same
+        }
+    }
+    return n;
+}
+
+juce::String Library::versionIdOf(const juce::String& version)
+{
+    for (auto& v : meterVersions()) if (juce::String(v.version) == version) return juce::String(v.id);
+    return {};
+}
+
 int Library::upgradeOldRows(std::function<bool()> shouldStop, std::function<void(int, int, const juce::String&)> progress)
 {
     Table t = index();
     if (t.rows.empty()) return 0;
     //what each track still needs: grades from each Meter version (at the file's rate, and at the converted anchor rates where the newest
     //version's windows are stored), and the BPM estimate
-    const juce::String newestSrc = windowSource(versionIds().back());
-    std::vector<juce::String> family; for (auto& v : versionIds()) if (windowSource(v) == newestSrc) family.push_back(v); //every version that measures like the newest
+    std::map<juce::String, std::vector<juce::String>> family; for (auto& v : versionIds()) family[windowSource(v)].push_back(v); //the versions that measure alike share their stored windows
     struct Need { juce::String vid; int rate; };
     struct Job { size_t row; std::vector<Need> missing; bool bpm; };
     std::vector<Job> jobs;
     std::map<juce::String, std::map<int, std::set<juce::String>>> have; // version -> rate -> ids with a grade row
     for (auto& v : versionIds()) {
         { const Table g = gradeFile(v, 0); for (size_t r = 0; r < g.rows.size(); ++r) have[v][0].insert(g.get(r, "id")); }
-        if (windowSource(v) == newestSrc) for (int a : anchorRates()) { const Table g = gradeFile(v, a); for (size_t r = 0; r < g.rows.size(); ++r) have[v][a].insert(g.get(r, "id")); }
+        for (int a : anchorRates()) { const Table g = gradeFile(v, a); for (size_t r = 0; r < g.rows.size(); ++r) have[v][a].insert(g.get(r, "id")); }
     }
     for (size_t r = 0; r < t.rows.size(); ++r) {
         const juce::String id = t.get(r, "id");
@@ -1233,8 +1293,8 @@ int Library::upgradeOldRows(std::function<bool()> shouldStop, std::function<void
         const int fileRate = juce::roundToInt(t.get(r, "sample_rate").getDoubleValue());
         for (auto& v : versionIds()) {
             if (have[v][0].count(id) == 0) j.missing.push_back({v, 0});
-            if (windowSource(v) == newestSrc) for (int a : anchorRates()) //only where those windows were stored (tracks scanned before the anchor rates need a rescan for them)
-                if (a != fileRate && have[v][a].count(id) == 0 && std::any_of(family.begin(), family.end(), [&](const juce::String& f) { return rateCoreFile(id, f, a).existsAsFile(); })) j.missing.push_back({v, a});
+            for (int a : anchorRates()) //only where those windows were stored (tracks scanned before the anchor rates need a rescan for them)
+                if (a != fileRate && have[v][a].count(id) == 0 && std::any_of(family[windowSource(v)].begin(), family[windowSource(v)].end(), [&](const juce::String& f) { return rateCoreFile(id, f, a).existsAsFile(); })) j.missing.push_back({v, a});
         }
         if (j.bpm || !j.missing.empty()) jobs.push_back(j);
     }
@@ -1270,8 +1330,10 @@ int Library::upgradeOldRows(std::function<bool()> shouldStop, std::function<void
             flush(false);
             if (!needAudio.empty()) { //a Meter version that measures differently: it needs the audio again
                 const juce::File src(t.get(j.row, "source_path"));
-                if (src.existsAsFile() && scanVersions(id, src, needAudio, {}, shouldStop)) any = true;
-                else ++noAudio;
+                auto keep = [&](const juce::String& v, int rate, const OriginalResult& r) { const juce::ScopedLock pl(pendLock); pending[{v, rate}].push_back({id, r}); ++pendingCount; };
+                if (src.existsAsFile() && scanVersions(id, src, needAudio, {}, shouldStop, keep)) any = true;
+                else if (!(shouldStop && shouldStop())) ++noAudio;
+                flush(false);
             }
     if (j.bpm) {
                 std::vector<float> fine;

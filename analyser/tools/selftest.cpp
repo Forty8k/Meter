@@ -202,7 +202,9 @@ static bool gradeRankTest()
     check(compareGradeText("95-Abbd", "AAAA") < 0 && compareGradeText("80-Abbd", "95-Abbd") < 0, "0.5.8 numbers above 80 still count as numbers");
     check(gradeNumber("+12-Abbd") == 12 && gradePlus("+12-Abbd") && !gradePlus("12-Abbd") && gradeNumber("100-Abbd") == 100, "0.6.0 plus and 100");
     check(compareGradeText("+12-Abbd", "12-Abbd") < 0 && compareGradeText("+13-Abbd", "12-Abbd") > 0 && compareGradeText("+100-Z", "AAAA") < 0, "plus sorts after the number, before the same number without");
-    check(gradeNumber("95-Abbd") == 95 && gradeNumber(" 7-AJJK") == 7 && gradeNumber("Abbd") == 0 && gradeNumber("") == 0 && gradeNumber("12") == 0, "gradeNumber reads the shown number only");
+    check(gradeNumber("95-Abbd") == 95 && gradeNumber(" 7-AJJK") == 7 && gradeNumber("Abbd") == 0 && gradeNumber("") == 0, "gradeNumber reads the shown number only");
+    check(gradeNumber("12") == 12 && gradeNumber("345") == 345 && gradeNumber("12N") == 12 && gradeNumber("0") == 1 && gradeNumber("12Q") == 0, "0.6.4 on: the grade is only a number");
+    check(compareGradeText("9", "12") < 0 && compareGradeText("12", "101") < 0 && compareGradeText("12", "12") == 0 && compareGradeText("999", "AAAA") < 0 && compareGradeTextDir("", "999", true) > 0, "number-only grades sort as numbers");
     check(compareGradeText("1-AAAA", "1-AAAa") < 0 && compareGradeText("1-AAAa", "1-AAAA") > 0, "capital above lowercase when letters are equal");
     check(compareGradeText("35-BaaB", "1-AAAA") > 0, "35- below 1-");
     check(compareGradeText("BaaB", "BaaB") == 0, "equal");

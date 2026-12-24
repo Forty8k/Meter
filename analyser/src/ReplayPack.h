@@ -1,6 +1,7 @@
 // meterDARK Analyser: the REPLAY BLOCK. A track's stored window data (about 23 windows a second, 10 or 18 values each) packed small:
 // every column is log-scaled between 0 and its own maximum, rounded to `bits` bits, delta-coded down the track and written as
-// zigzag variable-length integers. Compress the result with gzip for storage. Pure C++, no JUCE.
+// zigzag variable-length integers. From Meter 0.6.4 some columns go negative (its signed departures): the sign rides on the rounded value, and such a
+// block is marked format 2 (format 1 blocks never hold a negative, so both are read the same way). Compress the result with gzip for storage. Pure C++, no JUCE.
 // The precision (bits) is chosen by tools/packtest.cpp and the library check: the smallest that gives the SAME grade, bonus and tone as the exact data.
 #pragma once
 #include <vector>
@@ -27,7 +28,7 @@ inline std::vector<uint8_t> packWindows(const std::vector<std::string>& names, c
 {
     std::vector<uint8_t> o;
     const size_t nc = names.size(), nw = nc ? values.size()/nc : 0;
-    o.push_back('R'); o.push_back('P'); o.push_back('K'); o.push_back(1);
+    o.push_back('R'); o.push_back('P'); o.push_back('K'); o.push_back(std::any_of(values.begin(), values.end(), [](float v) { return v < 0.0f; }) ? 2 : 1);
     o.push_back((uint8_t)bits);
     rpPutVar(o, nc); rpPutVar(o, nw);
     const double Q = std::ldexp(1.0, bits) - 1.0;
@@ -41,8 +42,8 @@ inline std::vector<uint8_t> packWindows(const std::vector<std::string>& names, c
         const double vm = vmax[c], e = vm*kRpFloorRatio, den = std::log1p(vm/std::max(e, 1.0e-30));
         int64_t prev = 0;
         for (size_t w = 0; w < nw; ++w) {
-            const double v = std::fabs(values[w*nc + c]);
-            const int64_t q = vm > 0 ? (int64_t)std::llround(std::log1p(v/e)/den*Q) : 0;
+            const float x = values[w*nc + c]; const double v = std::fabs(x);
+            const int64_t m = vm > 0 ? (int64_t)std::llround(std::log1p(v/e)/den*Q) : 0, q = x < 0.0f ? -m : m;
             const int64_t d = q - prev; prev = q;
             rpPutVar(o, d >= 0 ? (uint64_t)d << 1 : (((uint64_t)(-d)) << 1) - 1);
         }
@@ -52,7 +53,7 @@ inline std::vector<uint8_t> packWindows(const std::vector<std::string>& names, c
 
 inline bool unpackWindows(const std::vector<uint8_t>& in, std::vector<std::string>& names, std::vector<float>& values)
 {
-    if (in.size() < 6 || in[0] != 'R' || in[1] != 'P' || in[2] != 'K' || in[3] != 1) return false;
+    if (in.size() < 6 || in[0] != 'R' || in[1] != 'P' || in[2] != 'K' || (in[3] != 1 && in[3] != 2)) return false;
     const uint8_t* p = in.data() + 4; const uint8_t* e = in.data() + in.size();
     const int bits = *p++;
     uint64_t nc, nw;
@@ -72,7 +73,8 @@ inline bool unpackWindows(const std::vector<uint8_t>& in, std::vector<std::strin
         for (size_t w = 0; w < nw; ++w) {
             uint64_t z; if (!rpGetVar(p, e, z)) return false;
             q += (z & 1) ? -(int64_t)((z + 1) >> 1) : (int64_t)(z >> 1);
-            values[w*nc + c] = vm > 0 ? (float)(std::expm1((double)q/Q*den)*e2) : 0.0f;
+            const float m = vm > 0 ? (float)(std::expm1((double)(q < 0 ? -q : q)/Q*den)*e2) : 0.0f;
+            values[w*nc + c] = q < 0 ? -m : m;
         }
     }
     return true;

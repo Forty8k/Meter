@@ -520,7 +520,7 @@ private:
         auto key = [&](size_t i) {
             const juce::String b = lab ? juce::String(scoreResults[i].bonus) : tracks[i].gradeBonus;
             const double lv = lab ? scoreResults[i].letterValue : tracks[i].letterValue;
-            return b.isNotEmpty() ? b.getDoubleValue() : 1000.0 - lv;
+            return b.trim().isNotEmpty() ? b.trim().trimCharactersAtStart("+").getDoubleValue() : 1000.0 - lv;
         };
         std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {return key(a) < key(b);});
         std::vector<int> r(tracks.size(), 0);
@@ -574,7 +574,7 @@ private:
                             auto run = mdark::createTunableRun(ver, t.sr > 1000.0 ? t.sr : 96000.0, pe);
                             for (size_t w = 0; w + t.names2().size() <= src->size(); w += t.names2().size()) run->feedWindow(t.names2(), &(*src)[w]);
                             const auto res = run->result();
-                            row.grade = juce::String(res.grade) + lv.suffix(); row.bonus = juce::String(res.bonus); row.letterValue = res.letterValue;
+                            row.grade = lv.mark(juce::String(res.grade)); row.bonus = juce::String(res.bonus); row.letterValue = res.letterValue;
                         } catch (...) { row.grade = {}; }
                     }
                     row.done = true;

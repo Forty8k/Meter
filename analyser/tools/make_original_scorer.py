@@ -52,6 +52,7 @@ RULES = [
     ("clipDecayBoth", "sustainedClip *= 0.975f;", "sustainedClip *= (float)P().clipDecayBoth;", "paint"),
     ("clipWeight", "(180.0f-sustainedClip)*1.618033988749894f)", "(180.0f-sustainedClip)*(float)P().clipWeight)", "paint"),
     ("blackLine",  " * departureSlew)*0.3;", " * departureSlew)*P().blackLine;", "paint"),
+    ("blackLine",  " * departureSlew)*0.3f;", " * departureSlew)*(float)P().blackLine;", "paint"),   # 0.6.4 on
     ("toneDecay",  "*0.125f*meter.outputVol", "*(float)P().toneDecay*meter.outputVol", "editor"),
     # meterDARK's two Detail settings (0 = the original): the same maths as meterDARK's tuned copy (tools/make_chris_layer.py there)
     ("detailDecay", "slewTrack[binscale]-(float)P().decaySlew,", "slewTrack[binscale]-(float)P().decaySlew*(1.0f+(float)P().detailDecay*4.0f*((float)binscale/(float)totalBins)*((float)binscale/(float)totalBins)),", "paint"),
@@ -83,6 +84,7 @@ def apply_rules(body, sw):
 versions = []
 dirs = sorted(p for p in origin.iterdir() if p.is_dir())
 tunable_used = {}   # version id -> the settings its tunable copy has
+has_letters = {}    # version id -> False from 0.6.4 on: the grade is only a number
 capture_sig = {}    # version id -> its audio-thread part (state + processBlock), whitespace and comments removed: equal = the captured windows are identical
 for d in dirs:
     files = {n: (d / n).read_text() for n in ["AirwindowsUI.cpp", "AirwindowsUI.h", "PluginEditor.cpp", "PluginProcessor.cpp", "PluginProcessor.h"] if (d / n).exists()}
@@ -114,8 +116,36 @@ for d in dirs:
     s = pe.find("switch (msg.what)")
     if s < 0: fail(f"{vid}: editor message switch not found")
     sw = block_from(pe, s)
-    for need in ["directions", "outputVol", "cumulativePlus", "bonusScore", "totalPackage", "peakPrevGrade"]:
+    # up to 0.6.3 a grade is number + letters; from 0.6.4 it is ONLY a number (numberScore), and the directions became "+" / "-" beside the three meters' names
+    letters = "peakPrevGrade" in struct
+    for need in ["outputVol", "cumulativePlus", "bonusScore", "storeR"] + (["directions", "totalPackage"] if letters else ["numberScore"]):
         if need not in struct: fail(f"{vid}: the meter no longer has '{need}', the runner needs updating")
+    if letters:
+        grade_part = """r.bonus = m.bonusScore.s; r.letter = m.totalPackage.s; r.authority = m.authority.s; r.power = m.power.s; r.detail = m.detail.s;
+        r.directions = m.directions.s;
+        r.grade = r.bonus + r.letter + r.authority + r.power + r.detail; //the order the original draws it
+        r.peakPrevGrade = m.peakPrevGrade; r.slewPrevGrade = m.slewPrevGrade; r.bassPrevGrade = m.bassPrevGrade;
+        r.cumulative = m.cumulative; r.duration = m.duration;
+        r.letterValue = (1.0-pow(1.0-(m.cumulative/m.duration),1.618033988749894))*27.618033988749894; //the original's allMatch
+        r.bonusValue = 100-(int)fmin((m.cumulativePlus/m.durationPlus)*100.0,99.0);                    //the original's bonus number"""
+        dir_now = "m_trim(meter.directions.s)"
+    else:
+        grade_part = """r.bonus = r.grade = m_trim(m.bonusScore.s); //the whole grade is the number (blank from 1000 up, as the original shows it)
+        r.directions = plusMinus(m);
+        r.bonusValue = m.numberScore < 1000.0 ? (int)m.numberScore : 1000;"""
+        dir_now = "plusMinus(meter)"
+    helper = "" if letters else """
+    //the "+" (this meter is furthest behind) and "-" (furthest ahead) the original draws beside the meters' names, as one line
+    static std::string plusMinus(const AirwindowsMeter& m) {
+        const double v[3] = {m.storeG, m.storeB, m.storeR}; static const char* n[3] = {"zero cross", "peak", "slew"};
+        std::string plus, minus;
+        for (int i = 0; i < 3; ++i) {
+            const double a = v[(i+1)%3], b = v[(i+2)%3];
+            if (v[i] < a && v[i] < b) plus = std::string(n[i]) + " +";
+            else if (v[i] > a && v[i] > b) minus = std::string(n[i]) + " -";
+        }
+        return plus.empty() ? minus : minus.empty() ? plus : plus + ", " + minus;
+    }"""
     names_cpp = ", ".join(f'"{w}"' for w in whats)
     variants = [("", body, sw)]
     tb, tsw, used_here = apply_rules(body, sw)   # a tunable copy of EVERY version (gradeLAB lets you pick which one to experiment with)
@@ -202,15 +232,10 @@ public:
     ::mdark::OriginalResult result() const override {{
         const auto& m = meter;
         ::mdark::OriginalResult r;
-        r.bonus = m.bonusScore.s; r.letter = m.totalPackage.s; r.authority = m.authority.s; r.power = m.power.s; r.detail = m.detail.s;
-        r.directions = m.directions.s;
-        r.grade = r.bonus + r.letter + r.authority + r.power + r.detail; //the order the original draws it
-        r.peakPrevGrade = m.peakPrevGrade; r.slewPrevGrade = m.slewPrevGrade; r.bassPrevGrade = m.bassPrevGrade;
+        {grade_part}
         r.outputR = m.outputR; r.outputG = m.outputG; r.outputB = m.outputB;
         r.storeR = m.storeR; r.storeG = m.storeG; r.storeB = m.storeB; r.outputVol = m.outputVol; //the tone colour as the top bar draws it (after the window's INCREMENT)
-        r.cumulative = m.cumulative; r.duration = m.duration; r.cumulativePlus = m.cumulativePlus; r.durationPlus = m.durationPlus;
-        r.letterValue = (1.0-pow(1.0-(m.cumulative/m.duration),1.618033988749894))*27.618033988749894; //the original's allMatch
-        r.bonusValue = 100-(int)fmin((m.cumulativePlus/m.durationPlus)*100.0,99.0);                    //the original's bonus number
+        r.cumulativePlus = m.cumulativePlus; r.durationPlus = m.durationPlus;
         r.directionsMain = ::mdark::mainDirection(dirs, vols);
         r.windows = windows; r.paints = paints;
         return r;
@@ -228,14 +253,14 @@ private:
             ++windows;
             if (windows % paintEvery == 0) {{
                 meter.paint(g); ++paints;
-                dirs.push_back(m_trim(meter.directions.s)); vols.push_back(meter.outputVol);
+                dirs.push_back({dir_now}); vols.push_back(meter.outputVol);
             }}
         }} else {{
             if (record) {{ row.push_back(msg.newValue); rowNames.push_back(kWhatNames[(int)msg.what]); }}
             dispatch(meter, msg, repaintTS);
         }}
     }}
-    static std::string m_trim(const std::string& s) {{ size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' '); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); }}
+    static std::string m_trim(const std::string& s) {{ size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' '); return a == std::string::npos ? std::string() : s.substr(a, b - a + 1); }}{helper}
     PluginProcessor proc;
     AirwindowsMeter meter;
     juce::Graphics g;
@@ -251,7 +276,7 @@ private:
     sig = re.sub(r"\s+", "", re.sub(r"//[^\n]*", "", members + pb))
     twin = next((v for v, sg in capture_sig.items() if sg == sig), "")   # the OLDEST older version that measures exactly the same
     capture_sig[vid] = sig
-    versions.append((vid, ns, up, twin))
+    versions.append((vid, ns, up, twin)); has_letters[vid] = letters
     if twin: print(f"{vid}: measures exactly like {twin} (same audio-thread code): its grades can come from {twin}'s stored windows")
     print(f"{vid}: {len(whats)} message types, processBlock {pb.count(chr(10))} lines, paint {body.count(chr(10))} lines")
 
@@ -260,7 +285,7 @@ for vid, ns, up, twin in versions: lst.append(f'#include "Meter_{ident(vid)}.inc
 for vid, ns, up, twin in versions: lst.append(f'#include "Meter_{ident(vid)}_tunable.inc"')
 lst.append("namespace mdark {\nconst std::vector<MeterVersion>& meterVersions() {\n    static const std::vector<MeterVersion> v = {")
 for vid, ns, up, twin in versions:
-    lst.append(f'        {{"{vid}", "{up.get("version", vid)}", "{up.get("commit", "")}", "{up.get("date", "")}", [](double sr, int pe) {{ return std::unique_ptr<MeterRun>(new {ns}::Run(sr, pe)); }}, "{twin}"}},')
+    lst.append(f'        {{"{vid}", "{up.get("version", vid)}", "{up.get("commit", "")}", "{up.get("date", "")}", [](double sr, int pe) {{ return std::unique_ptr<MeterRun>(new {ns}::Run(sr, pe)); }}, "{twin}", {"true" if has_letters[vid] else "false"}}},')
 lst.append("    };\n    return v;\n}")
 tv, tns, tup, _ = versions[-1]
 lst.append(f'const std::string& tunableVersionId() {{ static const std::string s = "{tv}"; return s; }}  // the newest version')

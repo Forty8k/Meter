@@ -2,7 +2,7 @@
 //
 // A grade like  30-Abbd  is: bonus number (LOWER is better, often absent; 1-80 up to Meter 0.5.7, 1-99 from 0.5.8 and only with an A balance; 1-100 on nearly every
 // track from 0.5.9/0.6.0), overall letter (A best ... Z worst), then authority, power, detail. From Meter 0.6.0 a "+" can lead (+30-Abbd): the score kept
-// building steadily (Chris: "a plus for successful slow score builds").
+// building steadily (Chris: "a plus for successful slow score builds"). From Meter 0.6.4 the grade is ONLY a number, 1 best up to 999 (12), nothing after it.
 // Each of authority / power / detail is ONE ordered scale: lowercase little ... plenty (b, a), then capitals A, B, C ... (exceptionally strong).
 // The Meter versions start and stop their scales at different letters (0.5.5 authority runs s...J, 0.5.6 runs p...M; detail starts at v or t), but the middle is the
 // same, so every sub-grade letter gets ONE rank that does not depend on the version:  ... c = -2, b = -1, a = 0, A = 1, B = 2, C = 3 ...  Higher is better.
@@ -76,13 +76,24 @@ inline std::string legacySubGradeLetter(const std::string& field, int value) {
     return (value >= 0 && value < n) ? std::string(1, scale[value]) : std::string();
 }
 
-// the bonus number SHOWN in a grade ("30-Abbd" -> 30), 0 when it has none. Use this, not bonus_value: bonus_value is the number before the
+// the number at the start of a grade: digits followed by "-" (30-Abbd), or the whole grade (12, from 0.6.4 on; a level mode adds N or M: 12N). false = no number.
+inline bool splitNumber(const std::string& s, long& num, std::string& rest) {
+    size_t i = 0; while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
+    num = -1; rest = s;
+    if (i == 0) return false;
+    const std::string after = s.substr(i);
+    if (after.empty() || after == "N" || after == "M") rest = after; else if (after[0] == '-') rest = after.substr(1); else return false;
+    num = std::atol(s.substr(0, i).c_str());
+    return true;
+}
+
+// the bonus number SHOWN in a grade ("30-Abbd" -> 30, "12" -> 12), 0 when it has none. Use this, not bonus_value: bonus_value is the number before the
 // original decides whether to show it, and which numbers it shows depends on the Meter version.
 inline int gradeNumber(const std::string& grade) {
     std::string g = gradeTrim(grade);
     if (!g.empty() && g[0] == '+') g = g.substr(1);
-    size_t i = 0; while (i < g.size() && std::isdigit((unsigned char)g[i])) ++i;
-    return (i > 0 && i < g.size() && g[i] == '-') ? std::atoi(g.substr(0, i).c_str()) : 0;
+    long n; std::string rest;
+    return splitNumber(g, n, rest) ? (n < 1 ? 1 : (int)n) : 0; //(0.6.4 on can show a 0: better than 1, counted as 1 here)
 }
 
 // the "+" of Meter 0.6.0 on (+30-Abbd): the score kept building steadily
@@ -100,14 +111,8 @@ inline int compareGradeText(const std::string& a0, const std::string& b0) {
     const bool pa = !a.empty() && a[0] == '+', pb = !b.empty() && b[0] == '+';
     if (pa) a = a.substr(1);
     if (pb) b = b.substr(1);
-    auto split = [](const std::string& s, long& num, std::string& letters) {
-        size_t i = 0; while (i < s.size() && std::isdigit((unsigned char)s[i])) ++i;
-        num = -1;
-        if (i > 0 && i < s.size() && s[i] == '-') { num = std::atol(s.substr(0, i).c_str()); letters = s.substr(i + 1); }
-        else letters = s;
-    };
     long na, nb; std::string la, lb;
-    split(a, na, la); split(b, nb, lb);
+    splitNumber(a, na, la); splitNumber(b, nb, lb);
     if ((na >= 0) != (nb >= 0)) return na >= 0 ? -1 : 1;
     if (na != nb) return na < nb ? -1 : 1;
     if (pa != pb) return pa ? -1 : 1;

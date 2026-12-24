@@ -44,6 +44,7 @@ struct LevelMode {
     int mode = 0; double inLufs = -14.0, asLufs = -11.0;
     juce::String key() const { return mode == 1 ? "N" + juce::String(juce::roundToInt(inLufs)) + "_" + juce::String(juce::roundToInt(asLufs)) : mode == 2 ? juce::String("M") : juce::String(); }
     juce::String suffix() const { return mode == 1 ? "N" : mode == 2 ? "M" : ""; }
+    juce::String mark(const juce::String& grade) const { return grade.trim().isEmpty() ? juce::String() : grade + suffix(); } // no grade stays blank (0.6.4 on: a lone "M" would read as a letter)
     double gain() const { return std::pow(10.0, (asLufs - inLufs)/20.0); }
     bool operator==(const LevelMode& o) const { return key() == o.key(); }
     bool operator!=(const LevelMode& o) const { return !(*this == o); }
@@ -76,6 +77,7 @@ public:
     AnalyseOutcome analyse(const juce::File& audio, std::function<void(double)> progress = {}, std::function<bool()> shouldStop = {});
     // Fills in what later versions added: grades from Meter versions a track has not been scored by yet (replayed from its
     // stored window data, or scanned again from its audio if that version measures differently), and BPM. Uses several cores.
+    int removeDuplicateWindows(std::function<bool()> shouldStop = {}); // window files stored twice (a version that measures exactly like an older one): the identical second copy goes; returns how many
     int upgradeOldRows(std::function<bool()> shouldStop = {}, std::function<void(int done, int total, const juce::String& file)> progress = {});
     // Scans again every track captured by an older analyser (capture version below the current one) from its stored source_path.
     // Each finished track is committed at once, so stopping and starting again carries on where it stopped. Files that are gone are
@@ -98,6 +100,7 @@ public:
     // missing or out-of-date tracks are worked out (several cores). compute = false returns what is already kept and counts the rest in *missing.
     Table levelGrades(const juce::String& versionId, int rate, const LevelMode& lm, bool compute, std::function<bool()> shouldStop = {},
                       std::function<void(int done, int total)> progress = {}, int* missing = nullptr);
+    static juce::String versionIdOf(const juce::String& version); // "0.6.5" -> "0.6.5-e006fcd" ("" if unknown)
     static const std::vector<int>& anchorRates();       // the converted rates every track is also scanned at: 44100, 96000
     static std::vector<juce::String> versionIds();      // every Meter version the analyser has, oldest first
     static juce::String windowSource(const juce::String& vid); // the version whose stored windows this one uses: itself, or the older one it measures exactly like
@@ -145,10 +148,14 @@ private:
     juce::File gradesFile(const juce::String& vid, int rate = 0) const;
     juce::File levelGradesFile(const juce::String& vid, int rate, const LevelMode& lm) const;
     juce::File rateCoreFile(const juce::String& id, const juce::String& vid, int rate) const;
-    juce::File coreFile(const juce::String& id, const juce::String& vid) const;
+    juce::File coreFile(const juce::String& id, const juce::String& vid) const;   // the window data at the file's own rate, plain CSV (written until 24 Dec 2026)
+    juce::File coreFileGz(const juce::String& id, const juce::String& vid) const; // the same CSV, gzip compressed (about a third of the size): what is written now. Read first when both exist
     bool scanAudio(const juce::File& audio, Capture* cap, std::vector<Lane>& lanes, std::function<void(double)> progress,
                    std::function<bool()> shouldStop, juce::String& error, std::unique_ptr<juce::AudioFormatReader>* readerOut);
-    bool scanVersions(const juce::String& id, const juce::File& audio, const std::vector<juce::String>& vids, std::function<void(double)> progress, std::function<bool()> shouldStop);
+    // grades (optional): the grade rows are handed over (version, rate, result) instead of being written one by one
+    using GradeSink = std::function<void(const juce::String& vid, int rate, const OriginalResult&)>;
+    bool scanVersions(const juce::String& id, const juce::File& audio, const std::vector<juce::String>& vids, std::function<void(double)> progress, std::function<bool()> shouldStop, GradeSink grades = {});
+    void addRateRuns(const juce::String& id, const juce::String& vid, const std::vector<std::pair<int, const MeterRun*>>& runs); // notes a version's stored anchor-rate windows in the track's meta.json
 public:
     bool readCore(const juce::String& id, const juce::String& vid, std::vector<std::string>& names, std::vector<float>& values);
     // The window data of the newest Meter version at a converted rate (44100 / 96000). For a track already at that rate this is its normal core.

@@ -72,8 +72,13 @@ public:
                 continue;
             }
             if (upgrade) { //tracks scanned by an earlier version get the newer values worked out from their saved data
+                const double t0 = juce::Time::getMillisecondCounterHiRes();
                 const int n = lib->upgradeOldRows([this] { return threadShouldExit(); },
-                    [this](int d, int t, const juce::String& f) { post(d, t, 0.0, "updating the library for the newest Meter: " + f); });
+                    [this, t0](int d, int t, const juce::String& f) {
+                        const double left = (juce::Time::getMillisecondCounterHiRes() - t0)/1000.0/juce::jmax(1, d)*(t - d);
+                        post(d, t, 0.0, "updating the library for the newest Meter: " + f + (d >= 20 && left >= 60 ? "   about " + (left >= 5400 ? juce::String(left/3600.0, 1) + " hours" : juce::String(juce::roundToInt(left/60.0)) + " min") + " left" : juce::String()));
+                    });
+                if (const int dup = lib->removeDuplicateWindows([this] { return threadShouldExit(); })) postLog("Removed " + juce::String(dup) + " duplicate data files (identical copies kept for older Meter versions)");
                 if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades from every Meter version, BPM)");
                 if (lib->lastNoAudio > 0) postLog(juce::String(lib->lastNoAudio) + " tracks could not get the newest Meter's grades because their audio file was moved or deleted. Add them again to update them.");
                 post(0, 0, 0.0, {});
@@ -452,6 +457,8 @@ public:
     }
     void sortOrderChanged(int colId, bool forwards) override { sortCol = colId; sortForwards = forwards; sortShown(); table.updateContent(); repaint(); saveLayout(); }
     void columnsChangedOrResized() { saveLayout(); }
+    juce::Identifier layoutKey() const { return "c" + juce::String::toHexString(colKeys.joinIntoString("|").hashCode64()); }
+    static bool versionHasLetters(const juce::String& vid) { const auto* mv = mdark::findMeterVersion(vid.toStdString()); return mv == nullptr || mv->hasLetters; }
     void saveLayout() {
         if (restoringLayout || colKeys.isEmpty()) return;
         auto lib = getLibrary ? getLibrary() : nullptr;
@@ -460,6 +467,8 @@ public:
         juce::var j = juce::JSON::parse(f);
         if (!j.isObject()) j = juce::var(new juce::DynamicObject());
         j.getDynamicObject()->setProperty("keys", colKeys.joinIntoString("|")); j.getDynamicObject()->setProperty("layout", table.getHeader().toString());
+        juce::var ls = j.getProperty("layouts", juce::var()); if (!ls.isObject()) ls = juce::var(new juce::DynamicObject());
+        ls.getDynamicObject()->setProperty(layoutKey(), table.getHeader().toString()); j.getDynamicObject()->setProperty("layouts", ls);
         f.replaceWithText(juce::JSON::toString(j));
     }
     void cellDoubleClicked(int row, int colId, const juce::MouseEvent&) override {
@@ -564,11 +573,13 @@ private:
         add("title", "title", "Title", Kind::Text, true, 150);
         add("grade", "g:grade", "Grade", Kind::Grade, false, 80);
         if (compareVersion.isNotEmpty()) add("cgrade", "c:grade", "Grade " + shortName(compareVersion), Kind::Grade, false, 90);
+        if (versionHasLetters(gradeVersion)) { //from Meter 0.6.4 the grade is one number: no parts to show
         add("letter", "g:letter", "Letter", Kind::Letter, false, 52, "g:letter_value");
         add("bonus", "g:bonus", "Bonus", Kind::Bonus, false, 52, "g:bonus_value");
         add("authority", "g:authority", "Authority", Kind::SubGrade, false, 70, "g:authority_value");
         add("power", "g:power", "Power", Kind::SubGrade, false, 56, "g:power_value");
         add("detail", "g:detail", "Detail", Kind::SubGrade, false, 56, "g:detail_value");
+        }
         add("bpm", "bpm_est", "BPM", Kind::Bpm, true, 56);
         add("key", "key_est", "Key", Kind::Key, true, 84);
         add("lufs", "lufs_integrated", "LUFS", Kind::Number, false, 56);
@@ -590,7 +601,7 @@ private:
         juce::StringArray keys; for (auto& x : c) keys.add(x.key);
         if (keys == colKeys) {cols = c; return;}
         const juce::String sortKey = (sortCol >= 1 && sortCol <= (int)cols.size()) ? cols[(size_t)sortCol - 1].key : juce::String("grade");
-        cols = c; colKeys = keys;
+        cols = c; colKeys = keys; fieldCache.clear();
         auto& h = table.getHeader();
         h.removeAllColumns();
         for (int i = 0; i < (int)cols.size(); ++i) h.addColumn(cols[(size_t)i].header, i + 1, cols[(size_t)i].width, 30, 800, juce::TableHeaderComponent::defaultFlags);
@@ -598,7 +609,9 @@ private:
         bool restored = false;
         if (auto lib = getLibrary ? getLibrary() : nullptr) { //the widths, order and sort you left the columns in, if the columns are the same
             const juce::var v = juce::JSON::parse(lib->folder.getChildFile("view.json"));
-            if (v.getProperty("keys", "").toString() == keys.joinIntoString("|")) {h.restoreFromString(v.getProperty("layout", "").toString()); restored = h.getSortColumnId() > 0;}
+            juce::String saved = v.getProperty("layouts", juce::var()).getProperty(layoutKey(), "").toString(); //one per set of columns (a number-only Meter version has fewer)
+            if (saved.isEmpty() && v.getProperty("keys", "").toString() == keys.joinIntoString("|")) saved = v.getProperty("layout", "").toString();
+            if (saved.isNotEmpty()) {h.restoreFromString(saved); restored = h.getSortColumnId() > 0;}
         }
         if (restored) {sortCol = h.getSortColumnId(); sortForwards = h.isSortedForwards();}
         else {
@@ -813,12 +826,17 @@ private:
             if (c.kind == Kind::Duration) label = "Length (seconds, or m:ss)";
             f.push_back({c.key, label, type});
         }
+        if (!versionHasLetters(gradeVersion)) { //the grade is one number: it filters like the old bonus number. The letter fields stay listed (a saved filter may use them) but are not applied
+            f.push_back({"bonus", "Grade number", 5});
+            for (auto& p : {std::pair<const char*, const char*>{"letter", "Letter"}, {"authority", "Authority"}, {"power", "Power"}, {"detail", "Detail"}})
+                f.push_back({p.first, juce::String(p.second) + " (Meter 0.6.3 and older only)", juce::String(p.first) == "letter" ? 4 : 3});
+        }
         return f;
     }
     juce::String filterValue(const RowRef& r, const juce::String& key) const {
         if (key == "folder") return juce::File(idx.get(r.row, "source_path")).getParentDirectory().getFullPathName();
         if (key == "rate") return idx.get(r.row, "sample_rate");
-        if (key == "letter" || key == "authority" || key == "power" || key == "detail") return field(r, "g:" + key); //the grade part as shown (a letter), ranked by the filter
+        if (key == "letter" || key == "bonus" || isGradePart(key)) return field(r, "g:" + key); //the grade part as shown (a letter), ranked by the filter
         for (auto& c : cols) if (c.key == key) {
             bool y, u;
             if (c.editable) {const juce::String uv = userValue(r.id, c.key); if (uv.isNotEmpty()) return uv;}
@@ -829,10 +847,12 @@ private:
         }
         return {};
     }
+    static bool isGradePart(const juce::String& key) { return key == "letter" || key == "authority" || key == "power" || key == "detail"; }
     bool passesFilters(const RowRef& r) const {
         if (filters.current.conditions.empty()) return true;
         const auto fields = filterFieldsCached();
         for (auto& c : filters.current.conditions) {
+            if (isGradePart(c.field) && !versionHasLetters(gradeVersion)) continue; //this Meter version has no letters: such a condition would hide every track
             int type = 0;
             for (auto& f : fields) if (f.key == c.field) type = f.type;
             if (!conditionPasses(c, type, filterValue(r, c.field))) return false;
@@ -912,9 +932,12 @@ private:
 
     void showHowToRead() {
         const juce::String t =
-            "A grade like  30-Abbd  reads left to right:\n\n"
-            "30-   THE NUMBER: 1 is best. Meter 0.5.9 on: nearly every track gets one (1 to 100), whatever the balance; the directions always show too.\n"
-            "+30-  Meter 0.6.0 on: a + in front = the score kept building steadily through the track (Chris: 'a plus for successful slow score builds').\n"
+            "METER 0.6.4 AND NEWER: the grade is ONE NUMBER, 1 is best (blank = 1000 or worse). It is good when the three meters stay balanced\n"
+            "while their black lines are strong, and when the score keeps climbing. These numbers can not be compared with the older ones.\n"
+            "Directions says which meter is furthest behind (+) and furthest ahead (-), e.g.  slew +, peak -.\n\n"
+            "UP TO METER 0.6.3: a grade like  30-Abbd  reads left to right:\n\n"
+            "30-   THE NUMBER: 1 is best. Meter 0.5.9 to 0.6.3: nearly every track gets one (1 to 100), whatever the balance; the directions always show too.\n"
+            "+30-  Meter 0.6.0 to 0.6.3: a + in front = the score kept building steadily through the track (Chris: 'a plus for successful slow score builds').\n"
             "      (0.5.8: 1 to 99, only with balance A. Up to 0.5.7: Chris's 'double top 40', 1 to 80, whatever the balance.)\n"
             "      No number means the track is outside it: compare those by their letter.\n\n"
             "A     THE LETTER: how well BALANCED the three meters are with each other. A is best, Z is worst.\n\n"
@@ -971,6 +994,7 @@ private:
             auto it = rt->second.find(r.id);
             if (it == rt->second.end()) {t << "\nMeter " << shortName(v) << ":  not scored yet"; continue;}
             const auto& g = gt->second; const size_t gr = it->second;
+            if (!versionHasLetters(v)) { const juce::String gd = g.get(gr, "grade"); t << "\nMeter " << shortName(v) << ":  " << (gd.isEmpty() ? juce::String("no number (1000 or worse)") : gd) << "\n      " << g.get(gr, "directions_main") << " most of the loud parts, '" << g.get(gr, "directions_end") << "' at the end"; continue; }
             t << "\nMeter " << shortName(v) << ":  " << g.get(gr, "grade") << "    authority / power / detail values " << g.get(gr, "authority_value") << " / "
               << g.get(gr, "power_value") << " / " << g.get(gr, "detail_value") << "    letter value " << g.get(gr, "letter_value") << "    bonus value " << g.get(gr, "bonus_value")
               << "\n      directions: " << g.get(gr, "directions_main") << " most of the loud parts, '" << g.get(gr, "directions_end") << "' at the end";

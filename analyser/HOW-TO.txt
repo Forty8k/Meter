@@ -2,7 +2,7 @@ METER MDark ANALYSER - HOW TO
 ===========================
 
 What it does
-  Runs every version of the ORIGINAL Airwindows Meter it knows (0.5.5 ... 0.5.9, 0.6.0, 0.6.2 ...) over a track, once, much faster than
+  Runs every version of the ORIGINAL Airwindows Meter it knows (0.5.5 ... 0.6.2, 0.6.5 ...) over a track, once, much faster than
   real time and with no DAW, and keeps what each one sees and grades in a library folder. Your own Meter tweaks play no
   part in it, so the data never goes out of date: any gauge, grade or hint can be worked out again later from the library.
   When Chris publishes a new Meter, a new analyser build with it appears automatically (see "Updates" below).
@@ -164,7 +164,7 @@ BPM and key
 What is in the library
   index.csv                one row per track: tags, format, levels, loudness, and the original meter's grade
                            (opens in Excel)
-  tracks\<id>.core-<version>.csv  each original Meter version's own data: one row per 42.7 ms window, exactly the
+  tracks\<id>.core-<version>.csv.gz  (.csv in tracks scanned before 24 Dec 2026) each original Meter version's own data: one row per 42.7 ms window, exactly the
                            values that version sends to its display (0.5.6 sends twenty)
   grades-<version>.csv     each original Meter version's grade for every track, audio as the file has it
   grades-<version>@44100.csv, @96000.csv   the same after the audio was converted to 44.1 / 96 kHz
@@ -228,7 +228,7 @@ gradeLAB -> meterDARK
     Under ADVANCED > CHECKS: "Level test" (the readings should not change when a track is played quieter) and "Measure low end" (does the tone reading follow the real low end?).
     The chart after "Measure low end" reads each track's stored fine data (not the audio files, so it works with the files moved; tracks from a shared pack have none). Each dot is a track:
     across = measured low-end share, up = tone reading; dots rising left to right = it follows; r near 1 = closely. If it cannot be drawn, it says why.
-  gradeLAB: a Meter version box at the top (0.5.5 to 0.6.2). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
+  gradeLAB: a Meter version box at the top (0.5.5 to 0.6.5). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
     Export to meterDARK writes that version's id; a meterDARK built on another version ignores the file. "Use replay blocks" scores from each track's compact replay copy (the 16-bit window data
     inside its lean record) instead of the full stored data; needed for tracks shared with you in packs, the same grades for your own.
 
@@ -266,3 +266,13 @@ gradeLAB -> meterDARK
     nub on the moving line is drawn, so 0.6.1 grades are identical to 0.6.2 and are not listed separately. Sorting puts +30 just before 30.
     0.6.2 is the newest (default in the version boxes and LABs); pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.
   Meter 0.6.3 (21 Dec 2026): only changes how the nub on the moving line is drawn; its grades are identical to 0.6.2, so 0.6.2 stays the newest version here.
+  Meter 0.6.5 (24 Dec 2026): the first version since 0.5.6 that MEASURES differently, so every track's audio has to be read once more.
+    This starts by itself when the library opens (the Add tracks page shows the progress and the time left). You can keep working, and close the app at any time:
+    it carries on with the tracks not done yet. Files that were moved or deleted keep their older grades; the log says how many. Expect a few hours for thousands of tracks.
+    The grade is now ONE NUMBER: 1 is best, blank = 1000 or worse. There are no letters any more, so the Letter / Authority / Power / Detail columns only show for older
+    versions, and filters on those letters are ignored while 0.6.5 is selected (everything else in the filter still counts). "Directions" now says which meter is
+    furthest behind (+) and furthest ahead (-), for example "slew +, peak -". Numbers from 0.6.5 and from older versions can not be compared with each other.
+    Pick 0.6.5 in the Full table's version box, and once the update has finished press "Build / update records" once. Replay blocks made with an older Meter are not
+    used to score 0.6.5 (gradeLAB, "Use replay blocks"): records shared with you need a new full pack made with 0.6.5.
+    0.6.4 came out the same morning and was replaced by 0.6.5, so it is not listed.
+  Smaller library (24 Dec 2026): window data is now stored compressed, and versions that measure alike share one file. Identical second copies are removed automatically.

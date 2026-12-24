@@ -208,6 +208,9 @@ std::shared_ptr<const WindowData> TrackStore::readWindows(const WindowKey& key, 
     if (key.fromBlocks) { //the lean record's replay block (what a shared pack contains): no stored window data needed
         LeanRecord lr; bool have = lib->readLean(id, lr);
         if (!have) have = lib->readShared(id, lr);
+        //the block holds what the Meter it was built with measured: only usable for versions that measure the same way (0.5.6 - 0.6.2 are one family, 0.6.5 another)
+        const juce::String made = Library::versionIdOf(juce::String(lr.get("meter_version")));
+        if (have && made.isNotEmpty() && Library::windowSource(made) != Library::windowSource(key.version)) have = false;
         if (have && unpackWindows(lr.replay, w->names, w->values)) {
             got = true; w->sr = juce::String(lr.get("window_rate")).getDoubleValue(); if (w->sr <= 0) w->sr = 96000.0;
         }

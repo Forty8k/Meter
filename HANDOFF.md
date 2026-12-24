@@ -12,6 +12,22 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
+## LATEST (round 9): 24 Dec 2026, Meter 0.6.5 (e006fcd, tag v0.6.5), Opus 5.6. analyser + meterdark.
+- Upstream rewrite in 0.6.4 (parallel dots score mode), tuned in 0.6.5 the same day (only 0.6.5 listed). The grade is ONE NUMBER: (int)numberScore, 1 best, blank >= 1000.
+  Gone: totalPackage / authority / power / detail letters, directions text, cumulative / duration. New: "+" / "-" per meter (lowest / highest of storeR/G/B), score bars, top-bar trace.
+- AUDIO CODE CHANGED (departures no longer reset per window, signed, 100x faster): 0.6.5 is a NEW WINDOW FAMILY. upgradeOldRows re-reads the audio of every track once (resumable).
+- Generator: `letters` = "peakPrevGrade" in the struct; number-only versions get grade = bonus = trimmed bonusScore, directions = plusMinus() ("slew +, peak -"), bonusValue capped at 1000.
+  `MeterVersion::hasLetters`. New rule for blackLine `*0.3f`.
+- GradeRank: `splitNumber` (30-Abbd, 12, 12N, 12M); "0" counts as 1. `LevelMode::mark(grade)`: a blank grade gets no N / M.
+- FIXED: scanVersions wrote the anchor-rate windows but never listed them in meta.json rate_runs, so readCoreAt could not find them (`addRateRuns`).
+- FIXED: ReplayPack dropped signs; negative columns now survive (block format byte 2; format 1 still read). FIXED: TrackStore only uses a replay block for versions of the same family.
+- Storage: `coreFileGz` (.csv.gz, read first; plain .csv still read), twins no longer get their own copy, `removeDuplicateWindows` deletes byte-identical old copies after an upgrade.
+- upgradeOldRows: every family's anchor-rate rows are filled, scan results go through the batched writer (`GradeSink`), progress shows time left.
+- Full table: letter columns only for versions with letters; column layout remembered per set of columns (view.json "layouts"); letter filters skipped for number-only versions.
+- `--twin-test` simulates an old library: twin from stored windows, 0.6.5 from the audio, 96 kHz windows of both families found, pack signs, duplicate removal.
+- Speed note: scanning is dominated by paint (the scoring), not the audio loop, so replaying a twin saves nothing.
+- meterDARK and the CLI give the same 0.6.5 number for the same WAV at 48k and 96k (checked with an off-screen harness), at any window size.
+
 ## LATEST (round 8): 17 Dec 2026, Meter 0.6.0 + 0.6.2, Opus. analyser + meterdark.
 - Versions cleaned up: a "meter-update-bot" had added `0.5.9-30ecb15` (same scoring as 0.5.9-d2e899e: only the JUCE 9 editor line differs) and `0.6.0-f38e6ff`
   (Chris's VERSION file still said 0.6.0, but f38e6ff is the v0.6.1 tag). Both removed. Now: 0.5.5, 0.5.6, 0.5.7, 0.5.8, 0.5.9-d2e899e, 0.6.0-36039b3 (tag v0.6.0),

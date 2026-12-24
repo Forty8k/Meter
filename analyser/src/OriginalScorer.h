@@ -14,14 +14,14 @@ namespace mdark {
 struct OriginalResult {
     std::string grade;      // the full string shown at the top of the meter: bonus number, letter, then authority, power, detail
     std::string bonus, letter, authority, power, detail;
-    std::string directions;     // what the directions line said at the end of the track
+    std::string directions;     // what the directions line said at the end of the track (0.6.4 on: the "+" / "-" beside the meters' names, e.g. "slew +, peak -")
     std::string directionsMain; // what it said most of the time during the loud parts, e.g. "allow detail (62%)"
     double peakPrevGrade = 0, slewPrevGrade = 0, bassPrevGrade = 0; // the running values behind power, detail, authority
     double outputR = 0, outputG = 0, outputB = 0;                    // slews, zero crosses, peaks scores (the tone colour)
     double storeR = 0, storeG = 0, storeB = 0, outputVol = 0;       // the tone colour of the latest window as the meter's top bar draws it (0-1, G and B already cyan-corrected), and its loudness
     double cumulative = 0, duration = 0, cumulativePlus = 0, durationPlus = 0;
     double letterValue = 0;  // the number behind the letter (0-27.6, the letter is its whole part: 27 = A, higher is better)
-    int bonusValue = 0;      // the bonus number before it is hidden (which numbers the original shows depends on the version: 1-80 up to 0.5.7, 1-99 with an A balance from 0.5.8; lower is better)
+    int bonusValue = 0;      // the bonus number before it is hidden (which numbers the original shows depends on the version: 1-80 up to 0.5.7, 1-99 with an A balance from 0.5.8, 0-999 as the whole grade from 0.6.4, 1000 = off the scale; lower is better)
     long windows = 0, paints = 0;
 };
 
@@ -44,6 +44,7 @@ struct MeterVersion {
     // paintEvery = 1 is real-time playback (one repaint per window); larger mimics a host rendering faster than the screen redraws.
     std::function<std::unique_ptr<MeterRun>(double sampleRate, int paintEvery)> create;
     std::string sameWindowsAs; // an OLDER version whose audio-thread code is identical (empty if none): the captured windows are the same, so its stored windows are this version's too
+    bool hasLetters = true;    // false from 0.6.4 on: the grade is ONLY a number (1 best, blank from 1000 up); no balance letter, authority, power or detail
 };
 const std::vector<MeterVersion>& meterVersions(); // oldest first
 

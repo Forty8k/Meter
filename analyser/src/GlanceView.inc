@@ -219,6 +219,11 @@ public:
             auto r = rt->second.find(it.id); if (r == rt->second.end()) continue;
             const auto& t = gt->second; const size_t gr = r->second;
             juce::String name = v; for (auto& mv : mdark::meterVersions()) if (mv.id == v.toStdString()) name = juce::String(mv.version);
+            const auto* mvp = mdark::findMeterVersion(v.toStdString());
+            if (mvp != nullptr && !mvp->hasLetters) { //one number; the + / - line says which meter is behind / ahead
+                add("Meter " + name, (t.get(gr, "grade").isEmpty() ? juce::String("no number (1000 or worse)") : t.get(gr, "grade")) + "      " + t.get(gr, "directions_main") + " most of the loud parts, '" + t.get(gr, "directions_end") + "' at the end");
+                continue;
+            }
             add("Meter " + name, t.get(gr, "grade") + "   authority / power / detail  " + t.get(gr, "authority_value").substring(0, 6) + " / " + t.get(gr, "power_value").substring(0, 6) + " / " + t.get(gr, "detail_value").substring(0, 6)
                                  + "   letter " + t.get(gr, "letter_value").substring(0, 6) + "   bonus " + t.get(gr, "bonus_value"));
             add("   directions", t.get(gr, "directions_main") + " most of the loud parts, '" + t.get(gr, "directions_end") + "' at the end");

@@ -65,13 +65,14 @@ int main(int argc, char* argv[])
         int bad = 0;
         auto check = [&](bool ok, const juce::String& what) { if (!ok) { ++bad; std::cout << "FAIL: " << what << "\n"; } };
         const auto& mvs = mdark::meterVersions();
+        //an old library: scanned when `src` was the newest version. `twin` measures like an older version; `fresh` is the newest version that measures differently (needs the audio)
         const mdark::MeterVersion* twin = nullptr; for (auto& m : mvs) if (!m.sameWindowsAs.empty()) twin = &m;
-        if (twin == nullptr) { std::cout << "Twin checks: no version measures like an older one (nothing to check)\n"; return 0; }
-        const juce::String tv(twin->id);
-        //the version the anchor-rate windows are filed under in an old library: the newest OTHER version of the same family (yesterday's newest, 0.5.7 for 0.5.8)
-        juce::String src(twin->sameWindowsAs);
-        for (auto& m : mvs) if (juce::String(m.id) != tv && mdark::Library::windowSource(juce::String(m.id)) == juce::String(twin->sameWindowsAs)) src = juce::String(m.id);
-        std::cout << "Twin: " << tv << " measures like " << twin->sameWindowsAs << "; old windows filed under " << src << "\n";
+        const mdark::MeterVersion* fresh = nullptr; for (auto& m : mvs) if (m.sameWindowsAs.empty() && &m != &mvs.front()) fresh = &m;
+        if (twin == nullptr || fresh == nullptr) { std::cout << "Twin checks: no such versions\n"; return 1; }
+        const juce::String tv(twin->id), fv(fresh->id), family(twin->sameWindowsAs);
+        juce::String src = family; for (auto& m : mvs) if (juce::String(m.id) != tv && mdark::Library::windowSource(juce::String(m.id)) == family) src = juce::String(m.id);
+        const bool checkFresh = mdark::Library::windowSource(fv) != family;
+        std::cout << "Twin: " << tv << " measures like " << family << "; old windows filed under " << src << "; " << fv << " measures differently\n";
         const juce::File tmp = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("mdark-twin-test-" + juce::String(juce::Time::currentTimeMillis()));
         tmp.createDirectory();
         const juce::File wavFile = tmp.getChildFile("music.wav");
@@ -90,35 +91,75 @@ int main(int argc, char* argv[])
         }
         const juce::File libDir = tmp.getChildFile("lib");
         juce::String id;
-        std::map<int, juce::StringArray> direct; //rate -> the twin's grade row from scanning the audio
+        std::map<juce::String, std::map<int, juce::StringArray>> direct; //version -> rate -> the grade row from scanning the audio
+        juce::StringArray head;
+        const juce::File tracks = libDir.getChildFile("tracks");
+        auto rowText = [&](const juce::StringArray& row, const char* col) { return mdark::Table{head, {row}}.get(0, col); };
+        const char* cols[] = {"grade", "letter", "bonus", "authority", "power", "detail", "directions_main", "directions_end", "letter_value", "bonus_value", "windows"};
+        mdark::OriginalResult rateReplay;
         {
             mdark::Library lib(libDir);
             const auto r = lib.analyse(wavFile); id = r.id;
             check(r.status == mdark::AnalyseOutcome::Added, "track added");
-            for (int rate : {0, 96000}) { const auto g = lib.gradeFile(tv, rate); const int row = g.findRow("id", id); check(row >= 0, "direct grade row at rate " + juce::String(rate)); if (row >= 0) direct[rate] = g.rows[(size_t)row]; }
-            //make it look like a library from before this version existed: no grade rows, no window files of its own, the anchor-rate windows under the older version's name
-            const juce::File tracks = libDir.getChildFile("tracks");
-            for (int rate : {0, 44100, 96000}) { mdark::Table g = lib.gradeFile(tv, rate); mdark::Table n; n.header = g.header; for (auto& row : g.rows) if (row[0] != id) n.rows.push_back(row); n.save(libDir.getChildFile(rate == 0 ? "grades-" + tv + ".csv" : "grades-" + tv + "@" + juce::String(rate) + ".csv")); }
-            tracks.getChildFile(id + ".core-" + tv + ".csv").deleteFile();
-            for (int rate : {44100, 96000}) { const juce::File f = tracks.getChildFile(id + ".core-" + tv + "@" + juce::String(rate) + ".f32.gz"); if (f.existsAsFile()) f.moveFileTo(tracks.getChildFile(id + ".core-" + src + "@" + juce::String(rate) + ".f32.gz")); }
+            for (auto& v : {tv, fv}) for (int rate : {0, 96000}) { const auto g = lib.gradeFile(v, rate); head = g.header; const int row = g.findRow("id", id); check(row >= 0, "direct grade row " + v + " at rate " + juce::String(rate)); if (row >= 0) direct[v][rate] = g.rows[(size_t)row]; }
+            check(!tracks.getChildFile(id + ".core-" + tv + ".csv.gz").existsAsFile() && tracks.getChildFile(id + ".core-" + family + ".csv.gz").existsAsFile(), "a version that measures alike gets no second copy of the windows");
+            //make it look like the old library: no grade rows for either version, none of `fresh`'s window files, and 96 kHz windows filed under `src`
+            for (auto& v : {tv, fv}) for (int rate : {0, 44100, 96000}) { mdark::Table g = lib.gradeFile(v, rate); mdark::Table n; n.header = g.header; for (auto& row : g.rows) if (row[0] != id) n.rows.push_back(row); n.save(libDir.getChildFile(rate == 0 ? "grades-" + v + ".csv" : "grades-" + v + "@" + juce::String(rate) + ".csv")); }
+            tracks.getChildFile(id + ".core-" + fv + ".csv.gz").deleteFile();
+            { //an old library holds the older version's windows as a plain CSV
+                const juce::File gzf = tracks.getChildFile(id + ".core-" + family + ".csv.gz"); juce::String text;
+                { juce::FileInputStream fis(gzf); juce::GZIPDecompressorInputStream gz(&fis, false, juce::GZIPDecompressorInputStream::gzipFormat); text = gz.readEntireStreamAsString(); }
+                check(text.startsWith("window,time_s,") && text.contains("\r\n"), "the packed CSV unpacks to the CSV");
+                tracks.getChildFile(id + ".core-" + family + ".csv").replaceWithText(text, false, false, nullptr); gzf.deleteFile();
+            }
+            for (int rate : {44100, 96000}) tracks.getChildFile(id + ".core-" + fv + "@" + juce::String(rate) + ".f32.gz").deleteFile();
+            std::vector<std::string> names; std::vector<float> values;
+            check(lib.readCore(id, tv, names, values), "the twin reads the older version's windows");
+            { juce::FileOutputStream fos(tracks.getChildFile(id + ".core-" + src + "@96000.f32.gz")); juce::GZIPCompressorOutputStream gz(fos, 6, juce::GZIPCompressorOutputStream::windowBitsGZIP); for (float x : values) gz.writeFloat(x); gz.flush(); }
+            { auto run = twin->create(96000.0, 1); for (size_t w = 0; w + names.size() <= values.size(); w += names.size()) run->feedWindow(names, &values[w]); rateReplay = run->result(); }
             const juce::File mf = tracks.getChildFile(id + ".meta.json");
-            mf.replaceWithText(mf.loadFileAsString().replace("\"core_version\": \"" + tv + "\"", "\"core_version\": \"" + src + "\"").replace(".core-" + tv + "@", ".core-" + src + "@"));
+            juce::var meta = juce::JSON::parse(mf);
+            auto* rr = new juce::DynamicObject(); rr->setProperty("rate", 96000); rr->setProperty("core_version", src); juce::Array<juce::var> nm; for (auto& n : names) nm.add(juce::String(n)); rr->setProperty("core_columns", nm);
+            meta.getDynamicObject()->setProperty("rate_runs", juce::Array<juce::var>{juce::var(rr)});
+            mf.replaceWithText(juce::JSON::toString(meta));
         }
         {
             mdark::Library lib(libDir); //opened again, as the app does
-            check(lib.gradeFile(tv, 0).findRow("id", id) < 0, "the twin's grade is gone (simulated old library)");
+            check(lib.gradeFile(tv, 0).findRow("id", id) < 0 && lib.gradeFile(fv, 0).findRow("id", id) < 0, "the grades are gone (simulated old library)");
             const int n = lib.upgradeOldRows();
-            check(n == 1, "upgrade touched the track (" + juce::String(n) + ")");
-            for (int rate : {0, 96000}) {
-                const auto g = lib.gradeFile(tv, rate); const int row = g.findRow("id", id);
-                check(row >= 0, "replayed grade row at rate " + juce::String(rate));
-                if (row < 0) continue;
-                for (auto col : {"grade", "letter", "bonus", "authority", "power", "detail", "directions_main", "directions_end", "letter_value", "bonus_value", "windows"})
-                    check(g.get((size_t)row, col) == mdark::Table{g.header, {direct[rate]}}.get(0, col), juce::String("same ") + col + " at rate " + juce::String(rate) + ": " + g.get((size_t)row, col) + " vs " + mdark::Table{g.header, {direct[rate]}}.get(0, col));
-                std::cout << "  " << tv << (rate ? " @96k" : " native") << ": " << g.get((size_t)row, "grade") << " (bonus '" << g.get((size_t)row, "bonus") << "', directions '" << g.get((size_t)row, "directions_main") << "')\n";
+            check(n == 1 && lib.lastNoAudio == 0, "upgrade touched the track (" + juce::String(n) + ")");
+            auto same = [&](const juce::String& v, int rate) {
+                const auto g = lib.gradeFile(v, rate); const int row = g.findRow("id", id);
+                check(row >= 0, "grade row " + v + " at rate " + juce::String(rate));
+                if (row < 0) return;
+                for (auto col : cols) check(rowText(g.rows[(size_t)row], col) == rowText(direct[v][rate], col), v + " same " + col + " at rate " + juce::String(rate) + ": " + rowText(g.rows[(size_t)row], col) + " vs " + rowText(direct[v][rate], col));
+                std::cout << "  " << v << (rate ? " @96k" : " native") << ": " << g.get((size_t)row, "grade") << " (directions '" << g.get((size_t)row, "directions_main") << "')\n";
+            };
+            same(tv, 0);                                    //from the older version's stored windows
+            { const auto g = lib.gradeFile(tv, 96000); const int row = g.findRow("id", id); check(row >= 0 && g.get((size_t)row, "grade") == juce::String(rateReplay.grade), "the twin's 96 kHz grade comes from the windows filed under " + src); }
+            std::vector<std::string> names; std::vector<float> values;
+            if (checkFresh) {
+                same(fv, 0); same(fv, 96000);               //from reading the audio again
+                check(lib.readCoreAt(id, fv, 96000, names, values) && !values.empty(), "the new version's 96 kHz windows are stored and found");
+                check(std::any_of(values.begin(), values.end(), [](float x) { return x < 0; }), "(this version has negative values)");
+                std::vector<std::string> n2; std::vector<float> v2;
+                check(mdark::unpackWindows(mdark::packWindows(names, values, 16), n2, v2) && v2.size() == values.size(), "pack / unpack");
+                double worst = 0; for (size_t i = 0; i < v2.size() && i < values.size(); ++i) worst = std::max(worst, (double)std::fabs(v2[i] - values[i])/std::max(1.0e-3, (double)std::fabs(values[i])));
+                check(worst < 0.002, "packed windows keep their values and signs (worst " + juce::String(worst, 6) + ")");
+                check(lib.readCoreAt(id, tv, 96000, names, values) && !values.empty(), "the older version's 96 kHz windows are still found");
             }
             check(lib.upgradeOldRows() == 0, "nothing left to do the second time");
             check(lib.analyse(wavFile).status == mdark::AnalyseOutcome::AlreadyThere, "adding the file again: already there, no rescan");
+            tracks.getChildFile(id + ".core-" + family + ".csv").copyFileTo(tracks.getChildFile(id + ".core-" + tv + ".csv"));
+            tracks.getChildFile(id + ".core-" + src + ".csv").replaceWithText("not the same");
+            check(lib.removeDuplicateWindows() == 1 && !tracks.getChildFile(id + ".core-" + tv + ".csv").existsAsFile() && tracks.getChildFile(id + ".core-" + family + ".csv").existsAsFile(), "only an identical second copy is removed");
+        }
+        if (checkFresh) { //a replay block made by one family is not used to score the other
+            auto lib = std::make_shared<mdark::Library>(libDir); lib->buildLeanRecords(true, false);
+            mdark::TrackStore store(lib);
+            std::vector<std::string> names; std::vector<float> values; tracks.getChildFile(id + ".core-" + src + ".csv").deleteFile();
+            const auto own = store.windows({fv, 96000, true}, id), other = store.windows({tv, 96000, true}, id);
+            check(own != nullptr && lib->readCoreAt(id, tv, 96000, names, values) && other != nullptr && other->values == values, "a replay block is only used by versions that measure like the one it was made with");
         }
         tmp.deleteRecursively();
         std::cout << (bad == 0 ? "Twin checks: all passed\n" : "Twin checks: FAILED\n");
@@ -259,7 +300,7 @@ int main(int argc, char* argv[])
             const auto base = lib.grades(vid);
             const auto t = lib.levelGrades(vid, 0, lm, true);
             int changed = 0;
-            for (size_t r = 0; r < t.rows.size(); ++r) {const int b = base.findRow("id", t.get(r, "id")); if (b >= 0 && base.get((size_t)b, "grade") + lm.suffix() != t.get(r, "grade")) ++changed;}
+            for (size_t r = 0; r < t.rows.size(); ++r) {const int b = base.findRow("id", t.get(r, "id")); if (b >= 0 && lm.mark(base.get((size_t)b, "grade")) != t.get(r, "grade")) ++changed;}
             std::cout << "Levels: " << (m == 1 ? "normalised" : "mix") << " " << t.rows.size() << " of " << base.rows.size() << " tracks graded, " << changed << " differ from the original grade";
             for (size_t r = 0; r < t.rows.size() && r < 3; ++r) std::cout << "  [" << t.get(r, "grade") << "]";
             std::cout << "\n";
