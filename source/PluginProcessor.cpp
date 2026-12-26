@@ -24,6 +24,7 @@ PluginProcessor::PluginProcessor():AudioProcessor (
     for (int i = 0; i < kTuneCount; ++i) hintTune[i] = userTune[i];
     peakTrimDb = userPeakTrim;
     slewTrimDb = userSlewTrim;
+    viewFolded = userFolded; viewTime = userTime;
  }
 
 juce::File PluginProcessor::userDefaultsFile()
@@ -57,23 +58,27 @@ void PluginProcessor::loadUserDefaults()
     if (fileVer < 9) userTune[13] = 1.0f; //version 9: the 96 kHz anchor rate is on by default
     if (fileVer < 12) userTune[14] = 1.0f; //version 12: level matching is on by default
     if (fileVer < 10) userTune[17] = 1.0f; //version 10: hide hints (tune17); hidden is the default now
+    if (fileVer < 13) {userTune[0] = 0.30f; userTune[1] = 0.30f; userTune[9] = 0.50f; userTune[17] = 0.0f;} //version 13: foundation is static <-> jittery, so its settings restart; the swing bars show
     if (fileVer < 11) {userTune[0] = 0.30f; userTune[1] = 0.30f; userTune[9] = 0.50f; userTune[4] = 0.30f; userTune[5] = 0.30f; userTune[18] = 0.50f;} //version 11: weight is thin <-> full and dark <-> bright is one gauge, so those settings measure something else and restart from the new defaults
     const double pt = xml->getDoubleAttribute("peaktrim", 0.0);
     const double st = xml->getDoubleAttribute("slewtrim", 0.0);
     userPeakTrim = (pt <= 0.0 && pt >= -24.0) ? (float)pt : 0.0f;
     userSlewTrim = (st <= 0.0 && st >= -24.0) ? (float)st : 0.0f;
+    userFolded = xml->getIntAttribute("folded", 0) & 7; userTime = juce::jlimit(0, 2, xml->getIntAttribute("timescale", 0));
 }
 
-void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn)
+void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn)
 {
     for (int i = 0; i < kTuneCount; ++i) userTune[i] = tuneIn[i];
     userPeakTrim = peakTrimIn;
     userSlewTrim = slewTrimIn;
+    userFolded = foldedIn; userTime = timeIn;
     juce::XmlElement xml("meterdefaults");
     for (int i = 0; i < kTuneCount; ++i) xml.setAttribute(juce::String("tune")+juce::String(i), (double)userTune[i]);
-    xml.setAttribute("ver", 12); //version 12: level matching (tune14) is on by default. Version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
+    xml.setAttribute("ver", 13); //version 13: foundation (tune0, tune1, tune9) is static <-> jittery and restarts, the swing bars show. version 12: level matching (tune14) is on by default. Version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
     xml.setAttribute("peaktrim", (double)userPeakTrim);
     xml.setAttribute("slewtrim", (double)userSlewTrim);
+    xml.setAttribute("folded", userFolded); xml.setAttribute("timescale", userTime);
     const juce::File f = userDefaultsFile();
     f.getParentDirectory().createDirectory();
     xml.writeTo(f);
@@ -204,7 +209,8 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml->setAttribute(juce::String("awm_slewtrim"), (double)slewTrimDb);
     xml->setAttribute(juce::String("awm_peaktrim"), (double)peakTrimDb);
     for (int i = 0; i < kTuneCount; ++i) xml->setAttribute(juce::String("awm_tune")+juce::String(i), (double)hintTune[i]);
-    xml->setAttribute("awm_tunever", 12); //version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
+    xml->setAttribute("awm_folded", viewFolded); xml->setAttribute("awm_timescale", viewTime);
+    xml->setAttribute("awm_tunever", 13); //version 13: foundation is static <-> jittery, the swing bars show. version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
     copyXmlToBinary(*xml, destData);
 }
 
@@ -231,6 +237,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
                 hintTune[i] = (float)xmlState->getDoubleAttribute(juce::String("awm_tune")+juce::String(i), (double)userTune[i]);
                 if (!(hintTune[i] >= 0.0f && hintTune[i] <= 1.0f)) hintTune[i] = userTune[i];
             }
+            viewFolded = xmlState->getIntAttribute("awm_folded", userFolded) & 7; viewTime = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_timescale", userTime));
             const int stateVer = xmlState->getIntAttribute("awm_tunever", 1);
             if (xmlState->hasAttribute("awm_tune4") && stateVer < 2) hintTune[4] = 1.0f - hintTune[4]; //older project: dark> level becomes dark<
             if (xmlState->hasAttribute("awm_tune0") && stateVer < 3) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[10] = 0.30f;} //older project: weight settings restart from the new defaults
@@ -245,6 +252,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (stateVer < 12) hintTune[14] = 1.0f; //version 12: level matching is on by default
             if (stateVer < 10) hintTune[17] = 0.0f; //version 10: hide hints starts off (the hints show)
             if (xmlState->hasAttribute("awm_tune5") && stateVer < 5) hintTune[5] = fmin(1.0f - powf(1.0f - hintTune[5], 3.375f), 0.98f); //older project: same trigger point on the spread bright scale
+            if (stateVer < 13) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[17] = 0.0f;} //version 13: foundation measures something else (static <-> jittery), so an older project restarts it; the swing bars show
             if (stateVer < 11) {hintTune[18] = 0.5f; if (xmlState->hasAttribute("awm_tune0")) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[4] = 0.30f; hintTune[5] = 0.30f;}} //version 11: those settings measure something else now, so an older project restarts them
         }
         updateHostDisplay();
@@ -279,6 +287,39 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 }
 
 
+//Runs his audio loop, and notes where the host was at the end of each window he finished in it (for the time scale)
+template <typename T> void PluginProcessor::runChris(juce::AudioBuffer<T>& audio, juce::MidiBuffer& midi, int hostSamples)
+{
+    const int before = chrisAudio.windowCount, n = audio.getNumSamples();
+    chrisAudio.processBlock(audio, midi);
+    if (chrisAudio.audioPlaying == chrisAudio.playheadMoving || n <= 0) return; //paused, or the host is stopped: his windows stand still
+    const double hostRate = getSampleRate();
+    const int size = (int)((1881.0/44100.0)*(chrisAudio.mdRate > 0.0 ? chrisAudio.mdRate : hostRate)) + 1; //samples in one of his windows
+    const int finished = (before + n - chrisAudio.windowCount + size/2)/size;
+    if (finished <= 0) return;
+    double sec = -1.0, bar = -1.0, barsPerSec = 0.0;
+    if (auto* playHead = getPlayHead()) if (const auto pos = playHead->getPosition()) {
+        if (const auto t = pos->getTimeInSeconds()) sec = juce::jmax(0.0, *t);
+        const auto ppq = pos->getPpqPosition(); const auto bpm = pos->getBpm();
+        if (ppq && bpm && *bpm > 0.0) {
+            double quarters = 4.0; //in a bar
+            if (const auto sig = pos->getTimeSignature()) if (sig->numerator > 0 && sig->denominator > 0) quarters = 4.0*sig->numerator/sig->denominator;
+            const auto start = pos->getPpqPositionOfLastBarStart(); const auto count = pos->getBarCount();
+            if (start && *ppq >= *start - 1.0e-6 && *ppq < *start + quarters + 1.0e-6) bar = (count ? (double)*count : std::round(*start/quarters)) + (*ppq - *start)/quarters; //(right after a change of time signature too)
+            else bar = *ppq/quarters;
+            barsPerSec = *bpm/60.0/quarters;
+        }
+    }
+    auto number = windowsDone.load(std::memory_order_relaxed);
+    for (int k = 1; k <= finished; ++k) {
+        const double into = juce::jlimit(0.0, 1.0, (double)(k*size - before)/(double)n)*(double)hostSamples/hostRate;
+        auto& s = stamps[(size_t)(number++ % (juce::int64)stamps.size())];
+        s.bar.store(bar >= 0.0 ? bar + into*barsPerSec : -1.0, std::memory_order_relaxed);
+        s.sec.store(sec >= 0.0 ? sec + into : -1.0, std::memory_order_relaxed);
+    }
+    windowsDone.store(number, std::memory_order_release);
+}
+
 //Chris's audio loop gets a scratch copy of the audio, never the host's buffer, so the host's audio passes through untouched.
 template <typename T> void PluginProcessor::feedChris(juce::AudioBuffer<T>& buffer, juce::MidiBuffer& midi)
 {
@@ -290,11 +331,11 @@ template <typename T> void PluginProcessor::feedChris(juce::AudioBuffer<T>& buff
         if constexpr (std::is_same_v<T, double>) {
             scratchD.setSize(nch, nIn, false, false, true);
             for (int c = 0; c < nch; ++c) scratchD.copyFrom(c, 0, buffer, c, 0, nIn);
-            chrisAudio.processBlock(scratchD, midi);
+            runChris(scratchD, midi, nIn);
         } else {
             scratchF.setSize(nch, nIn, false, false, true);
             for (int c = 0; c < nch; ++c) scratchF.copyFrom(c, 0, buffer, c, 0, nIn);
-            chrisAudio.processBlock(scratchF, midi);
+            runChris(scratchF, midi, nIn);
         }
         return;
     }
@@ -333,11 +374,20 @@ template <typename T> void PluginProcessor::feedChris(juce::AudioBuffer<T>& buff
         for (int c = 0; c < nch; ++c) { float* d = scratchF.getWritePointer(c); const T* sIn = buffer.getReadPointer(c); for (int i = 0; i < n; ++i) d[i] = (float)sIn[i]; }
     }
     juce::AudioBuffer<float> view(scratchF.getArrayOfWritePointers(), nch, 0, n);
-    chrisAudio.processBlock(view, midi);
+    runChris(view, midi, nIn);
 }
+
+//On its own, without a DAW, JUCE hands over a clock that always says "not playing", which Chris's loop reads as a stopped host: the meter stood still until you clicked it.
+//There it gets no clock at all, so it runs, and a click pauses it.
+namespace { struct StandaloneClock {
+    juce::AudioProcessor& p; juce::AudioPlayHead* was;
+    explicit StandaloneClock(juce::AudioProcessor& q) : p(q), was(q.getPlayHead()) {if (p.wrapperType == juce::AudioProcessor::wrapperType_Standalone) p.setPlayHead(nullptr);}
+    ~StandaloneClock() {if (p.wrapperType == juce::AudioProcessor::wrapperType_Standalone) p.setPlayHead(was);}
+}; }
 
 void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
+    const StandaloneClock clock(*this);
     feedChris(buffer, midiMessages); //Chris's own audio loop (source/chris), fed a scratch copy: meterDARK only changes what you see
 }
 
@@ -345,5 +395,6 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
 void PluginProcessor::processBlock (juce::AudioBuffer<double>& buffer, juce::MidiBuffer& midiMessages)
 {
+    const StandaloneClock clock(*this);
     feedChris(buffer, midiMessages);
 }

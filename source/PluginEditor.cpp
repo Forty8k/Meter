@@ -22,9 +22,10 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.pluginColour = airwindowsLookAndFeel.defaultColour;
     meter.peakTrimDb = lastPeakTrimSeen = processorRef.peakTrimDb;
     meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //pick up the slew trim saved with the project
+    meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
     for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     meter.onSaveDefault = [this]() {
-        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb);
+        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode);
         for (int i = 0; i < kTuneCount; ++i) meter.tuneUser[i] = processorRef.userTune[i];
     };
     meter.setOpaque(true);
@@ -243,6 +244,11 @@ void PluginEditor::idle()
             if (meter.levelMode == 2) gain = matched;
             else if (meter.levelMode == 1) gain = std::pow(10.0, (PluginProcessor::tuneToLufs(meter.tune[16]) - PluginProcessor::tuneToLufs(meter.tune[15]))/20.0);
             window.push_back(msg);
+            {   //the time scale: this window's number is the newest finished one, less the ones still waiting behind it
+                const auto waiting = (juce::int64)processorRef.chrisAudio.audioToUI.af.getNumReady()/(juce::int64)window.size(), number = processorRef.windowsDone.load(std::memory_order_acquire) - 1 - waiting;
+                const auto& s = processorRef.stamps[(size_t)(juce::jmax((juce::int64)0, number) % (juce::int64)processorRef.stamps.size())];
+                meter.pushTime(s.bar.load(std::memory_order_relaxed), s.sec.load(std::memory_order_relaxed));
+            }
             for (auto m : window) {
                 if (gain != 1.0) m.newValue = (float)((double)m.newValue*mddsp::LevelMatch::factor(nameOf(m), gain));
                 bool chrisRepaint = false;
@@ -284,6 +290,8 @@ void PluginEditor::idle()
         meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //a project or preset loaded a different one
         meter.repaint();
     }
+    auto keepView = [this](int& shown, int& saved, int& seen) {if (shown != seen) saved = seen = shown; else if (saved != seen) {shown = seen = saved; meter.repaint();}};
+    keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
     for (int i = 0; i < kTuneCount; ++i) { //hint tuning: same two-way sync as the trims
         if (meter.tune[i] != lastTuneSeen[i]) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
         else if (processorRef.hintTune[i] != lastTuneSeen[i]) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.repaint();}

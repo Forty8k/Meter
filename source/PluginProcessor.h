@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "chris/Current.h"
 #include "Resampler.h"
+#include <array>
+#include <atomic>
 //meterDARK's tune settings: 0-11 the hint and Detail controls, 12 = "grade" (1 = the Detail decay and fill gate also change the grade and tone colours),
 //13 = anchor rate (0 off = the host's rate, 0.5 = 44.1 kHz, 1 = 96 kHz), 14 = level mode (0 original, 0.5 normalised, 1 mix),
 //15 = "input at" (LUFS = -30 + 24 x value, default -14), 16 = "score as if at" (default -11)
@@ -151,13 +153,17 @@ public:
     int windowCount = 0;
     bool audioPlaying = true;
     bool playheadMoving = false;
-    float hintTune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f}; //where each hint switches on (see the meter's tune controls), saved with the project
+    float hintTune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 0.00f, 0.50f}; //where each hint switches on (see the meter's tune controls), saved with the project
     chris::PluginProcessor chrisAudio; //Chris's original audio thread (measures each window and sends it to the display)
     float peakTrimDb = 0.0f; //display-only level trim for the peak meter, same idea as slewTrimDb
     float slewTrimDb = 0.0f; //display-only zoom for the slew meter (0 = original). Saved with the project, never touches the audio or the scoring
     //YOUR DEFAULT PRESET: the tune values and the two display trims, kept in a small file in the user's application data folder. New instances
     //start from it, and a project that lacks a value falls back to it. (The numbers in the code are the factory ones, used when there is no file.)
-    float userTune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 1.00f, 0.50f};
+    float userTune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 0.00f, 0.50f};
+    int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
+    //THE TIME SCALE: where the host was at the end of each finished window. A small ring the display reads by window number (never waits, never blocks the audio).
+    struct TimeStamp {std::atomic<double> bar{-1.0}, sec{-1.0};};
+    std::array<TimeStamp, 512> stamps; std::atomic<juce::int64> windowsDone{0};
     float userPeakTrim = 0.0f;
     float userSlewTrim = 0.0f;
     //WHAT CHRIS'S AUDIO LOOP IS GIVEN: a scratch copy of the audio, never the host's buffer (the host's audio passes through untouched).
@@ -166,10 +172,11 @@ public:
     static double tuneToLufs(float v) {return -30.0 + std::round(24.0*(double)v);}
     static juce::File userDefaultsFile();
     void loadUserDefaults();
-    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn);
+    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn);
 
 private:
     template <typename T> void feedChris(juce::AudioBuffer<T>& buffer, juce::MidiBuffer& midi);
+    template <typename T> void runChris(juce::AudioBuffer<T>& audio, juce::MidiBuffer& midi, int hostSamples);
     void prepareAnchors(double sampleRate, int samplesPerBlock);
     juce::AudioBuffer<float> scratchF;
     juce::AudioBuffer<double> scratchD;

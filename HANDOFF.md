@@ -4,7 +4,21 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 26 Dec 2026, Meter 0.6.6 (d4f40fd, tag v0.6.6), Opus 5.6
+## LATEST: 26 Dec 2026, new layout (Opus 5.6), designed with him over several mock-ups
+- `source/MeterView.cpp` is new: ALL drawing and mouse handling. `AirwindowsUI.cpp` keeps only what runs once per window (scoreColumn, updateHints). `paintSmall` = the tiny-window view.
+  Clickable areas are collected while drawing (`hits`, HitId), so drawing and clicking can not disagree. `layout()` is the one place for sizes.
+- Top to bottom: balance, foundation (was tone), punch, detail, time scale. Click a header or colour bar = fold; click balance = fold / open all (basic / full). `folded` bits, `timeMode`: saved with project + defaults.
+- Swing bars: static-jittery, dynamic-squashed, dull-bright. Left = do more, right = ease off. Strip lights in the section's colour when out. Bars: section colour = ahead, GREY = behind, white = balanced.
+- Foundation reading is NEW (moveNum/moveDen/moveMean, `lab.moveRange` 16): how far the bass position strays from its slow mean, level-weighted. It replaces thin-full; tune0/1/9 restart (preset / project version 13).
+  hintLAB files without `moveRange` have their tune0/1/9 ignored. TO DO in the Analyser: LabHints still simulates thin-full; add this reading, then set all three centres from his library.
+- Detail HEIGHT is the REAL level again (he solos tracks: dots must not move); colours, sizes and line bodies stay level-matched. Low dots under 22 Hz rest on the bottom edge.
+- Zoom: drag the scale column of punch / detail (0 to -24 dB, double-click = 0), yellow line = the old ceiling.
+- Time scale: PluginProcessor::runChris stamps each finished window (`stamps` ring, `windowsDone`); the editor finds a window's number from what is still waiting in Chris's queue, so it lines up again after an overflow.
+  Bars from ppq / time signature; seconds from the host or our own clock. Yellow notch = the song jumped. Chris's nub, score bars and cursor are no longer drawn in the full view.
+- Standalone: JUCE's clock says "not playing", which stopped Chris's loop until a click. StandaloneClock hides that clock there.
+- NOT built yet, agreed for later: auto mode (opens the section that needs work, with a reason), reference bands, Meter 0.6.8.
+
+## 26 Dec 2026, Meter 0.6.6 (d4f40fd, tag v0.6.6), Opus 5.6
 - chris/0.6.6-d4f40fd added, Current.h on 0.6.6, kChrisVersion 606, VERSION 0.6.6. His audio code is the same as 0.6.5; scoring and visuals changed:
   the score is divided by how evenly the score trace is spread over the top bar's 19 rows (`barBins`), numbers run higher, fades cost less.
 - His new cursor on the top bar is drawn from `traceRow` / `traceSpread` (takeScores): wider = more even = better. The unplayed top bar stays meterDARK's grey (his is white now).
