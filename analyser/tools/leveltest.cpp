@@ -1,5 +1,4 @@
 // Level test on synthetic tracks (no library needed): how far do the Lab's hint readings move when the same music is played quieter?
-// Prints the numbers for the old hint maths (fixed gates) and the level-independent maths.
 #include "../src/OriginalScorer.h"
 #include "../src/LabHints.h"
 #include <cstdio>
@@ -31,7 +30,7 @@ int main()
         {"squashed loud (flat peaks)", [&](long i, double t, float& l, float& r, std::mt19937& g) { double x = 0.9*std::sin(tau*70*t) + 0.5*std::sin(tau*1400*t) + 0.3*nd(g); x = std::tanh(2.5*x)*0.95; l = (float)x; r = (float)(std::tanh(2.5*(0.9*std::sin(tau*70*t + 0.3) + 0.5*std::sin(tau*1500*t) + 0.3*nd(g)))*0.95); }},
     };
     std::vector<std::vector<std::string>> names; std::vector<std::vector<float>> cores;
-    const auto& mv = meterVersions().front();
+    const auto& mv = meterVersions().back();
     for (auto& m : makers) {
         std::vector<float> L((size_t)n), R((size_t)n);
         std::mt19937 g(5);
@@ -42,25 +41,15 @@ int main()
     }
     std::vector<HintTrack> tr; for (size_t i = 0; i < names.size(); ++i) tr.push_back({&names[i], &cores[i]});
     const std::vector<double> dbs = {0, -6, -12, -18, -24};
-    HintSettings before, after;
-    before.v[(size_t)hintParamIndex("fMax")] = 4; before.v[(size_t)hintParamIndex("relativeGates")] = 0; before.v[(size_t)hintParamIndex("detailLevelComp")] = 0;
-    printf("BEFORE (fixed gates, fMax 4)\n%s\n", levelTestReport(levelTest(tr, before, dbs)).c_str());
-    printf("AFTER (gates follow the level, detail level match, fMax 16)\n%s\n", levelTestReport(levelTest(tr, after, dbs)).c_str());
-    // each part on its own
-    struct Step {const char* label; double fMax, gates, comp;} steps[] = {{"only fMax 16", 16, 0, 0}, {"fMax 16 + gates", 16, 1, 0}, {"fMax 16 + detail match", 16, 0, 1}};
-    for (auto& st : steps) {HintSettings s; s.v[(size_t)hintParamIndex("fMax")] = st.fMax; s.v[(size_t)hintParamIndex("relativeGates")] = st.gates; s.v[(size_t)hintParamIndex("detailLevelComp")] = st.comp;
-        printf("%s\n%s\n", st.label, levelTestReport(levelTest(tr, s, dbs)).c_str());}
-    // per track, at -18 dB
-    printf("Per track at -18 dB: readings (foundation, punch, detail) at 0 dB / -18 dB, before then after\n");
+    const HintSettings s;
+    printf("%s\n", levelTestReport(levelTest(tr, s, dbs)).c_str());
+    printf("Per track: readings (foundation, punch, detail) at 0 dB / -18 dB\n");
     for (size_t i = 0; i < names.size(); ++i) {
-        for (int pass = 0; pass < 2; ++pass) {
-            const HintSettings& s = pass == 0 ? before : after;
-            const auto a = simulateHints(names[i], cores[i], s), b = simulateHints(names[i], scaleWindows(names[i], cores[i], -18), s);
-            printf("  %-38s %s  F %.2f/%.2f  P %.2f/%.2f  D %.2f/%.2f   audible %d/%d\n", makers[i].name, pass == 0 ? "before" : "after ", a.reading[0], b.reading[0], a.reading[1], b.reading[1], a.reading[2], b.reading[2], a.audible, b.audible);
-        }
+        const auto a = simulateHints(names[i], cores[i], s), b = simulateHints(names[i], scaleWindows(names[i], cores[i], -18), s);
+        printf("  %-38s F %.2f/%.2f  P %.2f/%.2f  D %.2f/%.2f   audible %d/%d\n", makers[i].name, a.reading[0], b.reading[0], a.reading[1], b.reading[1], a.reading[2], b.reading[2], a.audible, b.audible);
     }
     // pass/fail for CI: with the level-independent maths the Detail readings must hardly move at any level, and weight/dynamics must not move much
-    const auto rows = levelTest(tr, after, dbs);
+    const auto rows = levelTest(tr, s, dbs);
     bool ok = true;
     for (auto& r : rows) {
         if (r.readingAbs[2] > 0.05 || r.readingAbs[0] > 0.1 || r.readingAbs[1] > 0.05) ok = false;

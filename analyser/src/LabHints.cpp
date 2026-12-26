@@ -21,26 +21,16 @@ const std::vector<HintParam>& hintParams()
         {"tune18", "detail",   "balance point",     "",    0.02, 0.98, 0.50, 2, "the detail reading that counts as balanced"},
         {"tune4",  "detail",   "dull distance",     "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dull"},
         {"tune5",  "detail",   "bright distance",   "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as bright"},
-        {"tune6",  "detail",   "detail decay",      "",    0.00, 0.98, 0.00, 2, "the bright reading falls faster once brightness stops, so brief bursts fade quickly (0 = stock)"},
-        {"tune7",  "detail",   "fill gate",         "",    0.00, 0.98, 0.00, 2, "a lone bright window counts for less, more so the higher it sits (0 = stock)"},
         {"tune8",  "all",      "hint speed",        "",    0.00, 0.98, 0.10, 2, "how fast every reading follows the music"},
         //---- what shapes the readings (constants in the plugin's code)
         {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully busy"},
-        {"refOffsetDb",  "detail",   "reference above mean", " dB", 0,  12,   4.5,  1, "where Detail's level reference sits above the mean peak"},
-        {"refTarget",    "detail",   "reference target",   "",    100,  200,  170,  0, "the level the reference is brought to (170 = about -1.5 dB)"},
-        {"fMax",         "detail",   "level boost limit",  "x",   1,    40,   16,   1, "the most a quiet track is boosted to read like a loud one in Detail (4 = +24 dB, 16 = +48 dB)"},
+        {"brightCentre", "detail", "detail centre",      " dB", -40,  20,   -14,  1, "the brightness for its loudness that reads as the middle of the detail gauge"},
+        {"brightRange",  "detail", "detail range",       " dB", 1,    40,   10,   1, "how much brighter / duller than the centre reads as fully bright / dull"},
         {"dynRangeDb",   "punch",    "punch range",    " dB", 0.5,  16,   8,    2, "this much peak swing reads as fully dynamic"},
         {"followRate",   "punch",    "level follow",      "",    0.002,0.1,  0.02, 3, "how fast the mean level reference catches up (per window)"},
         {"gateDb",       "all",    "quiet gate",         " dB", 6,    36,   18,   0, "windows this far under the recent ceiling are ignored by foundation and punch"},
         {"ceilRise",     "all",    "ceiling rise",       "",    0.005,0.2,  0.04, 3, "how fast the ceiling rises to a louder part (per window)"},
         {"ceilFall",     "all",    "ceiling fall",       "",    0.001,0.1,  0.01, 3, "how fast it falls back in a quieter part (per window)"},
-        {"detailGate",   "detail", "detail quiet gate",  "",    20,   150,  70,   0, "windows with peaks under this position (70 = about -18 dB under a full-scale ceiling) are ignored by detail"},
-        {"relativeGates","all",    "gates follow level",  "",    0,    1,    1,    0, "1 = Detail's quiet gate and the quiet fade of the strips and hints follow the track's own ceiling (stems read like masters); 0 = fixed levels, as before"},
-        {"detailLevelComp","detail","detail level match", "",    0,    1,    1,    0, "1 = Detail's red/green dot test is made as if the track sat at the reference level; 0 = as before"},
-        {"runLength",    "detail", "run length",         " win",1,    32,   8,    0, "windows in a row before a red/green window counts fully"},
-        {"lone",         "detail", "lone weight",        "",    0,    1,    0.4,  2, "how much a single red/green window counts"},
-        {"tiltGain",     "detail", "detail gain",        "",    0.5,  12,   4,    2, "how far the dull <-> bright gauge swings for a given bright (red) share minus dark (green) share"},
-        {"tiltCentre",   "detail", "detail centre",      "",    -1,   1,    0,    2, "the bright (red) share minus dark (green) share that reads as the middle of the detail gauge (0 = as many red dots as green)"},
         {"keepWeight",   "all",    "hint hold",          "",    0,    0.2,  0.04, 2, "how far back past its mark a swing bar stays lit (stops flicker)"},
     };
     return p;
@@ -59,28 +49,27 @@ double HintSettings::operator[](const char* key) const { const int i = hintParam
 HintTrackResult simulateHints(const std::vector<std::string>& names, const std::vector<float>& values, const HintSettings& s)
 {
     HintTrackResult out;
-    int iPL = -1, iPR = -1, iSL = -1, iSR = -1, iZL = -1, iZR = -1;
+    int iPL = -1, iPR = -1, iSL = -1, iSR = -1, iZL = -1, iZR = -1, iBL = -1, iBR = -1, iRL = -1, iRR = -1;
     for (size_t i = 0; i < names.size(); ++i) {
         const auto& n = names[i];
         if (n == "PEAK_LEFT") iPL = (int)i; else if (n == "PEAK_RIGHT") iPR = (int)i; else if (n == "SLEW_LEFT") iSL = (int)i;
         else if (n == "SLEW_RIGHT") iSR = (int)i; else if (n == "ZERO_LEFT") iZL = (int)i; else if (n == "ZERO_RIGHT") iZR = (int)i;
+        else if (n == "BSLW_LEFT" || n == "BEAM_LEFT") iBL = (int)i; else if (n == "BSLW_RIGHT" || n == "BEAM_RIGHT") iBR = (int)i; else if (n == "BRMS_LEFT") iRL = (int)i; else if (n == "BRMS_RIGHT") iRR = (int)i;
     }
     if (iPL < 0 || iPR < 0 || iSL < 0 || iSR < 0 || iZL < 0 || iZR < 0 || names.empty()) return out;
+    const bool hasLines = iBL >= 0 && iBR >= 0 && iRL >= 0 && iRR >= 0; //windows from before Meter 0.5.6 have no loudness line: detail then stays neutral
     const size_t k = names.size();
     //settings
     const float tune0 = (float)s["tune0"], tune1 = (float)s["tune1"], tune2 = (float)s["tune2"], tune3 = (float)s["tune3"], tune4 = (float)s["tune4"], tune5 = (float)s["tune5"];
-    const float tune6 = (float)s["tune6"], tune7 = (float)s["tune7"];
     const float tune8 = (float)s["tune8"], tune9 = (float)s["tune9"], tune11 = (float)s["tune11"], tune18 = (float)s["tune18"];
     const float moveRange = std::fmax((float)s["moveRange"], 1.0f);
-    const float refOffset = (float)s["refOffsetDb"], refTarget = (float)s["refTarget"], fMax = (float)s["fMax"];
+    const float brightCentre = (float)s["brightCentre"], brightRange = std::fmax((float)s["brightRange"], 0.5f);
     const float dynRange = (float)s["dynRangeDb"], followRate = (float)s["followRate"], gateRatio = (float)std::pow(10.0, -s["gateDb"]/40.0);
-    const float ceilRise = (float)s["ceilRise"], ceilFall = (float)s["ceilFall"], detailGate = (float)s["detailGate"], runLen = (float)s["runLength"], lone = (float)s["lone"];
-    const float tiltGain = (float)s["tiltGain"], tiltCentre = (float)s["tiltCentre"], keep = (float)s["keepWeight"];
-    const bool relGates = s["relativeGates"] > 0.5, detailComp = s["detailLevelComp"] > 0.5;
+    const float ceilRise = (float)s["ceilRise"], ceilFall = (float)s["ceilFall"], keep = (float)s["keepWeight"];
     //state, as the plugin starts it
     float moveMean = 0.0f, moveNum = 0.5f*moveRange, moveDen = 1.0f, moveLow = 1.0f; bool moveInit = false;
-    float massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f, detailF = 1.0f; bool spreadInit = false;
-    float reading[3] = {0.5f, 0.5f, 0.5f}, redAvg = 0, greenAvg = 0, redRun = 0, greenRun = 0; bool redPrev = false;
+    float massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f; bool spreadInit = false;
+    float reading[3] = {0.5f, 0.5f, 0.5f}, brightDb = 0; bool brightInit = false;
     int state[3] = {0, 0, 0};
     double sum[3] = {}, cnt = 0, under[3] = {}, over[3] = {};
     for (auto& h : out.spread) h.assign((size_t)HintTrackResult::bins, 0.0f);
@@ -89,22 +78,19 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
         const float* v = &values[w*k];
         const float dataPL = v[iPL], dataPR = v[iPR];
         //the meter's own per-window numbers (as columnMetrics)
+        const float loud = std::fmax(std::fmax(dataPL, dataPR), std::fmax(v[iSL], v[iSR])); //Chris's outputVol squared
+        const float quiet = massCeil > 0.0f ? std::fmin(loud*8.0f*0.94f/std::fmax(std::fmin(massCeil/200.0f, 0.94f), 0.05f), 1.0f) : std::fmin(loud*8.0f, 1.0f); //the plugin's quiet fade
         const float peakL = dataPL*200.0f, peakR = dataPR*200.0f;
         const float slewL = std::sqrt(v[iSL])*300.0f, slewR = std::sqrt(v[iSR])*300.0f;
         float meterZeroL = std::sqrt(v[iZL])*6.0f - 6.0f; if (meterZeroL > 192.0f) meterZeroL = 192.0f;
         float meterZeroR = std::sqrt(v[iZR])*6.0f - 6.0f; if (meterZeroR > 192.0f) meterZeroR = 192.0f;
         const float bassL = std::fmin(std::sqrt(meterZeroL)*16.2f - 20.0f, 199.0f), bassR = std::fmin(std::sqrt(meterZeroR)*16.2f - 20.0f, 199.0f);
-        const float psL = (dataPL*64.0f)/(std::fabs(peakL*0.945433426957143f - slewL) + 6.18033988749894f);
-        const float psR = (dataPR*64.0f)/(std::fabs(peakR*0.945433426957143f - slewR) + 6.18033988749894f);
         const float avgRate = 0.01f + 0.07f*tune8;
         //FOUNDATION (static <-> busy) and PUNCH (the plugin's maths, constants from the settings)
         const float topPeakM = std::fmax(peakL, peakR);
         if (topPeakM > 8.0f) {
             if (topPeakM > massCeil) massCeil += (topPeakM - massCeil)*ceilRise; else massCeil -= (massCeil - topPeakM)*ceilFall;
             if (topPeakM > gateRatio*massCeil) {
-                const float refLevel = spreadInit ? 200.0f*std::pow(10.0f, (spreadMean + refOffset)/40.0f) : massCeil;
-                const float refFloor = refTarget/fMax;
-                detailF = std::fmin(std::fmax(refTarget/std::fmax(refLevel, refFloor), 1.0f), fMax);
                 const float winLevel = std::fmin(topPeakM/std::fmax(massCeil, 1.0f), 1.0f), winWeight = winLevel*winLevel;
                 const float bassNow = 0.5f*(bassL + bassR);
                 if (!moveInit) {moveMean = bassNow; moveInit = true;}
@@ -121,27 +107,15 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
                 reading[1] = 1.0f - std::fmin(spreadAvg/dynRange, 1.0f);
             }
         }
-        //DETAIL (the dot colours)
-        const float fd = detailComp ? detailF : 1.0f;
-        const float peakLd = peakL*fd, peakRd = peakR*fd, slewLd = slewL*fd, slewRd = slewR*fd;
-        const float psLd = fd == 1.0f ? psL : (dataPL*fd*64.0f)/(std::fabs(peakLd*0.945433426957143f - slewLd) + 6.18033988749894f);
-        const float psRd = fd == 1.0f ? psR : (dataPR*fd*64.0f)/(std::fabs(peakRd*0.945433426957143f - slewRd) + 6.18033988749894f);
-        const float redNow = ((psLd <= 1.0f && slewLd > peakLd) ? 0.5f : 0.0f) + ((psRd <= 1.0f && slewRd > peakRd) ? 0.5f : 0.0f);
-        const float greenNow = ((psLd <= 1.0f && slewLd <= peakLd) ? 0.5f : 0.0f) + ((psRd <= 1.0f && slewRd <= peakRd) ? 0.5f : 0.0f);
-        const float gateScale = (relGates && massCeil > 0.0f) ? std::fmin(massCeil/200.0f, 1.0f) : 1.0f;
-        if (std::fmax(peakL, peakR) > detailGate*gateScale) {
-            redRun = (redNow > 0.5f) ? redRun + 1.0f : redRun*0.5f;
-            greenRun = (greenNow > 0.5f) ? greenRun + 1.0f : greenRun*0.5f;
-            //meterDARK's Detail settings, as the plugin: fill gate (a lone bright window counts less, more so the higher it sits), detail decay (faster fall)
-            const float redUp = std::fmin(std::fmax((redNow > 0.0f ? std::fmax(slewLd > peakLd ? slewLd : 0.0f, slewRd > peakRd ? slewRd : 0.0f) : 0.0f)/200.0f, 0.0f), 1.0f);
-            const float gateMult = (redNow > 0.0f && !redPrev) ? 1.0f - 0.6f*tune7*redUp : 1.0f;
-            redPrev = redNow > 0.0f;
-            const float redW = redNow*(lone + (1.0f - lone)*std::fmin(redRun/runLen, 1.0f))*gateMult;
-            const float greenW = greenNow*(lone + (1.0f - lone)*std::fmin(greenRun/runLen, 1.0f));
-            redAvg += (redW - redAvg)*avgRate*(redW < redAvg ? 1.0f + 4.0f*tune6 : 1.0f);
-            greenAvg += (greenW - greenAvg)*avgRate;
+        //DETAIL (dull <-> bright): how bright the sound is for how loud it is
+        if (hasLines) {
+            const float beam = std::fmax(v[iBL], v[iBR]), rms = std::fmax(v[iRL], v[iRR]);
+            if (beam > 0.0f && rms > 1.0e-4f && quiet > 0.3f) {
+                const float db = 20.0f*std::log10(beam/rms);
+                brightDb = brightInit ? brightDb + (db - brightDb)*3.0f*avgRate : db; brightInit = true;
+            }
+            reading[2] = brightInit ? std::fmin(std::fmax(0.5f + 0.5f*(brightDb - brightCentre)/brightRange, 0.0f), 1.0f) : 0.5f;
         }
-        reading[2] = std::fmin(std::fmax(0.5f + 0.5f*tiltGain*(redAvg - greenAvg - tiltCentre), 0.0f), 1.0f); //dull <-> bright: one reading
         //the hints (the plugin's state machine): each gauge has a balance point and a distance either side
         for (int h = 0; h < 3; ++h) {
             const float bal = h == 0 ? tune9 : (h == 1 ? tune11 : tune18);
@@ -154,8 +128,6 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
             state[h] = st;
         }
         //count the audible time only (the plugin fades its hints out in quiet passages)
-        const float loud = std::fmax(std::fmax(dataPL, dataPR), std::fmax(v[iSL], v[iSR])); //Chris's outputVol squared
-        const float quiet = (relGates && massCeil > 0.0f) ? std::fmin(loud*8.0f*0.94f/std::fmax(std::fmin(massCeil/200.0f, 0.94f), 0.05f), 1.0f) : std::fmin(loud*8.0f, 1.0f);
         if (quiet >= 0.5f) {
             cnt += 1;
             for (int h = 0; h < 3; ++h) {
@@ -216,7 +188,7 @@ bool fitHints(const std::vector<HintTrack>& tracks, HintSettings& s, double shar
         t.v[(size_t)hintParamIndex(key)] = std::round(std::min(std::max(v, p.lo), p.hi)*step)/step;
     };
     //1. measured on wide scales that nothing runs off: how much of each does the library use? 96% of the playing time is made to fill most of the scale
-    put("moveRange", 64); put("dynRangeDb", 8); put("tiltGain", 1); put("tiltCentre", 0);
+    put("moveRange", 64); put("dynRangeDb", 8); put("brightCentre", -10); put("brightRange", 40);
     auto res = simulateMany(tracks, t, shouldStop);
     if (shouldStop && shouldStop()) return false;
     int n = 0; for (auto& r : res) n += r.audible > 0;
@@ -224,9 +196,10 @@ bool fitHints(const std::vector<HintTrack>& tracks, HintSettings& s, double shar
     const auto move = pooled(res, 0), punch = pooled(res, 1), detail = pooled(res, 2);
     put("moveRange", 64.0*quantile(move, 0.98)/0.95);
     put("dynRangeDb", 8.0*(1.0 - quantile(punch, 0.02))/0.95);
-    const double lean = quantile(detail, 0.5); //detail can lean one way for a whole library, so its middle moves there first
-    put("tiltCentre", 2.0*(lean - 0.5));
-    put("tiltGain", 0.9/std::max(2.0*std::max(lean - quantile(detail, 0.05), quantile(detail, 0.95) - lean), 0.02));
+    const double tone = quantile(detail, 0.5); //a whole library can sit brighter or duller, so the middle of the scale moves there
+    auto toDb = [](double q) {return -10.0 + (q - 0.5)*2.0*40.0;};
+    put("brightCentre", toDb(tone));
+    put("brightRange", (std::max(tone - quantile(detail, 0.02), quantile(detail, 0.98) - tone))*2.0*40.0/0.95);
     //2. on those scales: the middle, and where the outer shares begin
     res = simulateMany(tracks, t, shouldStop);
     if (shouldStop && shouldStop()) return false;

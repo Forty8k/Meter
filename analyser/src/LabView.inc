@@ -34,12 +34,13 @@ public:
         percentBox.addItem("10% each side", 10); percentBox.addItem("15% each side", 15); percentBox.addItem("20% each side", 20); percentBox.addItem("25% each side", 25);
         percentBox.setSelectedId(15, juce::dontSendNotification);
         percentBox.setColour(juce::ComboBox::backgroundColourId, kPanel); percentBox.setColour(juce::ComboBox::textColourId, kText); percentBox.setColour(juce::ComboBox::outlineColourId, kPanel);
+        loadSent();
         fromLibrary.onClick = [this] { setFromLibrary(percentBox.getSelectedId()/100.0); };
-        resetButton.onClick = [this] { fitNote.clear(); if (mode == 0) hints = mdark::HintSettings(); else score = mdark::ScoreParams(); paintEvery = 1; buildSettings(); recompute(); };
+        resetButton.onClick = [this] { fitNote.clear(); if (mode == 0) hints = mdark::HintSettings(); else score = mdark::ScoreParams(); paintEvery = 1; buildSettings(); recompute(); if (mode == 0) sendToMeter(false); };
         fromLibrary.setTooltip("Reads the tracks in the list (the Library's filters apply, so you can use one genre) and sets all three swing bars: the scale, the balance point in the middle of your library, and the ends, so that each side lights up for the chosen share of the playing time.");
-        exportButton.setTooltip("Sends these settings to meterDARK (live, within a second) so you hear / see them in your DAW.");
-        resetButton.setTooltip("Puts every slider back to the value meterDARK ships with (this does not change meterDARK until you press Export).");
-        exportButton.onClick = [this] { exportToMeter(); };
+        exportButton.setTooltip("You do not need this normally: every change here goes to meterDARK by itself, within a second. This sends it all again and lists what differs from factory.");
+        resetButton.setTooltip("Puts every slider back to the value meterDARK ships with (and in meterDARK).");
+        exportButton.onClick = [this] { sendToMeter(true); };
         levelTestButton.onClick = [this] { runLevelTest(); };
         rescoreButton.onClick = [this] { rescore(false); };
         selectedButton.onClick = [this] { rescore(true); };
@@ -403,6 +404,7 @@ private:
         juce::String t = juce::String(n) + " tracks" + (usedCount() < (int)tracks.size() ? " (filtered from " + juce::String((int)tracks.size()) + ")" : juce::String()) + ".  Lit most of the time:";
         for (int k = 0; k < 3; ++k) t << (k ? "   |   " : "  ") << kSwing[k][1] << " " << under[k] << ", " << kSwing[k][2] << " " << over[k];
         if (fitNote.isNotEmpty()) t = fitNote + "   " + t;
+        if (sentNote.isNotEmpty()) t = sentNote + "   " + t;
         status.setText(t + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()), juce::dontSendNotification);
     }
     static constexpr const char* kSwing[3][3] = {{"foundation", "static", "busy"}, {"punch", "dynamic", "squashed"}, {"detail", "dull", "bright"}};
@@ -428,16 +430,32 @@ private:
                 fitting = false; fromLibrary.setEnabled(true);
                 if (!ok) {status.setText("Add a few more tracks first (at least 5).", juce::dontSendNotification); return;}
                 hints = s;
-                fitNote = "Set from " + juce::String(n) + " tracks, " + juce::String(juce::roundToInt(share*100)) + "% of the time lights each side. Now press Send to meterDARK.";
-                buildSettings(); recompute();
+                fitNote = "Set from " + juce::String(n) + " tracks, " + juce::String(juce::roundToInt(share*100)) + "% of the time lights each side.";
+                buildSettings(); recompute(); sendToMeter(false);
             });
         });
     }
 
-    void exportToMeter() {
+    static juce::File meterFolder() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK"); }
+    juce::String sentNote; std::vector<double> lastSent;
+    //hintLAB opens on what meterDARK was last sent, not on the factory values
+    void loadSent() {
+        std::unique_ptr<juce::XmlElement> x(juce::XmlDocument::parse(meterFolder().getChildFile("lab-tuning.xml")));
+        if (kind == 1 || x == nullptr || !x->hasTagName("meterlabtuning")) return;
+        const bool foundation = x->hasAttribute("moveRange"), detail = x->hasAttribute("brightRange"); //older files measured these two differently
+        for (size_t i = 0; i < mdark::hintParams().size(); ++i) {
+            const auto& p = mdark::hintParams()[i]; const juce::String k(p.key), group(p.group);
+            if (!x->hasAttribute(k) || (group == "foundation" && !foundation) || (group == "detail" && !detail)) continue;
+            hints.v[i] = juce::jlimit(p.lo, p.hi, x->getDoubleAttribute(k));
+        }
+        if (foundation && detail) lastSent = hints.v;
+    }
+    //Every change you make in hintLAB goes to meterDARK by itself (report = false); the button does the same and lists what differs from factory
+    void sendToMeter(bool report) {
+        if (!report && hints.v == lastSent) return;
         //1. the constants, for meterDARK to read (lab-tuning.xml). 2. the trigger settings, into meterDARK's saved default preset (defaults.xml)
-        const int pluginVersion = 14; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
-        const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK");
+        const int pluginVersion = 15; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
+        const juce::File dir = meterFolder();
         dir.createDirectory();
 
         juce::StringArray changed; //what differs from the factory values, shown to the user afterwards
@@ -457,24 +475,28 @@ private:
         lab.setAttribute("exported", juce::Time::getCurrentTime().toISO8601(true));
         const bool ok1 = lab.writeTo(dir.getChildFile("lab-tuning.xml"));
 
-        //The default preset. meterDARK steps an older file forward when it loads it (version 14 shows the swing bars), so a file we change is written in the current form.
+        //The default preset. meterDARK steps an older file forward when it loads it (version 15 is the current one: it shows the swing bars), so a file we change is written in the current form.
         const juce::File defaults = dir.getChildFile("defaults.xml");
         std::unique_ptr<juce::XmlElement> d(juce::XmlDocument::parse(defaults));
         bool replacedOld = false;
         if (d != nullptr && d->hasTagName("meterdefaults")) {
-            defaults.copyFileTo(dir.getChildFile("defaults-before-lab.xml"));
+            if (!d->hasAttribute("fromlab")) defaults.copyFileTo(dir.getChildFile("defaults-before-lab.xml")); //your own preset, not one written here
             const int oldVer = d->getIntAttribute("ver", 1);
             if (oldVer < 7) {d = std::make_unique<juce::XmlElement>("meterdefaults"); replacedOld = true;} //too old to carry forward: start from the factory preset (the old file is kept)
             else {
                 if (oldVer < 14) d->setAttribute("tune17", 0.0); //the swing bars show
             }
         } else d = std::make_unique<juce::XmlElement>("meterdefaults");
-        d->setAttribute("ver", pluginVersion);
+        d->setAttribute("ver", pluginVersion); d->setAttribute("fromlab", 1);
         for (size_t i = 0; i < mdark::hintParams().size(); ++i) {
             const auto& p = mdark::hintParams()[i];
             if (juce::String(p.key).startsWith("tune")) d->setAttribute(p.key, hints.v[i]);
         }
         const bool ok2 = d->writeTo(defaults);
+        if (ok1 && ok2) lastSent = hints.v;
+        sentNote = ok1 && ok2 ? "In meterDARK since " + juce::Time::getCurrentTime().toString(false, true, false, true) + "." : "COULD NOT write to " + dir.getFullPathName() + ".";
+        summarise();
+        if (!report) return;
 
         juce::String msg;
         if (!(ok1 && ok2)) msg = "Could not write to " + dir.getFullPathName();
@@ -488,8 +510,7 @@ private:
             }
             msg << "Every setting reaches a meterDARK that is already open within a second, and is also saved in your default preset, so new ones start with it.\n"
                    "A project saved before this takes the new settings over when you open it. What you change in the plugin afterwards stays.\n"
-                   "They only move the swing bars, never the grade.\n"
-                   "Detail decay and fill gate also change the GRADE (and the * shows) but only when \"grade\" is ticked in the plugin's tune panel.\n";
+                   "They only move the swing bars, never the grade.\n";
             if (replacedOld) msg << "\nYour old default preset was from a much older meterDARK, so it was replaced by the factory one with these settings.\n";
             msg << "\nYour previous default preset was kept as defaults-before-lab.xml in\n" + dir.getFullPathName();
         }
@@ -728,7 +749,7 @@ private:
         for (auto* b : {&fromLibrary, &exportButton}) b->setVisible(m == 0);
         percentBox.setVisible(m == 0);
         for (auto* b : {&rescoreButton, &selectedButton, &saveButton, &gradeExportButton, &stockGradeButton}) b->setVisible(m == 1);
-        resetButton.setButtonText(m == 0 ? "Back to meterDARK's values" : "Back to the original");
+        resetButton.setButtonText(m == 0 ? "Back to factory" : "Back to the original");
         buildSettings();
         model.setColumns(m);
         resized();
@@ -877,7 +898,7 @@ private:
     friend struct Dist;
 
     juce::TextButton hintsMode{"meterDARK hints"}, scoreMode{"Original scoring (experiment)"};
-    juce::TextButton fromLibrary{"Set from my library"}, resetButton{"Back to meterDARK's values"}, exportButton{"Send to meterDARK"};
+    juce::TextButton fromLibrary{"Set from my library"}, resetButton{"Back to factory"}, exportButton{"Send again..."};
     bool lastWasSelection = false; std::vector<char> sampleMask;
     std::vector<ScoreRow> scoreWork; //the workers write here (never the table's data); the results move to scoreResults when all are done, so the table never reads what a worker is writing
     juce::TextButton gradeExportButton{"Export to meterDARK"}, stockGradeButton{"meterDARK back to stock"};
@@ -890,7 +911,7 @@ private:
     juce::TooltipWindow tooltips{this, 600};
 
     //debounced recompute after a slider moves
-    void handlePending() { if (pendingRecompute) {pendingRecompute = false; recompute();} }
+    void handlePending() { if (pendingRecompute) {pendingRecompute = false; recompute(); if (mode == 0) sendToMeter(false);} }
 public:
     void visibilityChanged() override { if (isVisible()) timerCallback(); }
 };

@@ -13,6 +13,12 @@
   about 25 (a wide cloud, 35 Hz to 1 kHz) and must read as balanced; one held note still reads static. Preset / project version 14 restarts tune0/1/9. Saved rate / level values are reset to the ones in use on load.
 - Grade dot (`updateGradeDot`): the arrow never disappears (now against 10 s ago, keeps its last direction, dim when steady, two when it moved over 12%); its threshold shrinks as the running total slows.
   The ring = the section furthest past its mark (red detail, blue punch, green foundation, white = balanced), full thickness after 20 s out, draining three times as fast. His idea.
+- Close to midnight, built on his go: (1) DETAIL's swing bar counts no dots any more. It reads his detail line against his punch line in dB (`brightDb`, `lab.brightCentre` -14, `lab.brightRange` 10): his idea.
+  The same song tilted -9 to +9 dB climbs steadily; the old reading sat at dull. Factory centre from test songs and his Noisia screenshot (about -12 dB). Preset / project version 15 restarts tune4/5/18.
+  (2) Folded foundation and detail lines = the history of their own swing bar (`readHist`), middle = balanced, faint lines = where the strip lights. Punch stays average loudness, as he asked.
+  (3) Grade dot = one shape: the ring grows a point (longer = moving faster) in the ring's colour. No green / red arrow.
+  (4) Sync: hintLAB sends every change by itself (`sendToMeter(false)`), opens on what was last sent (`loadSent`), and the plugin looks twice a second whether or not audio plays, by content not file time.
+      Before: "Set from my library" did not send, the plugin only looked while playing, hintLAB forgot its settings. He had been copying numbers by hand, which left the scales behind.
 - On his Noisia track (loud drum and bass) all three readings sat at the end of their scale with the factory numbers: that is what fitHints is for. Factory numbers still come from test songs.
 
 ## 21 Oct 2026, the fix round of PLAN-NEXT.md built by Sonnet (branch `analyser`, plugin untouched, nothing merged into main)
