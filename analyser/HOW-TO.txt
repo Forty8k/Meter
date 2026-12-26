@@ -61,7 +61,7 @@ Sample rate
   The sample rate of a file changes what the original Meter reads, even for identical audio (it measures steps between
   samples, so a 96 kHz file looks "smoother" to it than the same audio at 48 kHz). So every track is also read after its
   audio is converted (with a high-quality converter) to 96 kHz, and the Library and the Lab always show those readings,
-  with no setting to choose. The meterDARK plugin does the same by default (its "rate" setting in tune is on at 96k), so a
+  with no setting to choose. The meterDARK plugin always does the same, so a
   track reads the same in your 48 kHz session as it does here. A track that has not been rescanned yet shows its readings as
   the file has it until "Rescan library..." has done it. (44.1 kHz readings are also stored, for later.)
 
@@ -96,16 +96,16 @@ Possible duplicates
 
 The Library tab (overview)
   Top: the selected track: name, grade, technical details, then a large tone bar (the meter's top colour bar over the track) and three small
-    bars under it, all on the same horizontal scale so playback lines up across all four. Rows are named tone / punch / detail.
+    bars under it, all on the same horizontal scale so playback lines up across all four. Rows are named foundation / punch / detail.
     Each small bar lights up where that meter is leading the other two:
-      Green = TONE leads (the body or weight of the track carries that section).
+      Green = FOUNDATION leads (the low end and its movement carry that section).
       Blue = PUNCH leads (the peaks, hits and impact are out in front; it does not mean squashed).
       Red = DETAIL leads (the slews, brightness and fine high detail are out in front).
       White in the big bar with all three small bars dark = balanced: nothing leads.
       A lit bar says "this is what dominates here", not "this is wrong".
     A line under the bars says in words who leads at the playhead or mouse
     ("2:41 punch leads", "punch + detail lead", "balanced").
-    "Overlay lines" (off by default) draws, inside each small bar, a line: tone = bass position, punch = peak, detail = slew.
+    "Overlay lines" (off by default) draws, inside each small bar, a line: foundation = bass position, punch = peak, detail = slew.
     Play / Stop plays the file from where it was when you added it. Click anywhere on the bars to start playing from that point (or drag to seek while playing); the playhead shows on the big bar.
     The yellow time + who-leads readout sits in the top row between the name and the grade (large; it follows playback live, or your mouse when nothing plays).
     When the window is tall (maximised) everything scales up and a details block appears under the legend: artist, album, year, genre, BPM / key (with confidence),
@@ -132,23 +132,17 @@ The gradeLAB tab
 The hintLAB tab  (this was called the Lab; its "Original scoring" part will move to a gradeLAB tab later)
   An experiment space. Nothing in it changes the Library's real grades.
   Click a track in the list: its dot in the top strips is drawn big, green if that gauge is inside the balanced zone, red if it would trigger a hint.
-  The settings list shows what meterDARK itself has controls for. The fixed constants inside meterDARK (frequency ends, gates, speeds) sit under ADVANCED (click to open);
-  "Set triggers from the library" never changes them, Export sends them.
-  meterDARK hints: the plugin's thin/full, headroom/squashed and dark/bright hints (three gauges; dark/bright is one gauge with a width shade), simulated over your whole library as
-    you move the settings. The strip at the top shows where every track's readings sit (dots) against the triggers (lines);
-    the table shows each track's average readings and how much of the time each hint would show (yellow = most of it).
-    "Set triggers from the library" puts each balance point in the middle of your library and each trigger so that the
-    chosen share of tracks lands beyond it. "Export to meterDARK" sends everything to the plugin: the reading settings
-    take effect straight away, even while the plugin is open ("hintLAB" shows at the bottom of the meter), and the
-    triggers become its default preset for new instances (your old preset is kept as defaults-before-lab.xml).
-    When it finishes it lists every setting that differs from factory. If everything is still factory nothing will look
-    different. Plugins already open and saved projects keep their own triggers until you press "factory" or
-    double-click the setting in the plugin's tune panel.
-    Tone (it was called weight) is now THIN <-> FULL: where the loud part of the sound sits in the bass (about 300 Hz = thin, about 60 Hz = full).
-    "Measure low end" reads each track's real low-end energy (the 31, 62 and 125 Hz bands, from the stored fine blocks; first run
-    takes a few minutes, then it is cached in lowend.csv). The two plots under the strips put real low end across and the tone
-    reading up, for the retired "old tone" and the new one, with a correlation number r (1 = follows it perfectly, 0 = unrelated).
-    The new one should be clearly higher. Please check this on your library: it could not be tested without your tracks.
+  It works on meterDARK's three swing bars: FOUNDATION (static / jittery), PUNCH (dynamic / squashed) and DETAIL (dull / bright), worked out over your whole library.
+  Setting meterDARK from your library, three steps:
+    1. Choose the tracks with the Library's filters (a genre, say), or leave them off to use everything.
+    2. "Set from my library", with the share next to it: 15% each side means the outer 15% of the playing time lights up each end. It sets the scale of each reading, the balance
+       point (the middle of your library's playing time) and the two ends. Every track counts the same, whatever its length.
+    3. "Send to meterDARK". An open meterDARK follows within a second ("hintLAB" shows in yellow at its bottom right), and new ones start with it. A project saved earlier takes the
+       settings over when you open it; what you change in the plugin afterwards stays. Your old preset is kept as defaults-before-lab.xml.
+  The strip at the top: the hills show where your library spends its time, the dots are the tracks' averages, the white line is the balance point, the yellow lines are where each side lights up.
+  The table shows each track's average readings and how much of the time each side lights (yellow = most of it).
+  In meterDARK a click on "hintLAB" goes back to the factory readings and marks, another click returns; a new export switches it on again.
+  ADVANCED (click to open) holds the constants that shape the readings. "Set from my library" sets the movement range, punch range, detail gain and detail centre; the rest stay as they are.
   Detail decay and fill gate (in DETAIL, 0 = stock) are meterDARK's two settings for keeping brief bright transients out of
     the Detail readings; they are exported with the rest. In "Original scoring" the same two settings show what they do to
     the grades, as meterDARK does with its "grade" tick on.
@@ -229,17 +223,14 @@ gradeLAB -> meterDARK
     has room under the legend. It needs room for at least 3 lines and shows as many as fit. The Overview has the same search box as the Full table (every word must appear in the name, artist, title, album,
     year, genre, BPM, key, source or any column of yours, on top of the Library's filters); the count then reads "N of M tracks".
   Full table: the count text is no longer hidden by the "Back to overview" button.
-  hintLAB buttons, in order: "Set triggers from the library" (with the share box: how much of the library lights up each hint), "Export to meterDARK" (sends the settings live), "Back to meterDARK's values".
-    Under ADVANCED > CHECKS: "Level test" (the readings should not change when a track is played quieter) and "Measure low end" (does the tone reading follow the real low end?).
-    The chart after "Measure low end" reads each track's stored fine data (not the audio files, so it works with the files moved; tracks from a shared pack have none). Each dot is a track:
-    across = measured low-end share, up = tone reading; dots rising left to right = it follows; r near 1 = closely. If it cannot be drawn, it says why.
+  hintLAB: under ADVANCED > CHECKS, "Level test" shows the readings do not change when a track is played quieter.
   gradeLAB: a Meter version box at the top (0.5.5 to 0.6.6). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
     Export to meterDARK writes that version's id; a meterDARK built on another version ignores the file. "Use replay blocks" scores from each track's compact replay copy (the 16-bit window data
     inside its lean record) instead of the full stored data; needed for tracks shared with you in packs, the same grades for your own.
 
   hintLAB and gradeLAB: the results table lists only the tracks the LAB works from (the Library's filters, when "Lab uses filtered tracks" is on). Both have the same search box as the
     Full table (top right): every word must appear. It only narrows the list you see; it never changes which tracks set the triggers, get scored or ranked. The count shows "N of M tracks".
-  Overview: "Overlay lines" is on by default now (the lines sit inside the small tone / punch / detail bars); the button turns them off.
+  Overview: "Overlay lines" is on by default now (the lines sit inside the small foundation / punch / detail bars); the button turns them off.
   gradeLAB "Re-score selected": click one track in the list (Ctrl/Shift-click for several) and press it to re-score only those with the current settings; the status line shows each track's old and new grade.
     (Fixed: re-scoring could crash the app. Results were written while the table was reading them, and a re-score started while the tracks were still reloading after switching "Use replay blocks".)
   The track store (21 Oct): the library is read from disk ONCE when the Analyser opens it and kept in memory. The Full table, the Overview, hintLAB and gradeLAB all read from that one copy.

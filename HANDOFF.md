@@ -1,6 +1,17 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 21 Oct 2026, the fix round of PLAN-NEXT.md built by Sonnet (branch `analyser`, plugin untouched, nothing merged into main)
+## LATEST: 26 Dec 2026 (evening), first feedback on the new layout + hintLAB for the new swing bars (Opus 5.6)
+- NOT BUILT YET when this was written: he had not said go. Commits are local until then.
+- Plugin: colour bars look like the Analyser's (dark, lit in the section's colour while ahead; folded = tinted line on top). The grey-for-behind idea is dropped: he read it as a fault.
+- Rate and level are fixed: always 96 kHz, always level-matched. No controls; tune 13-16 are retired (ignored in old projects). His screenshot had "level original" clicked by accident.
+- The line on the balance bar is no longer the grade. The grade is Chris's running total since play: it opens flattering and settles worse (90 to 190 on looped music) so the line always fell.
+  It is now `dataBalance`: his per-window balance (backK), smoothed over about 2 s. The grade itself stays in the right-hand column; from 1000 up it shows 999+ (Chris leaves it blank).
+- hintLAB settings: `takeLabTuning` / `switchHintLab`. Marks belong with the reading scales, so off = factory for both. `labApplied` (file time, saved with project and defaults) = take each export over once.
+- Analyser: LabHints has the foundation reading (identical to the plugin, checked window by window), thin/full and the low-end check are gone. `fitHints` = "Set from my library": scales first
+  (moveRange, dynRangeDb, tiltGain, tiltCentre), then balance and ends from pooled playing time. CLI: --fit-hints. Overview label tone -> foundation.
+- On his Noisia track (loud drum and bass) all three readings sat at the end of their scale with the factory numbers: that is what fitHints is for. Factory numbers still come from test songs.
+
+## 21 Oct 2026, the fix round of PLAN-NEXT.md built by Sonnet (branch `analyser`, plugin untouched, nothing merged into main)
 1. Grades sort by TEXT everywhere: `mdark::compareGradeText/compareGradeTextDir` in GradeRank.h (bonus as number, numbered first, letters L-to-R case-insensitive, capital before lowercase on a tie, ungraded last both ways, ties by name). Used by LibraryView::sortShown, GlanceView::resort + groupVersions (best of a song), LabView::Model::refresh (hintLAB and gradeLAB grade columns). Cases in tools/selftest.cpp.
 2. Overview (GlanceView.inc paint): `ui` (bars/spacing, up to 1.7), `uT` (text, capped 1.25), `lg` (legend, capped 1.1); the big bar shrinks to leave room for ~7 lines of facts; facts shown when >= 3 lines fit; topH 0.58 of the height when > 900 px. The CI snapshot now also writes `tab-library-big.png` (2000x1125) to the ci-shots branch. Search box (`search`, `Item::hay`, filter inside `resort()`).
 3. LibraryView::reserveRight keeps the count label clear of the "Back to overview" button.

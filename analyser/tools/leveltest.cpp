@@ -40,7 +40,7 @@ int main()
         for (long p = 0; p < n; p += 4096) {const int c = (int)std::min<long>(4096, n - p); run->process(&L[(size_t)p], &R[(size_t)p], c);}
         names.push_back(run->names); cores.push_back(run->core);
     }
-    std::vector<LevelTestTrack> tr; for (size_t i = 0; i < names.size(); ++i) tr.push_back({&names[i], &cores[i]});
+    std::vector<HintTrack> tr; for (size_t i = 0; i < names.size(); ++i) tr.push_back({&names[i], &cores[i]});
     const std::vector<double> dbs = {0, -6, -12, -18, -24};
     HintSettings before, after;
     before.v[(size_t)hintParamIndex("fMax")] = 4; before.v[(size_t)hintParamIndex("relativeGates")] = 0; before.v[(size_t)hintParamIndex("detailLevelComp")] = 0;
@@ -51,12 +51,12 @@ int main()
     for (auto& st : steps) {HintSettings s; s.v[(size_t)hintParamIndex("fMax")] = st.fMax; s.v[(size_t)hintParamIndex("relativeGates")] = st.gates; s.v[(size_t)hintParamIndex("detailLevelComp")] = st.comp;
         printf("%s\n%s\n", st.label, levelTestReport(levelTest(tr, s, dbs)).c_str());}
     // per track, at -18 dB
-    printf("Per track at -18 dB: readings (weight, dynamics, dark <-> bright) at 0 dB / -18 dB, before then after\n");
+    printf("Per track at -18 dB: readings (foundation, punch, detail) at 0 dB / -18 dB, before then after\n");
     for (size_t i = 0; i < names.size(); ++i) {
         for (int pass = 0; pass < 2; ++pass) {
             const HintSettings& s = pass == 0 ? before : after;
             const auto a = simulateHints(names[i], cores[i], s), b = simulateHints(names[i], scaleWindows(names[i], cores[i], -18), s);
-            printf("  %-38s %s  W %.2f/%.2f  D %.2f/%.2f  tilt %.2f/%.2f   audible %d/%d\n", makers[i].name, pass == 0 ? "before" : "after ", a.weight, b.weight, a.dynamics, b.dynamics, a.tilt, b.tilt, a.audible, b.audible);
+            printf("  %-38s %s  F %.2f/%.2f  P %.2f/%.2f  D %.2f/%.2f   audible %d/%d\n", makers[i].name, pass == 0 ? "before" : "after ", a.reading[0], b.reading[0], a.reading[1], b.reading[1], a.reading[2], b.reading[2], a.audible, b.audible);
         }
     }
     // pass/fail for CI: with the level-independent maths the Detail readings must hardly move at any level, and weight/dynamics must not move much

@@ -149,8 +149,6 @@ public:
     bool readCore(const juce::String& id, const juce::String& vid, std::vector<std::string>& names, std::vector<float>& values);
     // The window data of the newest Meter version at a converted rate (44100 / 96000). For a track already at that rate this is its normal core.
     bool readCoreAt(const juce::String& id, const juce::String& vid, int rate, std::vector<std::string>& names, std::vector<float>& values);
-    // How much of each track's real energy sits in the low end (the three lowest octave bands, 31-125 Hz, as a share of all ten), from the fine blocks.
-    // Cached in lowend.csv; only tracks not in the cache are read. Used by hintLAB to test whether the weight reading follows the real low end.
     // THE LEAN RECORDS: one small shareable file per track in lean/<id>.lnr.gz (display bars, grade values, tags and the packed replay block; see LeanRecord.h),
     // built from the window data already stored (no audio is read). Fine blocks, pitch, file paths and your own columns are not in it. Several cores.
     struct LeanReport { int built = 0, kept = 0, noData = 0, mismatches = 0; double bytesAll = 0, bytesReplay = 0; int totalTracks = 0; };
@@ -170,7 +168,6 @@ public:
     bool writeLean(const juce::String& id, const LeanRecord& rec); // gzip and store
     bool setLeanMeta(const juce::String& id, const std::vector<std::pair<std::string, std::string>>& changes); // patch tags / source in an existing record (no window data needed)
     juce::File leanFile(const juce::String& id) const { return folder.getChildFile("lean").getChildFile(id + ".lnr.gz"); }
-    std::map<juce::String, double> lowEndShares(std::function<bool()> shouldStop, std::function<void(int, int)> progress);
 private:
 };
 

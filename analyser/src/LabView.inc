@@ -1,5 +1,5 @@
 // meterDARK Analyser: the LAB tab (included by MainGui.cpp, inside its anonymous namespace).
-//  Hints   - meterDARK's thin/full, headroom/squashed and dark/bright hints, simulated across the whole library as you move
+//  Hints   - meterDARK's three swing bars (static/jittery, dynamic/squashed, dull/bright), simulated across the whole library as you move
 //            the settings. Shows where each track's readings sit and how often each hint would show. Export sends the
 //            settings to meterDARK.
 //  Scoring - an experimental copy of the newest original Meter's scoring with its constants as settings. Re-score the
@@ -25,7 +25,7 @@ public:
         addAndMakeVisible(settingsView);
         settingsView.setViewedComponent(&settingsPanel, false);
         settingsView.setScrollBarsShown(true, false);
-        for (auto* b : {&fromLibrary, &resetButton, &exportButton, &rescoreButton, &selectedButton, &saveButton, &levelTestButton, &lowEndButton, &gradeExportButton}) {addAndMakeVisible(b); styleButton(*b);}
+        for (auto* b : {&fromLibrary, &resetButton, &exportButton, &rescoreButton, &selectedButton, &saveButton, &levelTestButton, &gradeExportButton}) {addAndMakeVisible(b); styleButton(*b);}
         gradeExportButton.onClick = [this] { exportGradeToMeter(); };
         stockGradeButton.onClick = [this] { const bool had = gradeTuningFile().deleteFile() && !gradeTuningFile().existsAsFile(); juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "meterDARK back to stock", had ? "The gradeLAB settings file was removed: every meterDARK goes back to Chris's own scoring within a second." : "There was no gradeLAB file: meterDARK already uses Chris's own scoring.", "OK", this); };
         stockGradeButton.setTooltip("Removes the exported gradeLAB settings, so every meterDARK scores exactly as Chris's Meter again.");
@@ -35,13 +35,12 @@ public:
         percentBox.setSelectedId(15, juce::dontSendNotification);
         percentBox.setColour(juce::ComboBox::backgroundColourId, kPanel); percentBox.setColour(juce::ComboBox::textColourId, kText); percentBox.setColour(juce::ComboBox::outlineColourId, kPanel);
         fromLibrary.onClick = [this] { setFromLibrary(percentBox.getSelectedId()/100.0); };
-        resetButton.onClick = [this] { if (mode == 0) hints = mdark::HintSettings(); else score = mdark::ScoreParams(); paintEvery = 1; buildSettings(); recompute(); };
-        fromLibrary.setTooltip("Looks at the tracks in the list and sets the triggers (where each hint starts to show) so the chosen share each side of the middle lights up. Then try the sliders.");
+        resetButton.onClick = [this] { fitNote.clear(); if (mode == 0) hints = mdark::HintSettings(); else score = mdark::ScoreParams(); paintEvery = 1; buildSettings(); recompute(); };
+        fromLibrary.setTooltip("Reads the tracks in the list (the Library's filters apply, so you can use one genre) and sets all three swing bars: the scale, the balance point in the middle of your library, and the ends, so that each side lights up for the chosen share of the playing time.");
         exportButton.setTooltip("Sends these settings to meterDARK (live, within a second) so you hear / see them in your DAW.");
         resetButton.setTooltip("Puts every slider back to the value meterDARK ships with (this does not change meterDARK until you press Export).");
         exportButton.onClick = [this] { exportToMeter(); };
         levelTestButton.onClick = [this] { runLevelTest(); };
-        lowEndButton.onClick = [this] { measureLowEnd(); };
         rescoreButton.onClick = [this] { rescore(false); };
         selectedButton.onClick = [this] { rescore(true); };
         selectedButton.setTooltip("Re-scores only the tracks you have selected in the list (click one, Ctrl/Shift-click for several), so you can see in a moment what the settings do to them. Press it again while it runs to cancel.");
@@ -63,8 +62,8 @@ public:
         table.getHeader().setColour(juce::TableHeaderComponent::backgroundColourId, kPanel);
         table.getHeader().setColour(juce::TableHeaderComponent::textColourId, kText);
         table.getHeader().setColour(juce::TableHeaderComponent::outlineColourId, kBg);
-        addAndMakeVisible(dist); addAndMakeVisible(scatter);
-        model.owner = this; dist.owner = this; scatter.owner = this;
+        addAndMakeVisible(dist);
+        model.owner = this; dist.owner = this;
         addAndMakeVisible(blocksToggle); styleButton(blocksToggle);
         blocksToggle.setClickingTogglesState(true); blocksToggle.setColour(juce::TextButton::buttonOnColourId, kSelect);
         blocksToggle.setTooltip("Score from each track's compact replay copy (the 16-bit window data inside its lean record) instead of the full stored window data. Needed for tracks shared with you in packs; for your own tracks it gives the same grades.");
@@ -111,7 +110,7 @@ public:
         settingsPanel.setSize(left.getWidth() - 14, settingsPanel.getHeight());
         layoutSettings();
         r.removeFromLeft(12);
-        if (mode == 0) {dist.setVisible(true); dist.setBounds(r.removeFromTop(110)); r.removeFromTop(6); scatter.setVisible(lowEndTried); if (lowEndTried) {scatter.setBounds(r.removeFromTop(250)); r.removeFromTop(8);}} else {dist.setVisible(false); scatter.setVisible(false);}
+        dist.setVisible(mode == 0); if (mode == 0) {dist.setBounds(r.removeFromTop(150)); r.removeFromTop(8);}
         table.setBounds(r);
     }
     void paint(juce::Graphics& g) override { g.fillAll(kBg); }
@@ -134,8 +133,7 @@ private:
     std::vector<juce::String> pendingIds; std::set<juce::String> pendingRegrade;   //tracks the store reported as new / changed, waiting to be put in (a few per tick)
     std::atomic<int> loadPhase{0}; juce::String loadNote;
     std::vector<mdark::HintTrackResult> hintResults;
-    bool lowEndTried = false; //the low-end chart only shows after a measurement was asked for
-    std::map<juce::String, double> lowEnd; bool measuring = false; std::atomic<int> lowDone{0}, lowTotal{0}; //real low-end share per track id (-1 = no fine data)
+    std::atomic<bool> fitting{false};
     struct ScoreRow { juce::String grade, bonus; double letterValue = 0; bool done = false; };
     std::vector<ScoreRow> scoreResults;
     int origRank(size_t i) const { return i < origRanks.size() ? origRanks[i] : 0; }
@@ -184,7 +182,6 @@ private:
             refreshUse(); origRanks = ranks(false); labRanks.clear(); scoreResults.assign(tracks.size(), {});
             recompute(); model.refresh();
         }
-        if (measuring) status.setText("Measuring the real low end: " + juce::String(lowDone.load()) + " of " + juce::String(lowTotal.load()) + " tracks (first time only, it is cached after) ...", juce::dontSendNotification);
         if (loading && loadPhase.load() == 1) status.setText("Loading tracks: " + juce::String(loadDone.load()) + " of " + juce::String(loadTotal.load()) + " ...", juce::dontSendNotification);
         else if (loading && loadTotal.load() > 0)
             status.setText("Loading tracks ...", juce::dontSendNotification);
@@ -336,6 +333,12 @@ private:
     }
 
     //---------------------------------------------------------------- hints
+    //the stored windows of every track, in the list's order; a track the filters leave out is skipped (call with dataLock held)
+    std::vector<mdark::HintTrack> hintTracks(const std::vector<char>& used) const {
+        std::vector<mdark::HintTrack> out(tracks.size());
+        for (size_t i = 0; i < tracks.size(); ++i) if (!tracks[i].core().empty() && (i >= used.size() || used[i])) out[i] = {&tracks[i].names(), &tracks[i].core()};
+        return out;
+    }
     void recompute() {
         if (mode != 0) {model.refresh(); return;}
         const int gen = ++generation;
@@ -346,12 +349,8 @@ private:
             std::vector<mdark::HintTrackResult> res;
             {
                 const juce::ScopedLock sl(dataLock);
-                for (size_t i = 0; i < tracks.size(); ++i) {
-                    const auto& t = tracks[i];
-                    if (generation.load() != gen) return; //a newer change is coming
-                    const bool used = i >= useCopy.size() || useCopy[i];
-                    res.push_back(t.core().empty() || !used ? mdark::HintTrackResult() : mdark::simulateHints(t.names(), t.core(), s));
-                }
+                res = mdark::simulateMany(hintTracks(useCopy), s, [&] { return generation.load() != gen; });
+                if (generation.load() != gen) return; //a newer change is coming
             }
             juce::MessageManager::callAsync([this, sp, gen, res = std::move(res)]() mutable {
                 if (sp == nullptr || generation.load() != gen) return;
@@ -360,25 +359,6 @@ private:
                 model.refresh(); dist.repaint();
             });
         });
-    }
-    //4a: does the weight reading follow the real low end? Reads each track's fine octave bands once (cached), then the scatter plots compare it with the old and new weight readings.
-    void measureLowEnd() {
-        auto lib = getLibrary ? getLibrary() : nullptr;
-        if (lib == nullptr) return;
-        if (!loaded || loading) {status.setText("Wait until the tracks have finished loading, then press Measure low end again.", juce::dontSendNotification); return;}
-        if (measuring) return;
-        measuring = true; lowDone = 0; lowTotal = 0; lowEndTried = true; resized();
-        juce::Component::SafePointer<LabView> sp(this);
-        pool.addJob([this, sp, lib] {
-            auto res = lib->lowEndShares([&] {return sp == nullptr;}, [&](int d, int n) {lowDone = d; lowTotal = n;});
-            juce::MessageManager::callAsync([this, sp, res = std::move(res)]() mutable {
-                if (sp == nullptr) return;
-                lowEnd = std::move(res); measuring = false;
-                status.setText("Low end measured. " + scatter.summary(), juce::dontSendNotification);
-                scatter.repaint(); model.refresh();
-            });
-        });
-        startTimer(200);
     }
     //LEVEL TEST: the library's tracks replayed 0, 6, 12, 18 and 24 dB quieter through the hint maths with the current settings; shows how far each reading moves (target 0)
     void runLevelTest() {
@@ -391,14 +371,14 @@ private:
             std::vector<mdark::LevelTestRow> rows;
             {
                 const juce::ScopedLock sl(dataLock);
-                std::vector<mdark::LevelTestTrack> tr;
+                std::vector<mdark::HintTrack> tr;
                 for (size_t i = 0; i < tracks.size(); ++i) if (!tracks[i].core().empty() && inUse(i)) tr.push_back({&tracks[i].names(), &tracks[i].core()});
                 rows = mdark::levelTest(tr, s, {0.0, -6.0, -12.0, -18.0, -24.0}, [&] { return sp == nullptr; });
             }
             const juce::String text = juce::String(mdark::levelTestReport(rows)) +
                 "\nHow to read it: each number is how far, on average, a reading (or the share of time a hint shows) moves when the same music is played that much quieter. "
                 "0 = the hint does not care about level. 'audible' is the share of the track the hints count at that level.\n"
-                "The settings used are the ones on the left now. 'level cut limit' lower than 0.8 (try 0.6) also flattens very hot masters.";
+                "The settings used are the ones on the left now.";
             juce::MessageManager::callAsync([this, sp, text] {
                 if (sp == nullptr) return;
                 testing = false;
@@ -415,39 +395,48 @@ private:
     }
     void summarise() {
         if (mode != 0) return;
-        int n = 0, thin = 0, full = 0, head = 0, squash = 0, dark = 0, bright = 0;
+        int n = 0, under[3] = {}, over[3] = {};
         for (auto& r : hintResults) {
             if (r.audible == 0) continue;
-            ++n;
-            thin += r.thin > 0.5; full += r.full > 0.5; head += r.headroom > 0.5; squash += r.squashed > 0.5; dark += r.dark > 0.5; bright += r.bright > 0.5;
+            ++n; for (int k = 0; k < 3; ++k) {under[k] += r.under[k] > 0.5; over[k] += r.over[k] > 0.5;}
         }
-        status.setText(juce::String(n) + " tracks" + (usedCount() < (int)tracks.size() ? " (filtered from " + juce::String((int)tracks.size()) + ")" : juce::String()) + ".  Hint showing most of the time:  thin " + juce::String(thin) + ", full " + juce::String(full)
-                       + "   |   headroom " + juce::String(head) + ", squashed " + juce::String(squash) + "   |   dark " + juce::String(dark) + ", bright " + juce::String(bright) + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()),
-                       juce::dontSendNotification);
+        juce::String t = juce::String(n) + " tracks" + (usedCount() < (int)tracks.size() ? " (filtered from " + juce::String((int)tracks.size()) + ")" : juce::String()) + ".  Lit most of the time:";
+        for (int k = 0; k < 3; ++k) t << (k ? "   |   " : "  ") << kSwing[k][1] << " " << under[k] << ", " << kSwing[k][2] << " " << over[k];
+        if (fitNote.isNotEmpty()) t = fitNote + "   " + t;
+        status.setText(t + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()), juce::dontSendNotification);
     }
-    static double percentile(std::vector<double> v, double p) {
-        if (v.empty()) return 0;
-        std::sort(v.begin(), v.end());
-        const double x = p*(double)(v.size() - 1); const size_t i = (size_t)x; const double f = x - (double)i;
-        return i + 1 < v.size() ? v[i]*(1 - f) + v[i + 1]*f : v[i];
-    }
-    //set each balance point to the middle of the library and each trigger so that about this share of tracks lands beyond it
+    static constexpr const char* kSwing[3][3] = {{"foundation", "static", "jittery"}, {"punch", "dynamic", "squashed"}, {"detail", "dull", "bright"}};
+    static constexpr const char* kMarks[3][3] = {{"tune0", "tune9", "tune1"}, {"tune2", "tune11", "tune3"}, {"tune4", "tune18", "tune5"}}; //low distance, balance point, high distance
+    juce::String fitNote;
+    //The scale, balance point and ends of all three swing bars, from the tracks in the list (see mdark::fitHints)
     void setFromLibrary(double share) {
-        std::vector<double> w, d, dk;
-        for (auto& r : hintResults) if (r.audible > 0) {w.push_back(r.weight); d.push_back(r.dynamics); dk.push_back(r.tilt);}
-        if (w.size() < 5) {status.setText("Add a few more tracks first (at least 5).", juce::dontSendNotification); return;}
-        auto set = [this](const char* k, double v) {const int i = mdark::hintParamIndex(k); const auto& p = mdark::hintParams()[(size_t)i]; hints.v[(size_t)i] = juce::jlimit(p.lo, p.hi, v);};
-        const double wm = percentile(w, 0.5), dm = percentile(d, 0.5);
-        set("tune9", wm); set("tune0", wm - percentile(w, share)); set("tune1", percentile(w, 1 - share) - wm);
-        set("tune11", dm); set("tune2", dm - percentile(d, share)); set("tune3", percentile(d, 1 - share) - dm);
-        const double km = percentile(dk, 0.5);
-        set("tune18", km); set("tune4", km - percentile(dk, share)); set("tune5", percentile(dk, 1 - share) - km);
-        buildSettings(); recompute();
+        if (fitting) return;
+        if (!loaded || loading) {status.setText("Wait until the tracks have finished loading, then press it again.", juce::dontSendNotification); return;}
+        fitting = true; fromLibrary.setEnabled(false);
+        status.setText("Reading how your library moves ...", juce::dontSendNotification);
+        const mdark::HintSettings start = hints; const std::vector<char> useCopy = use;
+        juce::Component::SafePointer<LabView> sp(this);
+        pool.addJob([this, sp, start, useCopy, share] {
+            mdark::HintSettings s = start; bool ok = false; int n = 0;
+            {
+                const juce::ScopedLock sl(dataLock);
+                const auto tr = hintTracks(useCopy); for (auto& t : tr) n += t.values != nullptr;
+                ok = mdark::fitHints(tr, s, share, [&] { return sp == nullptr; });
+            }
+            juce::MessageManager::callAsync([this, sp, s, ok, n, share] {
+                if (sp == nullptr) return;
+                fitting = false; fromLibrary.setEnabled(true);
+                if (!ok) {status.setText("Add a few more tracks first (at least 5).", juce::dontSendNotification); return;}
+                hints = s;
+                fitNote = "Set from " + juce::String(n) + " tracks, " + juce::String(juce::roundToInt(share*100)) + "% of the time lights each side. Now press Send to meterDARK.";
+                buildSettings(); recompute();
+            });
+        });
     }
 
     void exportToMeter() {
         //1. the constants, for meterDARK to read (lab-tuning.xml). 2. the trigger settings, into meterDARK's saved default preset (defaults.xml)
-        const int pluginVersion = 12; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
+        const int pluginVersion = 13; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
         const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK");
         dir.createDirectory();
 
@@ -468,9 +457,7 @@ private:
         lab.setAttribute("exported", juce::Time::getCurrentTime().toISO8601(true));
         const bool ok1 = lab.writeTo(dir.getChildFile("lab-tuning.xml"));
 
-        //The default preset. meterDARK steps an older file forward when it loads it (version 8 added the level settings, 9 turned the 96 kHz rate on, 12 the level matching), so a file we
-        //change must already be in the current form: take those steps here, and write the plugin's current version (a fresh file used to be written as version 7, which
-        //made the plugin reset the level settings when it loaded it).
+        //The default preset. meterDARK steps an older file forward when it loads it (version 13 shows the swing bars), so a file we change is written in the current form.
         const juce::File defaults = dir.getChildFile("defaults.xml");
         std::unique_ptr<juce::XmlElement> d(juce::XmlDocument::parse(defaults));
         bool replacedOld = false;
@@ -479,9 +466,7 @@ private:
             const int oldVer = d->getIntAttribute("ver", 1);
             if (oldVer < 7) {d = std::make_unique<juce::XmlElement>("meterdefaults"); replacedOld = true;} //too old to carry forward: start from the factory preset (the old file is kept)
             else {
-                if (oldVer < 8) {d->setAttribute("tune14", 0.0); d->setAttribute("tune15", 16.0/24.0); d->setAttribute("tune16", 19.0/24.0);} //level mode off, its LUFS defaults
-                if (oldVer < 12) d->setAttribute("tune14", 1.0); //level matching on
-                if (oldVer < 9) d->setAttribute("tune13", 1.0);                                                                                //96 kHz rate on
+                if (oldVer < 13) d->setAttribute("tune17", 0.0); //the swing bars show
             }
         } else d = std::make_unique<juce::XmlElement>("meterdefaults");
         d->setAttribute("ver", pluginVersion);
@@ -502,13 +487,13 @@ private:
                 msg << "\n";
             }
             msg << "Every setting reaches a meterDARK that is already open within a second, and is also saved in your default preset, so new ones start with it.\n"
-                   "Saved projects keep their own trigger settings until the next export (or until you press \"factory\" or double-click a setting in the plugin).\n"
-                   "The settings only change the hints, never the grade.\n"
+                   "A project saved before this takes the new settings over when you open it. What you change in the plugin afterwards stays.\n"
+                   "They only move the swing bars, never the grade.\n"
                    "Detail decay and fill gate also change the GRADE (and the * shows) but only when \"grade\" is ticked in the plugin's tune panel.\n";
             if (replacedOld) msg << "\nYour old default preset was from a much older meterDARK, so it was replaced by the factory one with these settings.\n";
             msg << "\nYour previous default preset was kept as defaults-before-lab.xml in\n" + dir.getFullPathName();
         }
-        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Export to meterDARK", msg, "OK", this);
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Send to meterDARK", msg, "OK", this);
     }
 
     //---------------------------------------------------------------- scoring
@@ -656,7 +641,7 @@ private:
     juce::Viewport settingsView;
 
     void buildSettings() {
-        levelTestButton.setVisible(false); lowEndButton.setVisible(false); //they live under ADVANCED > CHECKS (hintLAB) and are put back there below
+        levelTestButton.setVisible(false); //it lives under ADVANCED > CHECKS (hintLAB) and is put back there below
         rows.clear();
         auto addHeader = [&](const juce::String& t) {
             auto* r = rows.add(new Row()); r->header = true; r->name.setText(t, juce::dontSendNotification);
@@ -680,7 +665,7 @@ private:
             settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(r->slider);
         };
         if (mode == 0) {
-            const char* groups[4][2] = {{"tone", "TONE  (thin / full)"}, {"punch", "PUNCH  (headroom / squashed)"}, {"detail", "DETAIL  (dark / bright, one gauge)"}, {"all", "ALL THREE"}};
+            const char* groups[4][2] = {{"foundation", "FOUNDATION  (static / jittery)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (dull / bright)"}, {"all", "ALL THREE"}};
             //the settings meterDARK shows (its "tuneN" settings) come first; the constants inside its code, which it has no controls for, sit behind ADVANCED
             for (auto& g : groups) {
                 addHeader(g[1]);
@@ -692,7 +677,7 @@ private:
             }
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED  (fixed inside meterDARK, no controls there)");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set triggers from the library\" does not touch them; Export sends them to meterDARK.");
+            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, detail gain and detail centre; the rest stay as they are. Send passes them all to meterDARK.");
             rows.getLast()->name.onClick = [this] { advancedOpen = !advancedOpen; juce::MessageManager::callAsync([this] { buildSettings(); }); };
             if (advancedOpen) for (auto& g : groups) {
                 bool any = false;
@@ -711,7 +696,6 @@ private:
                     settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(b);
                 };
                 addCheck(levelTestButton, "checks the readings do not change when the same track is played quieter (they should not).");
-                addCheck(lowEndButton, "checks the tone reading follows the real amount of low end in each track. Reads each track's stored fine data (not the audio files); the first run is slow, then it is cached.");
             }
         } else {
             addHeader("ORIGINAL METER " + labVersionName() + " SCORING (experiment)");
@@ -762,8 +746,8 @@ private:
             auto& h = owner->table.getHeader();
             h.removeAllColumns();
             if (m == 0) {
-                const char* c[] = {"Track", "Grade", "Tone", "Thin %", "Full %", "Punch", "Headroom %", "Squashed %", "Dark-bright", "Dark %", "Bright %", "Old tone", "Low end %"};
-                for (int i = 0; i < 13; ++i) h.addColumn(c[i], i + 1, i == 0 ? 240 : (i == 1 ? 70 : 72), 30, 600, juce::TableHeaderComponent::defaultFlags);
+                const char* c[] = {"Track", "Grade", "Foundation", "Static %", "Jittery %", "Punch", "Dynamic %", "Squashed %", "Detail", "Dull %", "Bright %"};
+                for (int i = 0; i < 11; ++i) h.addColumn(c[i], i + 1, i == 0 ? 240 : (i == 1 ? 70 : 82), 30, 600, juce::TableHeaderComponent::defaultFlags);
             } else {
                 const char* c[] = {"Track", "Original grade", "Lab grade", "Original rank", "Lab rank", "Moved"};
                 for (int i = 0; i < 6; ++i) h.addColumn(c[i], i + 1, i == 0 ? 260 : 100, 30, 600, juce::TableHeaderComponent::defaultFlags);
@@ -776,10 +760,9 @@ private:
             if (mode == 0) {
                 if (i >= (int)o.hintResults.size()) return 0;
                 const auto& r = o.hintResults[(size_t)i];
-                switch (col) {case 3: return r.weight; case 4: return r.thin; case 5: return r.full; case 6: return r.dynamics; case 7: return r.headroom;
-                              case 8: return r.squashed; case 9: return r.tilt; case 10: return r.dark; case 11: return r.bright; case 12: return r.oldWeight;
-                              case 13: {const auto it = o.lowEnd.find(o.tracks[(size_t)i].id); return it == o.lowEnd.end() ? 0.0 : juce::jmax(0.0, it->second);}
-                              default: return 0;}
+                if (col < 3 || col > 11) return 0;
+                const int k = (col - 3)/3, what = (col - 3)%3;
+                return what == 0 ? r.reading[k] : (what == 1 ? r.under[k] : r.over[k]);
             }
             switch (col) {case 4: return o.origRank((size_t)i); case 5: return i < (int)o.labRanks.size() ? o.labRanks[(size_t)i] : 0;
                           case 6: return i < (int)o.labRanks.size() ? o.origRank((size_t)i) - o.labRanks[(size_t)i] : 0; default: return 0;}
@@ -792,7 +775,7 @@ private:
             if (col == 2) return t.grade;
             if (mode == 0) {
                 if (i >= (int)o.hintResults.size() || o.hintResults[(size_t)i].audible == 0) return {};
-                const bool pct = col == 4 || col == 5 || col == 7 || col == 8 || col == 10 || col == 11 || col == 13;
+                const bool pct = (col - 3)%3 != 0;
                 return pct ? juce::String(juce::roundToInt(num(i, col)*100.0)) : juce::String(num(i, col), 2);
             }
             if (col == 3) return i < (int)o.scoreResults.size() && o.scoreResults[(size_t)i].done ? o.scoreResults[(size_t)i].grade : juce::String();
@@ -839,7 +822,7 @@ private:
             if (row < 0 || row >= (int)order.size()) return;
             const int i = order[(size_t)row];
             juce::Colour c = kText;
-            if (mode == 0 && col >= 4 && col != 6 && col != 9 && col != 12 && col != 13 && num(i, col) > 0.5) c = kAccent; //that hint shows most of the time
+            if (mode == 0 && col >= 4 && (col - 3)%3 != 0 && num(i, col) > 0.5) c = kAccent; //that hint shows most of the time
             if (mode == 1 && col == 3 && i < (int)owner->scoreResults.size() && owner->scoreResults[(size_t)i].done && owner->scoreResults[(size_t)i].grade != owner->tracks[(size_t)i].grade) c = kYours;
             g.setColour(c); g.setFont(juce::Font(14.0f));
             g.drawText(text(i, col), 6, 0, w - 12, h, col <= 2 || (mode == 1 && col == 3) ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
@@ -850,121 +833,51 @@ private:
     friend struct Model;
 
     //---------------------------------------------------------------- where the library's readings sit
+    //One row per swing bar: the hills show where your library spends its playing time, the dots are the tracks' averages. White line = balance point, coloured lines = where each side lights up.
     struct Dist : public juce::Component {
         LabView* owner = nullptr;
         void paint(juce::Graphics& g) override {
             g.fillAll(kPanel.darker(0.2f));
-            const auto& o = *owner;
-            const char* names[3] = {"tone  (thin | full)", "punch  (headroom | squashed)", "dark | bright  (balance, dark left)"};
+            const auto& o = *owner; const auto& h = o.hints;
+            static const juce::Colour cs[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)};
+            int selTrack = -1; { const int sr = o.table.getSelectedRow(); if (sr >= 0 && sr < (int)o.model.order.size()) selTrack = o.model.order[(size_t)sr]; }
             const int rowH = getHeight()/3;
             for (int k = 0; k < 3; ++k) {
-                auto r = getLocalBounds().withY(k*rowH).withHeight(rowH).reduced(8, 3);
+                auto r = getLocalBounds().withY(k*rowH).withHeight(rowH).reduced(8, 4);
+                auto names = r.removeFromLeft(86);
+                g.setColour(kText); g.setFont(juce::Font(13.0f, juce::Font::bold)); g.drawText(kSwing[k][0], names, juce::Justification::centredLeft);
                 g.setColour(kDim); g.setFont(juce::Font(12.0f));
-                g.drawText(names[k], r.removeFromLeft(220), juce::Justification::centredLeft);
-                const float x0 = (float)r.getX(), wd = (float)r.getWidth(), cy = (float)r.getCentreY();
-                g.setColour(kDim.withAlpha(0.4f)); g.fillRect(x0, cy, wd, 1.0f);
-                auto line = [&](double v, juce::Colour c) {g.setColour(c); g.fillRect(x0 + wd*(float)juce::jlimit(0.0, 1.0, v) - 1.0f, (float)r.getY(), 2.0f, (float)r.getHeight());};
-                const auto& h = o.hints;
-                if (k == 0) {line(h["tune9"], kDim); line(h["tune9"] - h["tune0"], kYours); line(h["tune9"] + h["tune1"], kAccent);}
-                if (k == 1) {line(h["tune11"], kDim); line(h["tune11"] - h["tune2"], kYours); line(h["tune11"] + h["tune3"], kAccent);}
-                if (k == 2) {line(h["tune18"], kDim); line(h["tune18"] - h["tune4"], kYours); line(h["tune18"] + h["tune5"], kAccent);}
-                int selTrack = -1; { const int sr = o.table.getSelectedRow(); if (sr >= 0 && sr < (int)o.model.order.size()) selTrack = o.model.order[(size_t)sr]; }
-                for (size_t ti = 0; ti < o.hintResults.size(); ++ti) {
-                    const auto& t = o.hintResults[ti];
-                    if ((int)ti == selTrack) continue; //drawn last, on top
-                    if (t.audible == 0) continue;
-                    const double v = k == 0 ? t.weight : (k == 1 ? t.dynamics : t.tilt);
-                    g.setColour(kText.withAlpha(0.55f));
-                    g.fillEllipse(x0 + wd*(float)juce::jlimit(0.0, 1.0, v) - 2.5f, cy - 2.5f, 5.0f, 5.0f);
+                g.drawText(kSwing[k][1], r.removeFromLeft(56), juce::Justification::centredRight); r.removeFromLeft(8);
+                g.drawText(kSwing[k][2], r.removeFromRight(60), juce::Justification::centredLeft); r.removeFromRight(8);
+                const float x0 = (float)r.getX(), wd = (float)r.getWidth(), base = (float)r.getBottom() - 8.0f, tall = (float)r.getHeight() - 10.0f;
+                std::vector<double> sum((size_t)mdark::HintTrackResult::bins, 0.0);
+                for (auto& t : o.hintResults) if (t.audible > 0) for (size_t b = 0; b < sum.size(); ++b) sum[b] += t.spread[k][b];
+                double top = 0; for (size_t b = 2; b + 2 < sum.size(); ++b) top = juce::jmax(top, (sum[b-2] + sum[b-1] + sum[b] + sum[b+1] + sum[b+2])/5.0);
+                if (top > 0) for (size_t b = 0; b < sum.size(); ++b) {
+                    double v = 0; int n = 0; for (int j = -2; j <= 2; ++j) if ((int)b + j >= 0 && (int)b + j < (int)sum.size()) {v += sum[(size_t)((int)b + j)]; ++n;}
+                    const float hh = tall*(float)juce::jmin(1.0, v/(double)n/top), bw = wd/(float)sum.size();
+                    g.setColour(cs[k].withAlpha(0.35f)); g.fillRect(x0 + bw*(float)b, base - hh, bw + 0.3f, hh);
                 }
-                //the highlighted track: green while this gauge sits inside the balanced zone, red once it would trigger a hint
-                if (selTrack >= 0 && selTrack < (int)o.hintResults.size() && o.hintResults[(size_t)selTrack].audible > 0) {
-                    const auto& t = o.hintResults[(size_t)selTrack];
-                    const double v = k == 0 ? t.weight : (k == 1 ? t.dynamics : t.tilt);
-                    const double mid = k == 0 ? h["tune9"] : (k == 1 ? h["tune11"] : h["tune18"]);
-                    const double lo = mid - (k == 0 ? h["tune0"] : (k == 1 ? h["tune2"] : h["tune4"]));
-                    const double hi = mid + (k == 0 ? h["tune1"] : (k == 1 ? h["tune3"] : h["tune5"]));
-                    const bool ok = v >= lo && v <= hi;
-                    const float px = x0 + wd*(float)juce::jlimit(0.0, 1.0, v);
-                    g.setColour(juce::Colours::black.withAlpha(0.7f)); g.fillEllipse(px - 7.0f, cy - 7.0f, 14.0f, 14.0f);
-                    g.setColour(ok ? juce::Colour(0xff3fd16a) : juce::Colour(0xffe5484d)); g.fillEllipse(px - 5.5f, cy - 5.5f, 11.0f, 11.0f);
+                g.setColour(kDim.withAlpha(0.5f)); g.fillRect(x0, base, wd, 1.0f);
+                const double mid = h[kMarks[k][1]], lo = mid - h[kMarks[k][0]], hi = mid + h[kMarks[k][2]];
+                auto X = [&](double v) {return x0 + wd*(float)juce::jlimit(0.0, 1.0, v);};
+                for (size_t ti = 0; ti < o.hintResults.size(); ++ti) if ((int)ti != selTrack && o.hintResults[ti].audible > 0) {
+                    g.setColour(kText.withAlpha(0.45f)); g.fillEllipse(X(o.hintResults[ti].reading[k]) - 2.0f, base - 2.0f, 4.0f, 4.0f);
+                }
+                g.setColour(kText); g.fillRect(X(mid) - 1.0f, (float)r.getY(), 2.0f, (float)r.getHeight());
+                g.setColour(kAccent); for (double v : {lo, hi}) g.fillRect(X(v) - 1.0f, (float)r.getY(), 2.0f, (float)r.getHeight());
+                if (selTrack >= 0 && selTrack < (int)o.hintResults.size() && o.hintResults[(size_t)selTrack].audible > 0) { //the highlighted track: green inside the balanced zone, red outside it
+                    const double v = o.hintResults[(size_t)selTrack].reading[k]; const float px = X(v);
+                    g.setColour(juce::Colours::black.withAlpha(0.7f)); g.fillEllipse(px - 7.0f, base - 7.0f, 14.0f, 14.0f);
+                    g.setColour(v >= lo && v <= hi ? juce::Colour(0xff3fd16a) : juce::Colour(0xffe5484d)); g.fillEllipse(px - 5.5f, base - 5.5f, 11.0f, 11.0f);
                 }
             }
         }
     } dist;
     friend struct Dist;
 
-    //real low-end share (across) against the old and the new weight reading (up). A reading that follows the low end rises from the bottom left to the top right.
-    struct Scatter : public juce::Component {
-        LabView* owner = nullptr;
-        static double pearson(const std::vector<double>& a, const std::vector<double>& b) {
-            const size_t n = a.size(); if (n < 3) return 0;
-            double ma = 0, mb = 0; for (size_t i = 0; i < n; ++i) {ma += a[i]; mb += b[i];}
-            ma /= (double)n; mb /= (double)n;
-            double sab = 0, saa = 0, sbb = 0;
-            for (size_t i = 0; i < n; ++i) {sab += (a[i] - ma)*(b[i] - mb); saa += (a[i] - ma)*(a[i] - ma); sbb += (b[i] - mb)*(b[i] - mb);}
-            return saa > 0 && sbb > 0 ? sab/std::sqrt(saa*sbb) : 0;
-        }
-        void collect(std::vector<double>& x, std::vector<double>& oldW, std::vector<double>& newW) const {
-            const auto& o = *owner;
-            for (size_t i = 0; i < o.tracks.size() && i < o.hintResults.size(); ++i) {
-                const auto& r = o.hintResults[i]; if (r.audible == 0) continue;
-                const auto it = o.lowEnd.find(o.tracks[i].id); if (it == o.lowEnd.end() || it->second < 0) continue;
-                x.push_back(it->second); oldW.push_back(r.oldWeight); newW.push_back(r.weight);
-            }
-        }
-        //what to say in the chart's place when it cannot be drawn
-        juce::String why() const {
-            const auto& o = *owner;
-            if (o.measuring) return "Measuring ... " + juce::String(o.lowDone.load()) + " of " + juce::String(o.lowTotal.load()) + " tracks (first time only, it is cached after).";
-            int withData = 0, audible = 0;
-            for (auto& kv : o.lowEnd) if (kv.second >= 0) ++withData;
-            for (auto& r : o.hintResults) if (r.audible != 0) ++audible;
-            if (o.lowEnd.empty()) return "Not measured yet.";
-            if (withData < 3) return "Cannot draw it: only " + juce::String(withData) + " of " + juce::String((int)o.lowEnd.size()) + " tracks have stored fine data (tracks/<id>.fine.f32.gz). Tracks that came in through a shared pack have none; add the audio files here to measure them.";
-            if (audible < 3) return "Cannot draw it: the hint readings have not been worked out for enough tracks yet (they run when the settings change; the Library filters may also leave too few tracks).";
-            return "Cannot draw it: none of the tracks in the list has both a hint reading and low-end data. Check the Library's filters.";
-        }
-        juce::String summary() const {
-            std::vector<double> x, a, b; collect(x, a, b);
-            if (x.size() < 3) return "Not enough tracks with low-end data.";
-            return "Correlation with the real low end (1 = perfect, 0 = none): old tone " + juce::String(pearson(x, a), 2) + ", new tone " + juce::String(pearson(x, b), 2) + "  (" + juce::String((int)x.size()) + " tracks).";
-        }
-        void paint(juce::Graphics& g) override {
-            g.fillAll(kPanel.darker(0.2f));
-            std::vector<double> x, a, b; collect(x, a, b);
-            auto head = getLocalBounds().reduced(10, 6);
-            g.setColour(kText); g.setFont(juce::Font(14.0f, juce::Font::bold));
-            g.drawText("Does the tone reading follow the real low end?", head.removeFromTop(20), juce::Justification::centredLeft);
-            g.setColour(kDim); g.setFont(juce::Font(12.0f));
-            g.drawFittedText("Each dot is a track: across = measured low-end share, up = tone reading. Dots rising from left to right mean the reading follows the low end; r near 1 = closely, near 0 = not at all.", head.removeFromTop(32), juce::Justification::topLeft, 2);
-            if (x.size() < 3) {
-                g.setColour(kAccent); g.setFont(juce::Font(13.0f));
-                g.drawFittedText(why(), getLocalBounds().reduced(14).withTrimmedTop(58), juce::Justification::centred, 4);
-                return;
-            }
-            double xmax = 0; for (double v : x) xmax = juce::jmax(xmax, v);
-            xmax = juce::jmax(0.05, xmax);
-            auto area = getLocalBounds().reduced(8, 6).withTrimmedTop(56);
-            for (int k = 0; k < 2; ++k) {
-                auto r = area.removeFromLeft(area.getWidth()/(2 - k)).reduced(6, 0);
-                const auto& y = k == 0 ? a : b;
-                g.setColour(kDim); g.setFont(juce::Font(12.0f));
-                g.drawText(juce::String(k == 0 ? "OLD tone" : "NEW tone (thin-full)") + "  r = " + juce::String(pearson(x, y), 2) + "      across: real low end, up: reading", r.removeFromTop(16), juce::Justification::centredLeft);
-                g.setColour(kDim.withAlpha(0.5f)); g.drawRect(r.toFloat(), 1.0f);
-                double ymax = 0; for (double v : y) ymax = juce::jmax(ymax, v);
-                ymax = juce::jmax(0.05, k == 1 ? 1.0 : ymax);
-                g.setColour((k == 0 ? kDim : kAccent).withAlpha(0.6f));
-                for (size_t i = 0; i < x.size(); ++i)
-                    g.fillEllipse((float)r.getX() + (float)(x[i]/xmax)*(float)r.getWidth() - 2, (float)r.getBottom() - (float)(y[i]/ymax)*(float)r.getHeight() - 2, 4.0f, 4.0f);
-            }
-        }
-    } scatter;
-    friend struct Scatter;
-
     juce::TextButton hintsMode{"meterDARK hints"}, scoreMode{"Original scoring (experiment)"};
-    juce::TextButton lowEndButton{"Measure low end"};
-    juce::TextButton fromLibrary{"Set triggers from the library"}, resetButton{"Back to meterDARK's values"}, exportButton{"Export to meterDARK"};
+    juce::TextButton fromLibrary{"Set from my library"}, resetButton{"Back to meterDARK's values"}, exportButton{"Send to meterDARK"};
     bool lastWasSelection = false; std::vector<char> sampleMask;
     std::vector<ScoreRow> scoreWork; //the workers write here (never the table's data); the results move to scoreResults when all are done, so the table never reads what a worker is writing
     juce::TextButton gradeExportButton{"Export to meterDARK"}, stockGradeButton{"meterDARK back to stock"};

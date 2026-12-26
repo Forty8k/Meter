@@ -1,5 +1,6 @@
 // meterDARK Analyser, command-line version: meterDARKAnalyserCLI [--library <folder>] <files or folders...>
 #include "Engine.h"
+#include "LabHints.h"
 #include "TagFill.h"
 #include "TrackStore.h"
 #include <iostream>
@@ -8,12 +9,13 @@ int main(int argc, char* argv[])
 {
     juce::File library = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("meterDARK Library");
     juce::Array<juce::File> inputs;
-    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false; juce::String discogsToken; int levels = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
+    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
     for (int i = 1; i < argc; ++i) {
         const juce::String a(argv[i]);
         if ((a == "--library" || a == "-l") && i + 1 < argc) {library = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
         if (a == "--rescan") {rescan = true; continue;}
         if (a == "--levels") {levels = 1; continue;}
+        if (a == "--fit-hints") {fitHints = 1; continue;}
         if (a == "--lean") {lean = 1; continue;}
         if (a == "--export-pack" && i + 1 < argc) {exportPack = argv[++i]; continue;}
         if (a == "--full") {fullPack = true; continue;}
@@ -32,6 +34,7 @@ int main(int argc, char* argv[])
                          "--lean builds the small shareable record of every track (lean folder) from the stored window data; --lean-check also rebuilds them all and proves each replay block regrades to the same grade.\n"
                          "--export-pack <file> [--full] [--no-names] writes a share pack of every lean record (display only, or with the replay blocks; with track names unless --no-names); --import-pack <file> adds a pack to lean-shared.\n"
                          "--fill-tags [--folders-only] [--discogs-token <token>] fills EMPTY artist / album / year / genre from the folder names, then from MusicBrainz (and Discogs with a token). Your own edits only; tagfill-log.csv in the library lists every fill.\n"
+                         "--fit-hints prints the swing bar settings hintLAB's \"Set from my library\" would give (15% each side).\n"
                          "--levels prints every track's grade as the file is and level-matched (the same however loud the file is).\n"
                          "Adds each track to the library (default: Documents/meterDARK Library). WAV, AIFF, FLAC, Ogg and MP3.\n";
             return 0;
@@ -277,7 +280,7 @@ int main(int argc, char* argv[])
         std::cout << "Tag fill: " << sum.genres << " genres, " << sum.years << " years, " << sum.artists << " artists, " << sum.albums << " albums filled (" << sum.lookups << " lookups, " << sum.failures << " failed). Nothing was overwritten.\n";
         return 0;
     }
-    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !lean && exportPack.isEmpty() && importPack.isEmpty()) {std::cout << "No audio files given. Try --help\n"; return 1;}
+    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !fitHints && !lean && exportPack.isEmpty() && importPack.isEmpty()) {std::cout << "No audio files given. Try --help\n"; return 1;}
     mdark::Library lib(library);
     std::cout << "Library: " << library.getFullPathName() << "\n";
     if (const int up = lib.upgradeOldRows()) std::cout << "Filled in newer values for " << up << " tracks already in the library\n";
@@ -314,6 +317,13 @@ int main(int argc, char* argv[])
             std::cout << "  " << idx.get(r, "file") << ":  as the file is " << text(file, f) << ",  level-matched " << text(matched, m) << "\n";
         }
         std::cout << "Level-matched: " << matched.rows.size() << " of " << idx.rows.size() << " tracks, complete in " << complete << " of " << mdark::Library::versionIds().size() << " Meter versions\n";
+    }
+    if (fitHints) { //what hintLAB's button works out
+        const auto idx = lib.index(); std::vector<std::vector<std::string>> names(idx.rows.size()); std::vector<std::vector<float>> values(idx.rows.size()); std::vector<mdark::HintTrack> tr;
+        for (size_t r = 0; r < idx.rows.size(); ++r) if (lib.readCoreAt(idx.get(r, "id"), mdark::Library::versionIds().back(), 96000, names[r], values[r])) tr.push_back({&names[r], &values[r]});
+        mdark::HintSettings s;
+        if (!mdark::fitHints(tr, s, 0.15)) std::cout << "Swing bars: too few tracks with window data (" << tr.size() << ", at least 5 needed)\n";
+        else {std::cout << "Swing bars from " << tr.size() << " tracks:"; for (size_t i = 0; i < mdark::hintParams().size(); ++i) if (std::fabs(s.v[i] - mdark::hintParams()[i].def) > 1.0e-9) std::cout << "  " << mdark::hintParams()[i].key << " " << s.v[i]; std::cout << "\n";}
     }
     int added = 0, skipped = 0, failed = 0;
     for (auto& f : inputs) {

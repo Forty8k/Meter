@@ -152,7 +152,7 @@ public:
         drawBar(g, bigBar, rec, 0);
         a.removeFromTop(juce::roundToInt(4*ui));
         // the three separate meters: the label sits above each bar, the line (when "Overlay lines" is on) lives inside its own bar
-        static const char* names[3] = {"tone", "punch", "detail"};
+        static const char* names[3] = {"foundation", "punch", "detail"};
         const int smallH = juce::roundToInt(24*ui);
         for (int k = 1; k <= 3; ++k) {
             auto labelRow = a.removeFromTop(juce::roundToInt(14*ui));
@@ -264,7 +264,7 @@ public:
     //which meter leads at a column: one word group. A meter leads when it is clearly ahead; two are named when they are nearly level; none = balanced
     static juce::String whoLeads(const mdark::LeanRecord& rec, int c) {
         const double d[3] = {rec.devWeight[(size_t)c]/127.0, rec.devPeaks[(size_t)c]/127.0, rec.devSlew[(size_t)c]/127.0};
-        static const char* n[3] = {"tone", "punch", "detail"};
+        static const char* n[3] = {"foundation", "punch", "detail"};
         int best = 0; for (int i = 1; i < 3; ++i) if (d[i] > d[best]) best = i;
         if (d[best] < 0.10) return "balanced";
         juce::StringArray lead; lead.add(n[best]);
@@ -273,7 +273,7 @@ public:
     }
     static const char* legendText(int i) {
         static const char* t[5] = {
-            "GREEN means TONE leads. The body or weight of the track carries this section.",
+            "GREEN means FOUNDATION leads. The low end and its movement carry this section.",
             "BLUE means PUNCH leads. The peaks, the hits and impact, are out in front. It doesn't mean squashed.",
             "RED means DETAIL leads. The slews, the brightness and fine high detail, are out in front.",
             "White in the big bar, with all three small bars dark, means balanced: nothing leads.",
