@@ -10,6 +10,7 @@ namespace {
 const juce::Colour kBack(14, 16, 20), kPanel(30, 33, 40), kPanelDark(24, 27, 33), kRail(36, 40, 48), kGrid(48, 52, 62), kEdge(120, 126, 140), kText(235, 238, 245), kSoft(190, 196, 208), kYellow(255, 225, 40);
 const juce::Colour kUp(120, 225, 150), kDown(255, 95, 85);
 const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 110, 255), juce::Colour(255, 70, 60)};
+const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
 const char* const kName[3] = {"foundation", "punch", "detail"};
 const char* const kLow[3] = {"static", "dynamic", "dull"};
 const char* const kHigh[3] = {"jittery", "squashed", "bright"};
@@ -124,7 +125,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         else {rangeLo[k] += (lo - rangeLo[k])*0.08f; rangeHi[k] += (hi - rangeHi[k])*0.08f;}
     };
     //draws one line across a bar, broken at the moving line and wherever there is no data (NaN)
-    auto drawTrace = [&](int k, const std::vector<float>& v, int y, int h, float thick) {
+    auto drawTrace = [&](int k, const std::vector<float>& v, int y, int h, float thick, juce::Colour colour) {
         const float span = greater(rangeHi[k] - rangeLo[k], 1.0e-4f), pad = thick + 1.0f; juce::Path p; bool on = false;
         for (int c = 0; c < cols; ++c) {
             if (c == pos || !std::isfinite(v[(size_t)c])) {on = false; if (c != pos) continue;}
@@ -133,13 +134,13 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             if (on) p.lineTo(xx, yy); else p.startNewSubPath(xx, yy);
             on = true;
         }
-        g.setColour(juce::Colour(16, 18, 24)); g.strokePath(p, juce::PathStrokeType(thick));
+        g.setColour(colour); g.strokePath(p, juce::PathStrokeType(thick));
     };
     const float traceThick = juce::jlimit(1.4f, 3.0f, 1.8f*u);
 
     g.fillAll(kBack);
 
-    //THE BALANCE BAR: the three scores mixed into one colour, with the grade's own path over it (up = better), zoomed to its recent range. Chris's own marks sit faintly behind.
+    //THE BALANCE BAR: the three scores mixed into one colour, with a line for how well balanced each moment was (up = better), zoomed to its recent range. Chris's own marks sit faintly behind.
     auto blank = [&](int c) {return timeSec[(size_t)c] < 0.0;}; //nothing has been measured there yet
     for (int c = 0; c < cols; ++c) {
         if (blank(c)) continue;
@@ -151,9 +152,9 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     }
     {
         std::vector<float> trace((size_t)cols, NAN), seen;
-        for (int c = 0; c < cols; ++c) if (dataGrade[(size_t)c] > 0.0f) {trace[(size_t)c] = std::log(greater(dataGrade[(size_t)c], 1.0f)); seen.push_back(trace[(size_t)c]);}
-        easeRange(0, seen, 0.15f);
-        drawTrace(0, trace, l.balY, l.balH, traceThick);
+        for (int c = 0; c < cols; ++c) if (!blank(c) && dataBalance[(size_t)c] >= 0.0f) {trace[(size_t)c] = -dataBalance[(size_t)c]; seen.push_back(trace[(size_t)c]);}
+        easeRange(0, seen, 0.06f);
+        drawTrace(0, trace, l.balY, l.balH, traceThick, juce::Colour(16, 18, 24));
         g.setColour(kPanel); g.fillRect(2, l.balY, x0 - 2, l.balH);
         const float cy = (float)l.balY + (float)l.balH*0.5f;
         triangle(fs*0.45f + 2.0f, cy, l.any);
@@ -211,11 +212,10 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
                 }
             }
         }
-        //THE COLOUR BAR: the section's colour = ahead of the other two, grey = behind them, white = balanced
+        //THE COLOUR BAR, as in the Analyser: it lights up in the section's own colour while the section is ahead of the other two, and stays dark otherwise
         for (int c = 0; c < cols; ++c) {
             if (blank(c)) continue;
-            const float d = barDev[k][(size_t)c], amount = juce::jlimit(0.0f, 0.92f, (fabsf(d) - 0.05f)*2.2f);
-            g.setColour(juce::Colour(244, 244, 246).interpolatedWith(d > 0.0f ? kSection[k] : juce::Colour(74, 80, 94), amount)); g.fillRect(x0 + c, s.barY, 1, s.barH);
+            g.setColour(kBarDark.interpolatedWith(kGlow[k], lesser(greater(barDev[k][(size_t)c], 0.0f)*2.0f, 0.9f)*0.78f)); g.fillRect(x0 + c, s.barY, 1, s.barH);
         }
         if (!s.open) { //folded: the section's line rides on its colour bar instead
             std::vector<float> raw((size_t)cols, NAN), trace((size_t)cols, NAN), seen;
@@ -226,7 +226,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
                 trace[(size_t)c] = sum/(float)n; seen.push_back(trace[(size_t)c]);
             }
             easeRange(k + 1, seen, 12.0f);
-            drawTrace(k + 1, trace, s.barY, s.barH, traceThick);
+            drawTrace(k + 1, trace, s.barY, s.barH, traceThick*0.85f, kTrace[k]);
         }
         hit(x0, s.barY, w, s.barH, hitFold + k);
 
@@ -358,7 +358,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         const float end = (float)l.footY - markers - r - fs*0.4f;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
-        text(gradeTuned || levelMode == 1 ? "grade *" : "grade", gx, 2.0f + fs*0.3f, gw, fs*1.3f, juce::Justification::centred, juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring or the normalised level mode
+        text(gradeTuned ? "grade *" : "grade", gx, 2.0f + fs*0.3f, gw, fs*1.3f, juce::Justification::centred, juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring
         for (int q : {1, 2, 5, 10, 20, 50, 99}) {
             g.setColour(juce::Colour(130, 136, 150)); g.fillRect(gx + 1.0f, std::floor(Y(q)), fs*0.5f, 1.0f);
             text(juce::String(q), gx + fs*0.75f, Y(q) - fs*0.7f, fs*2.0f, fs*1.4f, juce::Justification::centredLeft, juce::Colour(140, 146, 160), fs*0.82f);
@@ -372,8 +372,8 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         if (dir != 0) {const float sgn = dir > 0 ? -1.0f : 1.0f; juce::Path p; p.addTriangle(x - fs*0.75f, y + sgn*(r + fs*0.25f), x + fs*0.75f, y + sgn*(r + fs*0.25f), x, y + sgn*(r + fs*1.15f)); g.setColour(c); g.fillPath(p);}
         g.setColour(now > 0.0 ? juce::Colour(250, 250, 252) : kPanelDark); g.fillEllipse(x - r, y - r, r*2.0f, r*2.0f);
         g.setColour(c); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, greater(2.0f, fs*0.2f));
-        const juce::String n = now > 0.0 ? juce::String((int)now) : juce::String("-");
-        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colour(20, 22, 28) : kSoft, n.length() > 2 ? fs*0.95f : fs*1.2f, true);
+        const juce::String n = now <= 0.0 ? juce::String("-") : (now < 1000.0 ? juce::String((int)now) : juce::String("999+"));
+        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colour(20, 22, 28) : kSoft, n.length() > 3 ? fs*0.78f : (n.length() > 2 ? fs*0.95f : fs*1.2f), true);
         //under it: the lab markers (yellow = settings from the Analyser in use, a click switches them off here) and "tune"
         float my = (float)l.footY - markers;
         auto marker = [&](const juce::String& t, juce::Colour col, int id) {text(t, gx + 2.0f, my, gw - 4.0f, fs*1.4f, juce::Justification::centred, col, fs*0.85f); if (id >= 0) hit((int)gx, (int)my, (int)gw, (int)(fs*1.5f), id); my += fs*1.5f;};
@@ -383,14 +383,11 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         marker("tune", kSoft.withAlpha(tuneOpen ? 1.0f : 0.6f), hitTune);
     }
 
-    if (tuneOpen) { //THE SETTINGS ROW: what the scoring is given, and your defaults
-        const int rate = tune[13] > 0.75f ? 2 : (tune[13] > 0.25f ? 1 : 0), level = tune[14] > 0.75f ? 2 : (tune[14] > 0.25f ? 1 : 0);
-        static const char* const rates[3] = {"off", "44.1k", "96k"}; static const char* const levels[3] = {"original", "normalised", "matched"};
+    if (tuneOpen) { //THE SETTINGS ROW
         const bool saved = (juce::Time::getMillisecondCounter() - savedAtMs) < 1600u;
         struct Item {juce::String t; int id; float size, alpha;};
-        const Item items[8] = {{juce::String("on Airwindows Meter ") + chris::kVersion, -1, 13.0f, 0.45f}, {juce::String("rate ") + rates[rate], 13, 5.0f, 1.0f}, {juce::String("level ") + levels[level], 14, 8.0f, 1.0f},
-            {"input at " + juce::String((int)PluginProcessor::tuneToLufs(tune[15])), 15, 6.5f, level == 1 ? 1.0f : 0.45f}, {"as if at " + juce::String((int)PluginProcessor::tuneToLufs(tune[16])), 16, 6.5f, level == 1 ? 1.0f : 0.45f},
-            {juce::String(hintsHidden() ? "[x]" : "[ ]") + " hide swing bars", 17, 9.0f, 1.0f}, {"factory", hitFactory, 5.0f, 1.0f}, {saved ? "saved" : "save default", hitSave, 7.5f, 1.0f}};
+        const Item items[4] = {{juce::String("on Airwindows Meter ") + chris::kVersion, -1, 14.0f, 0.45f},
+            {juce::String(hintsHidden() ? "[x]" : "[ ]") + " hide swing bars", 17, 10.0f, 1.0f}, {lab.fromFile ? "reset to hintLAB" : "factory", hitFactory, 8.0f, 1.0f}, {saved ? "saved" : "save default", hitSave, 9.0f, 1.0f}};
         float total = 0.0f; for (const Item& i : items) total += i.size;
         const float each = (float)(displayWidth - 4)/total; float x = 2.0f;
         g.setColour(kRail); g.fillRect(2, l.footY, displayWidth - 4, l.footH);
@@ -426,7 +423,7 @@ void AirwindowsMeter::paintSmall(juce::Graphics& g)
     }
     g.setColour(juce::Colours::darkgrey); for (float y : {20.0f, 200.0f, 400.0f}) g.fillRect(0, (int)(y*vS), getWidth(), 1);
     g.setColour(juce::Colours::grey); g.fillRect(pos, 0, 1, getHeight());
-    const juce::String score = bonusScore + (gradeTuned || levelMode == 1 ? "*" : "");
+    const juce::String score = bonusScore + (gradeTuned ? "*" : "");
     g.setFont(font((float)(std::sqrt(vS*64.0f)*1.618f)*11.0f));
     g.setColour(juce::Colours::white.withAlpha(0.6f)); g.drawText(score, 1, 1, displayWidth + 1, displayHeight + 1, juce::Justification::centred, false);
     g.setColour(juce::Colours::black); g.drawText(score, 0, 0, displayWidth, displayHeight, juce::Justification::centred, false);
@@ -450,15 +447,11 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
         timeMode = bars ? 2 : 1; repaint(); return;
     }
     if (id == hitTune) {tuneOpen = !tuneOpen; repaint(); return;}
-    if (id == hitHintLab) {hintLabDisabled = !hintLabDisabled; labCheckCounter = 24; repaint(); return;}
+    if (id == hitHintLab) {switchHintLab(); repaint(); return;}
     if (id == hitGradeLab) {gradeLabDisabled = !gradeLabDisabled; repaint(); return;} //(the editor picks it up)
     if (id == hitSave) {if (onSaveDefault) onSaveDefault(); savedAtMs = juce::Time::getMillisecondCounter(); repaint(); return;}
-    if (id == hitFactory) {for (int i = 0; i < kTuneCount; ++i) tune[i] = tuneDefault[i]; repaint(); return;}
+    if (id == hitFactory) {for (int i = 0; i < kTuneCount; ++i) tune[i] = lab.fromFile && lab.hasTune[i] ? lab.tuneVal[i] : tuneDefault[i]; repaint(); return;} //hintLAB's settings while it is in use, else the factory ones
     if (id == 12 || id == 17) {tune[id] = tune[id] > 0.5f ? 0.0f : 1.0f; repaint(); return;}
-    if (id == 13 || id == 14) { //a click steps to the next choice, a double-click goes back to your default
-        if (twice) tune[id] = tuneUser[id]; else tune[id] = (float)(((tune[id] > 0.75f ? 2 : (tune[id] > 0.25f ? 1 : 0)) + 1) % 3)*0.5f;
-        repaint(); return;
-    }
     if (id >= 0 && id < kTuneCount) {
         if (twice) {tune[id] = tuneUser[id]; repaint();} else {tuneDragging = id; tuneDragStart = tune[id];}
         return;
@@ -469,10 +462,7 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
 void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
 {
     const float up = -(float)event.getDistanceFromDragStartY();
-    if (tuneDragging == 15 || tuneDragging == 16) { //input at / score as if at: one dB per step
-        const float v = std::round(juce::jlimit(0.0f, 1.0f, tuneDragStart + up*0.01f)*24.0f)/24.0f;
-        if (v != tune[tuneDragging]) {tune[tuneDragging] = v; repaint();}
-    } else if (tuneDragging >= 0) {
+    if (tuneDragging >= 0) {
         const float v = juce::jlimit(tuneDragging >= 6 && tuneDragging <= 8 ? 0.0f : 0.02f, 0.98f, std::round((tuneDragStart + up*0.004f)*100.0f)/100.0f);
         if (v != tune[tuneDragging]) {tune[tuneDragging] = v; repaint();}
     } else if (trimDragging != 0) {
@@ -487,6 +477,6 @@ void AirwindowsMeter::mouseUp(const juce::MouseEvent&) {trimDragging = 0; tuneDr
 void AirwindowsMeter::mouseMove(const juce::MouseEvent& event)
 {
     const int id = hitAt(event.getPosition());
-    const bool drags = id == hitTrimPeak || id == hitTrimSlew || (id >= 0 && id < kTuneCount && id != 12 && id != 13 && id != 14 && id != 17);
+    const bool drags = id == hitTrimPeak || id == hitTrimSlew || (id >= 0 && id < kTuneCount && id != 12 && id != 17);
     setMouseCursor(drags ? juce::MouseCursor::UpDownResizeCursor : (id >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
 }

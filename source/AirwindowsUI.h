@@ -241,13 +241,9 @@ struct AirwindowsMeter : public juce::Component
     //DYNAMICS: the same idea. The reading is how flat the peaks are (0 = peaks swing a lot, 1 = every window peaks at the same level), measured as how far each window's
     //peak lands from the slow mean peak level, so it does not depend on how loud the material is. tune[11] = the balance point, tune[2] = how far BELOW it counts as headroom
     //(undercompressed), tune[3] = how far ABOVE it counts as squashed (a flat line, a test tone, an over-compressed or saturated sound).
-    float tune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 0.00f, 0.50f};
-    static constexpr float tuneDefault[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 0.00f, 0.50f};
-    float tuneUser[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, kTuneInputAtDefault, kTuneAsIfAtDefault, 0.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
-    //LEVEL (not hints, they are about what Chris's scoring is given; see PluginProcessor::feedChris). tune[13] = anchor rate (0 off, .5 = 44.1 kHz, 1 = 96 kHz): the
-    //audio is converted to that rate before Chris's loop. tune[14] = level mode (0 original, .5 normalised, 1 matched = the default, see LevelMatch.h). tune[15] = "input at" and tune[16] = "score as if at"
-    //(LUFS = -30 + 24 x value) for normalised. Everything on screen stays at the real level; only the scoring and the grade see the mode's gain (grade letter N or M).
-    int levelMode = 0; //set by the editor from tune[14]: 0 original, 1 normalised, 2 matched
+    float tune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
+    static constexpr float tuneDefault[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
+    float tuneUser[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
     std::function<void()> onSaveDefault; //set by the editor: writes tune and trims to the preset file
     juce::uint32 savedAtMs = 0;
     //LAB TUNING: the constants that shape the hint readings. Factory values below; the Analyser's hintLAB can export new ones to
@@ -259,9 +255,9 @@ struct AirwindowsMeter : public juce::Component
         float detailGate = 70.0f, runLength = 8.0f, lone = 0.4f, tiltGain = 4.0f, keepWeight = 0.04f; //tiltGain: how far the dark <-> bright gauge swings for a given red-minus-green share
         //LEVEL-INDEPENDENT HINTS (1 = on, 0 = how it was before): relativeGates = Detail's quiet gate and the quiet fade of the tone strips and hints follow the track's own
         //ceiling instead of fixed levels, so a quiet stem is read like a loud master. detailLevelComp = Detail's red/green dot test is made as if the track sat at the reference level.
-        float relativeGates = 1.0f, detailLevelComp = 1.0f;
+        float relativeGates = 1.0f, detailLevelComp = 1.0f, tiltCentre = 0.0f; //tiltCentre: the red minus green share that reads as the middle of detail
         juce::Time loadedTime; bool fromFile = false;
-        float tuneVal[kTuneCount] = {}; bool hasTune[kTuneCount] = {}; bool tuneFresh = false; //the hint trigger settings (tune0-9, 11, 18) in the file: applied live to the open meter, once per export
+        float tuneVal[kTuneCount] = {}; bool hasTune[kTuneCount] = {}; bool tuneFresh = false; //the hint trigger settings (tune0-9, 11, 18) in the file: applied once per export, see takeLabTuning
         float gateRatio() const { return gateDb == 18.0f ? 0.355f : powf(10.0f, -gateDb/40.0f); } //18 dB = the factory 0.355 exactly
         static juce::File file() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK").getChildFile("lab-tuning.xml"); }
         void reloadIfChanged() {
@@ -277,19 +273,23 @@ struct AirwindowsMeter : public juce::Component
             get("moveRange", n.moveRange); n.moveRange = fmax(n.moveRange, 1.0f);
             get("refOffsetDb", n.refOffsetDb); get("refTarget", n.refTarget); get("fMax", n.fMax);
             get("dynRangeDb", n.dynRangeDb); get("followRate", n.followRate); get("gateDb", n.gateDb); get("ceilRise", n.ceilRise); get("ceilFall", n.ceilFall);
-            get("relativeGates", n.relativeGates); get("detailLevelComp", n.detailLevelComp); get("detailGate", n.detailGate); get("runLength", n.runLength); get("lone", n.lone); get("tiltGain", n.tiltGain); get("keepWeight", n.keepWeight);
+            get("relativeGates", n.relativeGates); get("detailLevelComp", n.detailLevelComp); get("detailGate", n.detailGate); get("runLength", n.runLength); get("lone", n.lone); get("tiltGain", n.tiltGain); get("tiltCentre", n.tiltCentre); get("keepWeight", n.keepWeight);
             n.dynRangeDb = fmax(n.dynRangeDb, 0.1f); n.runLength = fmax(n.runLength, 1.0f); n.tiltGain = fmax(n.tiltGain, 0.1f);
             for (int i = 0; i < kTuneCount; ++i) {
                 if (i == 10 || (i >= 12 && i <= 17)) continue; //retired / grade / level / hide hints are never set from hintLAB
                 if (!foundation && (i == 0 || i == 1 || i == 9)) continue;
                 const juce::String k = "tune" + juce::String(i);
-                if (x->hasAttribute(k)) {const float v = (float)x->getDoubleAttribute(k); if (v >= 0.0f && v <= 1.0f) {n.tuneVal[i] = v; n.hasTune[i] = true; n.tuneFresh = fromFile;}}  //only when the file changes while this meter is open: opening a project keeps its own settings
+                if (x->hasAttribute(k)) {const float v = (float)x->getDoubleAttribute(k); if (v >= 0.0f && v <= 1.0f) {n.tuneVal[i] = v; n.hasTune[i] = true; n.tuneFresh = true;}}
             }
             n.loadedTime = t; n.fromFile = true;
             *this = n;
         }
     } lab;
     int labCheckCounter = 24;
+    juce::int64 labApplied = 0; juce::Time labOffTime; //the export the tune settings already include; and the one that was there when hintLAB was switched off here
+    static bool fromLab(int i) {return i <= 9 || i == 11 || i == 18;} //the tune settings that belong with the readings
+    void takeLabTuning();
+    void switchHintLab();
     bool tuneOpen = false;
     int tuneDragging = -1;
     float tuneDragStart = 0.0f;
@@ -342,6 +342,7 @@ struct AirwindowsMeter : public juce::Component
 
     std::array<float, dataPoints+2> barDev[3] = {}; float barNow[3] = {}; //the colour bars: the three above, slightly smoothed
     std::array<float, dataPoints+2> dataGrade{}; //the grade at each window (0 = none yet)
+    std::array<float, dataPoints+2> dataBalance{}; float balanceNow = -1.0f; //how well balanced the music is around each window (higher = better, -1 = not known yet): his score for that moment alone, smoothed over about 2 seconds
     std::array<double, dataPoints+2> timeBar{}, timeSec{}; double clockSec = 0.0; //where the host was at each window: bars from the start of the song (-1 = not known), and seconds
     void pushTime(double bar, double sec) { //sec < 0: the host has no clock, so ours runs
         timeBar[dataPosition] = bar; timeSec[dataPosition] = sec >= 0.0 ? sec : clockSec; clockSec += 1881.0/44100.0;
@@ -384,7 +385,7 @@ struct AirwindowsMeter : public juce::Component
     }
 
     void resetArrays(){
-        dataPosition = 0; clockSec = 0.0;
+        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f;
         for (int k = 0; k < 4; ++k) rangeLo[k] = rangeHi[k] = 0.0f;
         totalPackage = juce::String();
         bonusScore = juce::String();
@@ -433,7 +434,7 @@ struct AirwindowsMeter : public juce::Component
         }
         for (unsigned long count = 0; count < dataPoints; ++count) //count through all the points in the array
         {
-            dataPL[count] = 0.0f; dataG[count] = 1.0f; dataGrade[count] = 0.0f; timeBar[count] = -1.0; timeSec[count] = -1.0;
+            dataPL[count] = 0.0f; dataG[count] = 1.0f; dataGrade[count] = 0.0f; dataBalance[count] = -1.0f; timeBar[count] = -1.0; timeSec[count] = -1.0;
             for (int k = 0; k < 3; ++k) barDev[k][count] = 0.0f;
             dataPR[count] = 0.0f;
             dataSL[count] = 0.0f;

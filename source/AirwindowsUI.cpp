@@ -44,12 +44,34 @@ float AirwindowsMeter::relativeQuiet(float p) const
     return fmin(p*8.0f, 1.0f);
 }
 
+//SETTINGS FROM THE ANALYSER'S hintLAB: how the readings are measured (always from the file), and where each swing bar's balance point and ends sit (taken over once per export,
+//so a project made before the export follows it, and what you change here afterwards stays). A new export switches hintLAB back on.
+void AirwindowsMeter::takeLabTuning()
+{
+    const juce::File f = LabTuning::file(); hintLabFile = f.existsAsFile();
+    if (hintLabDisabled && hintLabFile && f.getLastModificationTime() != labOffTime) hintLabDisabled = false;
+    if (hintLabDisabled) return;
+    lab.reloadIfChanged();
+    if (!lab.tuneFresh) return;
+    lab.tuneFresh = false;
+    const juce::int64 stamp = lab.loadedTime.toMilliseconds();
+    if (stamp == labApplied) return;
+    labApplied = stamp;
+    for (int i = 0; i < kTuneCount; ++i) if (lab.hasTune[i]) tune[i] = lab.tuneVal[i];
+}
+
+void AirwindowsMeter::switchHintLab()
+{
+    hintLabDisabled = !hintLabDisabled;
+    if (hintLabDisabled) { //back to the factory readings, and the factory balance points that go with them
+        labOffTime = LabTuning::file().getLastModificationTime(); lab = LabTuning(); labApplied = 0;
+        for (int i = 0; i < kTuneCount; ++i) if (fromLab(i)) tune[i] = tuneDefault[i];
+    } else takeLabTuning();
+}
+
 void AirwindowsMeter::scoreColumn(unsigned long col)
 {
-    if (++labCheckCounter >= 24) {labCheckCounter = 0; hintLabFile = LabTuning::file().existsAsFile();
-        if (hintLabDisabled) {if (lab.fromFile) lab = LabTuning();} else lab.reloadIfChanged(); //hintLAB switched off here: the factory constants
-        if (lab.tuneFresh) {lab.tuneFresh = false; for (int i = 0; i < kTuneCount; ++i) if (lab.hasTune[i]) tune[i] = lab.tuneVal[i];} //the trigger settings from hintLAB apply to the open meter too
-    } //about once a second: settings exported from the Analyser's Lab take effect live
+    if (++labCheckCounter >= 24) {labCheckCounter = 0; takeLabTuning();} //about once a second
     const ColumnMetrics m = columnMetrics(col);
     const float peakL = m.peakL, peakR = m.peakR, slewL = m.slewL, slewR = m.slewR, bassL = m.bassL, bassR = m.bassR;
     const float psDotSizeL = m.psDotSizeL, psDotSizeR = m.psDotSizeR;
@@ -150,7 +172,7 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                     hintWidthAvg += ((redWeighted + greenWeighted) - hintWidthAvg) * avgRate; //how much of the time the dots are not neutral
                 }
                 //DARK <-> BRIGHT: one reading. Bright (red) share minus dark (green) share, swung by tiltGain around the middle: 0 = dark, 0.5 = balanced, 1 = bright.
-                hintUpperAvg[2] = fmin(fmax(0.5f + 0.5f*lab.tiltGain*(hintRedAvg - hintGreenAvg), 0.0f), 1.0f);
+                hintUpperAvg[2] = fmin(fmax(0.5f + 0.5f*lab.tiltGain*(hintRedAvg - hintGreenAvg - lab.tiltCentre), 0.0f), 1.0f);
             }
         }
         updateHints();
@@ -159,8 +181,10 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
             barNow[k] += (dv - barNow[k]) * 0.12f;
             barDev[k][col] = barDev[k][col+1] = barNow[k];
         }
-        //the grade's own history (0 = no grade yet)
-        dataGrade[col] = dataGrade[col+1] = (bonusScore.isNotEmpty() && std::isfinite(numberScore) && numberScore > 0.0 && numberScore < 1000.0) ? (float)numberScore : 0.0f;
+        //the grade's own history (0 = none yet), and the balance of the moment. The grade is a running total since you pressed play: it starts flattering and settles, so it is no picture of now.
+        dataGrade[col] = dataGrade[col+1] = (clockSec > 3.0 && std::isfinite(numberScore) && numberScore > 0.0) ? (float)fmin(numberScore, 1.0e6) : 0.0f;
+        if (backK[col] > 0.0f && std::isfinite(backK[col])) {const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
+        dataBalance[col] = dataBalance[col+1] = balanceNow;
         //(the grades and the tone colour come from Chris's own meter, run once per window underneath: see PluginEditor::idle)
 
 }

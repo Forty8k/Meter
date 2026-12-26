@@ -22,6 +22,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.pluginColour = airwindowsLookAndFeel.defaultColour;
     meter.peakTrimDb = lastPeakTrimSeen = processorRef.peakTrimDb;
     meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //pick up the slew trim saved with the project
+    meter.labApplied = stateLabSeen = processorRef.labApplied;
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
     for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     meter.onSaveDefault = [this]() {
@@ -237,12 +238,9 @@ void PluginEditor::idle()
         const juce::String what(nameOf(msg));
         if (what == "INCREMENT") {
             //LEVEL: the finished window is scaled as a whole, then goes to his scoring (see LevelMatch.h). The display keeps the real values, plus the gain for the dot colours.
-            meter.levelMode = meter.tune[14] > 0.75f ? 2 : (meter.tune[14] > 0.25f ? 1 : 0);
-            double gain = 1.0, peak = 0.0;
+            double peak = 0.0;
             for (auto& m : window) if (nameOf(m).rfind("PEAK", 0) == 0) peak = std::max(peak, (double)m.newValue*(double)m.newValue); //(sent square-rooted)
-            const double matched = levelMatch.next(peak); //always kept up to date, so switching to it mid-track has the whole history
-            if (meter.levelMode == 2) gain = matched;
-            else if (meter.levelMode == 1) gain = std::pow(10.0, (PluginProcessor::tuneToLufs(meter.tune[16]) - PluginProcessor::tuneToLufs(meter.tune[15]))/20.0);
+            const double gain = levelMatch.next(peak);
             window.push_back(msg);
             {   //the time scale: this window's number is the newest finished one, less the ones still waiting behind it
                 const auto waiting = (juce::int64)processorRef.chrisAudio.audioToUI.af.getNumReady()/(juce::int64)window.size(), number = processorRef.windowsDone.load(std::memory_order_acquire) - 1 - waiting;
@@ -290,6 +288,8 @@ void PluginEditor::idle()
         meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //a project or preset loaded a different one
         meter.repaint();
     }
+    if (stateLabSeen != processorRef.labApplied) meter.labApplied = stateLabSeen = processorRef.labApplied; //(the host restored a project)
+    else if (meter.labApplied != stateLabSeen) processorRef.labApplied = stateLabSeen = meter.labApplied;
     auto keepView = [this](int& shown, int& saved, int& seen) {if (shown != seen) saved = seen = shown; else if (saved != seen) {shown = seen = saved; meter.repaint();}};
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
     for (int i = 0; i < kTuneCount; ++i) { //hint tuning: same two-way sync as the trims

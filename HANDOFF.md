@@ -4,7 +4,18 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 26 Dec 2026, new layout (Opus 5.6), designed with him over several mock-ups
+## LATEST: 26 Dec 2026 (evening), first feedback on the new layout + hintLAB for the new swing bars (Opus 5.6)
+- NOT BUILT YET when this was written: he had not said go. Commits are local until then.
+- Plugin: colour bars look like the Analyser's (dark, lit in the section's colour while ahead; folded = tinted line on top). The grey-for-behind idea is dropped: he read it as a fault.
+- Rate and level are fixed: always 96 kHz, always level-matched. No controls; tune 13-16 are retired (ignored in old projects). His screenshot had "level original" clicked by accident.
+- The line on the balance bar is no longer the grade. The grade is Chris's running total since play: it opens flattering and settles worse (90 to 190 on looped music) so the line always fell.
+  It is now `dataBalance`: his per-window balance (backK), smoothed over about 2 s. The grade itself stays in the right-hand column; from 1000 up it shows 999+ (Chris leaves it blank).
+- hintLAB settings: `takeLabTuning` / `switchHintLab`. Marks belong with the reading scales, so off = factory for both. `labApplied` (file time, saved with project and defaults) = take each export over once.
+- Analyser: LabHints has the foundation reading (identical to the plugin, checked window by window), thin/full and the low-end check are gone. `fitHints` = "Set from my library": scales first
+  (moveRange, dynRangeDb, tiltGain, tiltCentre), then balance and ends from pooled playing time. CLI: --fit-hints. Overview label tone -> foundation.
+- On his Noisia track (loud drum and bass) all three readings sat at the end of their scale with the factory numbers: that is what fitHints is for. Factory numbers still come from test songs.
+
+## 26 Dec 2026, new layout (Opus 5.6), designed with him over several mock-ups
 - `source/MeterView.cpp` is new: ALL drawing and mouse handling. `AirwindowsUI.cpp` keeps only what runs once per window (scoreColumn, updateHints). `paintSmall` = the tiny-window view.
   Clickable areas are collected while drawing (`hits`, HitId), so drawing and clicking can not disagree. `layout()` is the one place for sizes.
 - Top to bottom: balance, foundation (was tone), punch, detail, time scale. Click a header or colour bar = fold; click balance = fold / open all (basic / full). `folded` bits, `timeMode`: saved with project + defaults.
