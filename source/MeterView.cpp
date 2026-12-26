@@ -352,10 +352,11 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         g.setColour(kPanel); g.fillRect(x0 + pos - 2, s.barY, 5, s.barH); g.setColour(kSection[k]); g.fillRect(x0 + pos - 1, s.barY, 3, s.barH);
     }
 
-    //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. Green arrow = improving, red = dropping, none = steady; the tail reaches back to where it was about 5 seconds ago.
+    //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The arrow = where it is heading (green up = improving, red down = dropping; bright while it moves, dim when
+    //steady, two = moving fast); the tail reaches back to where it was about 10 seconds ago. The ring = the section that needs work, thicker the longer it has been out; white = all three in balance.
     {
-        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), top = 2.0f + fs*2.6f, r = fs*1.28f, markers = fs*1.5f*(float)(1 + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
-        const float end = (float)l.footY - markers - r - fs*0.4f;
+        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.7f, r = fs*1.42f, top = 2.0f + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
+        const float end = (float)l.footY - markers - r - arrows;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
         text(gradeTuned ? "grade *" : "grade", gx, 2.0f + fs*0.3f, gw, fs*1.3f, juce::Justification::centred, juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring
@@ -363,17 +364,21 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             g.setColour(juce::Colour(130, 136, 150)); g.fillRect(gx + 1.0f, std::floor(Y(q)), fs*0.5f, 1.0f);
             text(juce::String(q), gx + fs*0.75f, Y(q) - fs*0.7f, fs*2.0f, fs*1.4f, juce::Justification::centredLeft, juce::Colour(140, 146, 160), fs*0.82f);
         }
-        auto ago = [&](int k) -> double {const int c = ((pos - 1 - k)%cols + cols)%cols; return k < cols && !(k >= pos && dataGrade[(size_t)c] <= 0.0f) ? (double)dataGrade[(size_t)c] : 0.0;};
-        const double now = ago(0), two = ago(47), five = ago(117); const float x = gx + gw - r - fs*0.35f;
-        const int dir = now > 0.0 && two > 0.0 && std::fabs(std::log(now/two)) > 0.04 ? (now < two ? 1 : -1) : 0;
-        const juce::Colour c = dir > 0 ? kUp : (dir < 0 ? kDown : juce::Colour(150, 156, 170));
-        const float y = now > 0.0 ? Y(now) : end;
-        if (now > 0.0 && five > 0.0) {const float y5 = Y(five); g.setColour(c.withAlpha(0.42f)); g.fillRoundedRectangle(x - fs*0.28f, lesser(y, y5), fs*0.56f, fabsf(y - y5), fs*0.28f);}
-        if (dir != 0) {const float sgn = dir > 0 ? -1.0f : 1.0f; juce::Path p; p.addTriangle(x - fs*0.75f, y + sgn*(r + fs*0.25f), x + fs*0.75f, y + sgn*(r + fs*0.25f), x, y + sgn*(r + fs*1.15f)); g.setColour(c); g.fillPath(p);}
-        g.setColour(now > 0.0 ? juce::Colour(250, 250, 252) : kPanelDark); g.fillEllipse(x - r, y - r, r*2.0f, r*2.0f);
-        g.setColour(c); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, greater(2.0f, fs*0.2f));
+        const double now = dataGrade[(size_t)((pos + cols - 1)%cols)]; const float x = gx + gw - r - fs*0.3f, y = now > 0.0 ? Y(now) : end;
+        const juce::Colour way = (gradeDir > 0 ? kUp : kDown).withAlpha(gradeMove > 1.0f ? 1.0f : 0.4f);
+        if (now > 0.0 && gradeDir != 0) {
+            const float then = Y(gradeThen), sgn = gradeDir > 0 ? -1.0f : 1.0f;
+            g.setColour(way.withMultipliedAlpha(0.45f)); g.fillRoundedRectangle(x - fs*0.35f, lesser(y, then), fs*0.7f, std::fabs(y - then), fs*0.35f);
+            for (int i = 0; i < (gradeFast ? 2 : 1); ++i) {
+                const float foot = y + sgn*(r + fs*(0.3f + 1.05f*(float)i)); juce::Path p; p.addTriangle(x - fs*1.25f, foot, x + fs*1.25f, foot, x, foot + sgn*fs*1.3f);
+                g.setColour(kPanel); g.strokePath(p, juce::PathStrokeType(2.0f)); g.setColour(way); g.fillPath(p);
+            }
+        }
+        const float out = needsWork >= 0 ? outFor[needsWork] : 0.0f, ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
+        g.setColour(kBack); g.fillEllipse(x - r, y - r, r*2.0f, r*2.0f);
+        g.setColour(now <= 0.0 ? kEdge : (needsWork >= 0 ? kSection[needsWork] : juce::Colours::white)); g.drawEllipse(x - r + ring*0.5f, y - r + ring*0.5f, r*2.0f - ring, r*2.0f - ring, ring);
         const juce::String n = now <= 0.0 ? juce::String("-") : (now < 1000.0 ? juce::String((int)now) : juce::String("999+"));
-        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colour(20, 22, 28) : kSoft, n.length() > 3 ? fs*0.78f : (n.length() > 2 ? fs*0.95f : fs*1.2f), true);
+        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colours::white : kSoft, n.length() > 3 ? fs*0.68f : (n.length() > 2 ? fs*0.88f : fs*1.15f), true);
         //under it: the lab markers (yellow = settings from the Analyser in use, a click switches them off here) and "tune"
         float my = (float)l.footY - markers;
         auto marker = [&](const juce::String& t, juce::Colour col, int id) {text(t, gx + 2.0f, my, gw - 4.0f, fs*1.4f, juce::Justification::centred, col, fs*0.85f); if (id >= 0) hit((int)gx, (int)my, (int)gw, (int)(fs*1.5f), id); my += fs*1.5f;};

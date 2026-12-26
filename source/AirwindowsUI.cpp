@@ -185,8 +185,33 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
         dataGrade[col] = dataGrade[col+1] = (clockSec > 3.0 && std::isfinite(numberScore) && numberScore > 0.0) ? (float)fmin(numberScore, 1.0e6) : 0.0f;
         if (backK[col] > 0.0f && std::isfinite(backK[col])) {const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
         dataBalance[col] = dataBalance[col+1] = balanceNow;
+        updateGradeDot();
         //(the grades and the tone colour come from Chris's own meter, run once per window underneath: see PluginEditor::idle)
 
+}
+
+void AirwindowsMeter::updateGradeDot()
+{
+    const float grade = dataGrade[dataPosition];
+    if (grade > 0.0f) {
+        const float now = logf(fmax(grade, 1.0f));
+        const float then = trendCount == 0 ? now : trendLog[(size_t)(trendCount < trendSpan ? 0 : trendCount % trendSpan)];
+        trendLog[(size_t)(trendCount % trendSpan)] = now; ++trendCount;
+        //the grade is a running total, so it moves less the longer you play: what counts as a move shrinks with it
+        const float step = fmax(0.015f, 0.04f*fmin(1.0f, 45.0f/(float)fmax(clockSec, 1.0))), change = then - now;
+        gradeThen = expf(then); gradeMove = fabsf(change)/step; gradeFast = fabsf(change) > 0.12f;
+        if (gradeMove > 1.0f) gradeDir = change > 0.0f ? 1 : -1;
+    }
+    //the ring: a section has to be clearly worse than the one shown before it takes over, and the time out drains away three times as fast as it builds
+    static const int idx[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}};
+    float past[3];
+    for (int k = 0; k < 3; ++k) {
+        const float off = hintUpperAvg[k] - tune[idx[k][1]]; past[k] = hintState[k] == 0 ? 0.0f : fabsf(off)/fmax(tune[idx[k][off < 0.0f ? 0 : 2]], 0.02f);
+        if (quietNow > 0.5f) outFor[k] = hintState[k] != 0 ? fmin(outFor[k] + 0.0427f, 30.0f) : fmax(outFor[k] - 0.128f, 0.0f); //(a quiet gap changes nothing)
+    }
+    if (quietNow <= 0.5f) return;
+    if (needsWork >= 0 && past[needsWork] <= 0.0f) needsWork = -1;
+    for (int k = 0; k < 3; ++k) if (past[k] > 0.0f && (needsWork < 0 || past[k] > past[needsWork]*1.25f)) needsWork = k;
 }
 
 //THE SWING BARS' ENDS: each section is judged on its own against its own balance point (tune controls, see AirwindowsUI.h). Past the low or high mark the strip lights up.

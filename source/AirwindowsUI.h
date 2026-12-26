@@ -342,6 +342,12 @@ struct AirwindowsMeter : public juce::Component
 
     std::array<float, dataPoints+2> barDev[3] = {}; float barNow[3] = {}; //the colour bars: the three above, slightly smoothed
     std::array<float, dataPoints+2> dataGrade{}; //the grade at each window (0 = none yet)
+    //WHERE THE GRADE IS HEADING (the arrow): now against about 10 seconds ago. It keeps its last direction and only turns once the grade has clearly turned
+    static constexpr int trendSpan = 234; //windows, about 10 s
+    std::array<float, trendSpan> trendLog{}; int trendCount = 0, gradeDir = 0; float gradeMove = 0.0f, gradeThen = 0.0f; bool gradeFast = false; //gradeFast: moved more than about 12% in those 10 seconds. gradeDir 1 = improving, -1 = dropping; gradeMove: 1 = just worth showing; gradeThen: the grade 10 s ago
+    //WHICH SECTION NEEDS WORK (the ring round the grade): the one furthest past its mark, and how many seconds each has been out
+    int needsWork = -1; float outFor[3] = {};
+    void updateGradeDot();
     std::array<float, dataPoints+2> dataBalance{}; float balanceNow = -1.0f; //how well balanced the music is around each window (higher = better, -1 = not known yet): his score for that moment alone, smoothed over about 2 seconds
     std::array<double, dataPoints+2> timeBar{}, timeSec{}; double clockSec = 0.0; //where the host was at each window: bars from the start of the song (-1 = not known), and seconds
     void pushTime(double bar, double sec) { //sec < 0: the host has no clock, so ours runs
@@ -385,7 +391,7 @@ struct AirwindowsMeter : public juce::Component
     }
 
     void resetArrays(){
-        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f;
+        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; gradeFast = false; needsWork = -1; for (float& f : outFor) f = 0.0f;
         for (int k = 0; k < 4; ++k) rangeLo[k] = rangeHi[k] = 0.0f;
         totalPackage = juce::String();
         bonusScore = juce::String();
