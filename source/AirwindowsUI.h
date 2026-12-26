@@ -174,6 +174,7 @@ struct AirwindowsMeter : public juce::Component
     //Meter 0.6.4 on: the grade is this number (1 best, not shown from 1000 up). scoreBar / scoreBarWidth: how strong each meter's score is right now (height 0-199) and
     //its black line (width), drawn at the moving line in the order tone, punch, detail; wideFlash: how well the three match right now (the glow behind them).
     double numberScore = 10000.0, wideFlash = 0.0; float scoreBar[3] = {}, scoreBarWidth[3] = {};
+    float traceRow[20] = {}, traceSpread = 0.0f; //Meter 0.6.6 on: how much of the score trace landed on each of the top bar's rows (1 = the busiest row), and how evenly it is spread (1 to 19)
     double scoreNub = 0.0; //Meter 0.5.9 on: the score as 0-1 (Chris draws it as a dot on the moving line); 0 before 0.5.9
     double cumulativeUp = 0.0000001, durationUp = 0.0000001; bool indicateUp = false; float animateUp = 64.0f; //Meter 0.6.0 on: steady score building (nub size, brightness, pulse)
     juce::String hintTextMore[3];
@@ -364,7 +365,7 @@ struct AirwindowsMeter : public juce::Component
         dataPosition = 0;
         totalPackage = juce::String();
         bonusScore = juce::String();
-        numberScore = 10000.0; wideFlash = 0.0;
+        numberScore = 10000.0; wideFlash = 0.0; traceSpread = 0.0f; for (float& r : traceRow) r = 0.0f;
         for (int k = 0; k < 3; ++k) {scoreBar[k] = 0.0f; scoreBarWidth[k] = 0.0f;}
         for (int hint = 0; hint < 3; ++hint) {
             hintText[hint] = juce::String();

@@ -12,6 +12,7 @@ struct Graphics {
     template <typename... T> void drawText(T...) {}
     template <typename... T> void fillEllipse(T...) {}   // Meter 0.5.9's score nub
     template <typename... T> void drawEllipse(T...) {}
+    template <typename... T> void drawRect(T...) {}      // Meter 0.6.6's colour bar cursor
     template <typename... T> void drawFittedText(T...) {}
     template <typename... T> void drawImage(T...) {}
     template <typename... T> void drawImageWithin(T...) {}

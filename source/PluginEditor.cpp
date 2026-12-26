@@ -124,11 +124,7 @@ void PluginEditor::resized()
     meter.displayWidth = (int)area.getWidth();
     meter.displayHeight = (int)area.getHeight(); //meter-only display
     meter.setBounds(area);
-    //Chris's meter underneath is the same size as yours, so it scores the same number of windows on screen as his plugin would
-    chrisMeter.w = chrisMeter.displayWidth = meter.displayWidth;
-    chrisMeter.h = chrisMeter.displayHeight = meter.displayHeight;
-    chrisTunedMeter.w = chrisTunedMeter.displayWidth = meter.displayWidth;
-    chrisTunedMeter.h = chrisTunedMeter.displayHeight = meter.displayHeight;
+    //(Chris's meter underneath does not follow: see resetChris)
 }
 
 void PluginEditor::sliderValueChanged(juce::Slider *s) {}                           //there are no sliders
@@ -150,13 +146,13 @@ void PluginEditor::updatePluginSize() {
 //Chris's meter, as his plugin starts it
 void PluginEditor::resetChris()
 {
-    chrisMeter.w = chrisMeter.displayWidth = meter.displayWidth;
-    chrisMeter.h = chrisMeter.displayHeight = meter.displayHeight;
+    //His scoring always runs at his default window size (the meter area is 1058 x 698), as in the Analyser: his code goes over the history that fits on screen,
+    //and from Meter 0.6.6 that history is part of the grade, so at your window's size the number would change with the width of the window.
+    chrisMeter.w = chrisMeter.displayWidth = 1058; chrisMeter.h = chrisMeter.displayHeight = 698;
     chrisMeter.pluginColour = airwindowsLookAndFeel.defaultColour;
     chrisMeter.resetArrays();
     chrisMeter.outputR = 10.0; chrisMeter.outputG = 10.0; chrisMeter.outputB = 10.0;
-    chrisTunedMeter.w = chrisTunedMeter.displayWidth = meter.displayWidth;
-    chrisTunedMeter.h = chrisTunedMeter.displayHeight = meter.displayHeight;
+    chrisTunedMeter.w = chrisTunedMeter.displayWidth = 1058; chrisTunedMeter.h = chrisTunedMeter.displayHeight = 698;
     chrisTunedMeter.pluginColour = airwindowsLookAndFeel.defaultColour;
     chrisTunedMeter.resetArrays();
     for (auto& b : chrisTunedMeter.mdHitPrev) b = false;
@@ -183,9 +179,13 @@ template <typename M> void PluginEditor::takeScores(const M& c)
             meter.wideFlash = c.wideFlash;
             meter.scoreBar[0] = c.bassBar; meter.scoreBar[1] = c.peakBar; meter.scoreBar[2] = c.slewBar; //his paint has already turned these into heights, 0-199
             meter.scoreBarWidth[0] = c.bassBarWidth; meter.scoreBarWidth[1] = c.peakBarWidth; meter.scoreBarWidth[2] = c.slewBarWidth;
-        }
+        } else meter.backK[meter.dataPosition] = 0.0f; //(and not whatever was drawn here a screen ago)
     } else { //up to 0.6.3: number and letters
         meter.totalPackage = c.totalPackage; meter.authority = c.authority; meter.power = c.power; meter.detail = c.detail;
+    }
+    if constexpr (requires { c.barBins; }) { //Meter 0.6.6 on: where the score trace has been landing on the top bar (an even spread improves the grade)
+        for (int k = 0; k < 20; ++k) meter.traceRow[k] = c.highestDotWeight > 0.0f ? c.barBins[(size_t)k]/c.highestDotWeight : 0.0f;
+        meter.traceSpread = c.highestDotWeight > 0.0f ? c.totalDotWeight/c.highestDotWeight : 0.0f;
     }
     if constexpr (requires { c.scoreNub; }) meter.scoreNub = c.scoreNub; //Meter 0.5.9 on: how far into the score zone (0-1), drawn as a dot on the moving line
     if constexpr (requires { c.cumulativeUp; }) { //Meter 0.6.0 on: how steadily the score builds (the "+" and the nub's size and brightness), and the nub's pulse

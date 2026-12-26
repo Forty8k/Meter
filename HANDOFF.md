@@ -4,7 +4,15 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 24 Dec 2026, level matching on by default (Opus 5.6), his request
+## LATEST: 26 Dec 2026, Meter 0.6.6 (d4f40fd, tag v0.6.6), Opus 5.6
+- chris/0.6.6-d4f40fd added, Current.h on 0.6.6, kChrisVersion 606, VERSION 0.6.6. His audio code is the same as 0.6.5; scoring and visuals changed:
+  the score is divided by how evenly the score trace is spread over the top bar's 19 rows (`barBins`), numbers run higher, fades cost less.
+- His new cursor on the top bar is drawn from `traceRow` / `traceSpread` (takeScores): wider = more even = better. The unplayed top bar stays meterDARK's grey (his is white now).
+- His scoring now runs at a FIXED 1058 x 698 (resetChris), not at your window's size: from 0.6.6 the history on screen is part of the grade, so window width leaked into the number
+  (79 against 84 for one test). His own plugin also moves with extra redraws, because each paint adds the whole history again; here it runs once per window, so it can not.
+- Checked off screen: same grade from 0 to -30 dB (within 1), at five window sizes and after 300 extra redraws; dynamic 17, squashed 84; the Analyser gives the same on the same files.
+
+## 24 Dec 2026, level matching on by default (Opus 5.6), his request
 - He looks for BLUE (balanced) dots and wants the same verdict at any volume. Before: grade AND dot colours moved with level (a squashed test signal could be turned down to a better grade).
 - `source/LevelMatch.h` (identical copy in the Analyser): ceiling hold 8 s, 20 s release, target -1 dBFS, gain 0.1 to 100 (+40 dB). Works on FINISHED WINDOWS in PluginEditor::idle
   (collected in `window` until INCREMENT, scaled, then dispatched to his two meters). The old mix gain was applied to the AUDIO in 64-sample steps, which made false slews; that code and
@@ -43,7 +51,7 @@ never merge into `main`, never hand-edit generated files.
 - Every new setting: 0 / off = stock Chris, except the 96 kHz rate and level matching, which are on by default (his choice).
 
 ## meterDARK (plugin) - what it is now
-- Skin over Chris's Meter 0.6.5 (0.5.5 to 0.6.3 also kept; `python3 tools/make_chris_layer.py <id>` picks another): dark mode with correct colours (including 0.5.6's new lines),
+- Skin over Chris's Meter 0.6.6 (0.5.5 to 0.6.5 also kept; `python3 tools/make_chris_layer.py <id>` picks another): dark mode with correct colours (including 0.5.6's new lines),
   per-meter tone bars with coloured playheads, legend on the main tone bar, display-only peak and slew trims (0 to -24 dB, never touch scoring).
 - Fixed: grades depended on window size -> scoring always runs at the default 1058x698 meter area, off screen.
 - Fixed: identical audio at different sample rates graded differently (Chris's slew = sample step x rate, peak = highest sample).

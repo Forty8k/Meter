@@ -585,7 +585,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         g.fillRect((float)(count)-0.25f, 0.0f, 1.5f, 19.5f*vS); //top bar
         if (numberOnly && backK[count] > 0.004f) { //his score trace on the top bar: darker = more score earned in that moment, higher = stronger meters
             g.setColour(juce::Colours::black); g.setOpacity(fmin(backK[count], 1.0f));
-            g.fillRect((float)(count)-0.25f, fmin(fmax(backP[count]-backB[count], 0.0f), 18.0f)*vS, 1.5f, (1.0f+backB[count])*vS);
+            g.fillRect((float)(count)-0.25f, fmin(fmax(backP[count]-backK[count], 0.0f), 18.0f)*vS, 1.5f, (1.0f+backK[count])*vS);
             g.setOpacity(1.0f);
         }
         
@@ -660,6 +660,18 @@ void AirwindowsMeter::paint(juce::Graphics &g)
         }
     }
     
+    if (chrisVersion >= 606 && traceSpread > 0.0f && dataPosition > 0) { //HIS CURSOR (0.6.6 on) on the top bar: dark rows = where the score trace has been landing, wider = more evenly
+        //spread, which improves the grade. Drawn before the grade, so the number can always be read.
+        const float root = fmin(traceSpread, sqrt(47.8f*vS)), wide = root*root, left = (float)dataPosition-(wide*0.5f); //(his shape: 2.39 to 1 at its widest)
+        g.setColour(juce::Colours::white.withAlpha(0.8f));
+        g.fillRect(left, 0.0f, wide, 20.0f*vS);
+        for (int row = 1; row < 20; ++row) {
+            g.setColour(juce::Colours::black.withAlpha((float)fmin(fmax(sin(traceRow[row]), 0.0), 1.0)));
+            g.fillRect(left, (float)row*vS, wide, vS);
+        }
+        g.setColour(juce::Colours::black);
+        g.drawRect(left, 0.0f, wide, 20.0f*vS, 1.0f);
+    }
     const juce::String scoreStr = (numberOnly ? bonusScore : bonusScore+totalPackage+authority+power+detail) + ((gradeTuned || levelMode != 0) && !(numberOnly && bonusScore.isEmpty()) ? "*" : ""); //* = this grade is not exactly Chris's stock grade: the Detail decay / fill gate are in the scoring (grade ticked), or a level mode is on. The anchor-rate conversion never counts (it is always on, as a fix), nor do the hint settings.
     float scaleFont = (sqrt(vS*64.0f)*1.618f);
     if (scaleFont > 10.0f) {
@@ -997,7 +1009,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     }
     
     g.setColour(juce::Colours::grey);
-    g.fillRect((int)dataPosition, 0, 1, (int)(599.0f*vS)); //the moving line
+    { const int from = chrisVersion >= 606 ? (int)(20.0f*vS) : 0; g.fillRect((int)dataPosition, from, 1, (int)(599.0f*vS)-from); } //the moving line (from 0.6.6 his cursor marks the spot on the top bar)
     if (textStrips && dark) { //where the moving line crosses each text strip it takes that meter's color (green low end, blue dynamics, red detail)
         for (int sec = 0; sec < 3; ++sec) {
             const int stripFrom = (int)((sec == 0 ? 21.0f : 200.0f*(float)sec + 2.0f) * vS);
