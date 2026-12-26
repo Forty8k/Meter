@@ -1,7 +1,7 @@
 # meterDARK + meterDARK Analyser: handoff
 
 ## LATEST: 26 Dec 2026 (evening), first feedback on the new layout + hintLAB for the new swing bars (Opus 5.6)
-- NOT BUILT YET when this was written: he had not said go. Commits are local until then.
+- Built on 26 Dec, late evening, on his go.
 - Plugin: colour bars look like the Analyser's (dark, lit in the section's colour while ahead; folded = tinted line on top). The grey-for-behind idea is dropped: he read it as a fault.
 - Rate and level are fixed: always 96 kHz, always level-matched. No controls; tune 13-16 are retired (ignored in old projects). His screenshot had "level original" clicked by accident.
 - The line on the balance bar is no longer the grade. The grade is Chris's running total since play: it opens flattering and settles worse (90 to 190 on looped music) so the line always fell.
@@ -11,6 +11,8 @@
   (moveRange, dynRangeDb, tiltGain, tiltCentre), then balance and ends from pooled playing time. CLI: --fit-hints. Overview label tone -> foundation.
 - Later the same evening: "jittery" is now "busy" (he: many tracks that scored jittery were just good and energetic). Factory moveRange 16 -> 44, distances .35: measured on his Noisia screenshot, whose drop strays
   about 25 (a wide cloud, 35 Hz to 1 kHz) and must read as balanced; one held note still reads static. Preset / project version 14 restarts tune0/1/9. Saved rate / level values are reset to the ones in use on load.
+- Grade dot (`updateGradeDot`): the arrow never disappears (now against 10 s ago, keeps its last direction, dim when steady, two when it moved over 12%); its threshold shrinks as the running total slows.
+  The ring = the section furthest past its mark (red detail, blue punch, green foundation, white = balanced), full thickness after 20 s out, draining three times as fast. His idea.
 - On his Noisia track (loud drum and bass) all three readings sat at the end of their scale with the factory numbers: that is what fitHints is for. Factory numbers still come from test songs.
 
 ## 21 Oct 2026, the fix round of PLAN-NEXT.md built by Sonnet (branch `analyser`, plugin untouched, nothing merged into main)
