@@ -13,8 +13,8 @@ const std::vector<HintParam>& hintParams()
     static const std::vector<HintParam> p = {
         //---- where each hint switches on (the plugin's tune settings)
         {"tune9",  "foundation",     "balance point",     "",    0.02, 0.98, 0.50, 2, "the foundation reading that counts as balanced"},
-        {"tune0",  "foundation",     "static distance",     "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as static"},
-        {"tune1",  "foundation",     "jittery distance",     "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as jittery"},
+        {"tune0",  "foundation",     "static distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as static"},
+        {"tune1",  "foundation",     "busy distance",     "",    0.02, 0.98, 0.35, 2, "how far above the balance point counts as busy"},
         {"tune11", "punch",    "balance point",     "",    0.02, 0.98, 0.50, 2, "the punch reading that counts as balanced"},
         {"tune2",  "punch",    "dynamic distance", "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dynamic"},
         {"tune3",  "punch",    "squashed distance", "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as squashed"},
@@ -25,7 +25,7 @@ const std::vector<HintParam>& hintParams()
         {"tune7",  "detail",   "fill gate",         "",    0.00, 0.98, 0.00, 2, "a lone bright window counts for less, more so the higher it sits (0 = stock)"},
         {"tune8",  "all",      "hint speed",        "",    0.00, 0.98, 0.10, 2, "how fast every reading follows the music"},
         //---- what shapes the readings (constants in the plugin's code)
-        {"moveRange", "foundation", "movement range",   "",    2,    96,   16,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully jittery"},
+        {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully busy"},
         {"refOffsetDb",  "detail",   "reference above mean", " dB", 0,  12,   4.5,  1, "where Detail's level reference sits above the mean peak"},
         {"refTarget",    "detail",   "reference target",   "",    100,  200,  170,  0, "the level the reference is brought to (170 = about -1.5 dB)"},
         {"fMax",         "detail",   "level boost limit",  "x",   1,    40,   16,   1, "the most a quiet track is boosted to read like a loud one in Detail (4 = +24 dB, 16 = +48 dB)"},
@@ -97,7 +97,7 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
         const float psL = (dataPL*64.0f)/(std::fabs(peakL*0.945433426957143f - slewL) + 6.18033988749894f);
         const float psR = (dataPR*64.0f)/(std::fabs(peakR*0.945433426957143f - slewR) + 6.18033988749894f);
         const float avgRate = 0.01f + 0.07f*tune8;
-        //FOUNDATION (static <-> jittery) and PUNCH (the plugin's maths, constants from the settings)
+        //FOUNDATION (static <-> busy) and PUNCH (the plugin's maths, constants from the settings)
         const float topPeakM = std::fmax(peakL, peakR);
         if (topPeakM > 8.0f) {
             if (topPeakM > massCeil) massCeil += (topPeakM - massCeil)*ceilRise; else massCeil -= (massCeil - topPeakM)*ceilFall;
@@ -109,7 +109,7 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
                 const float bassNow = 0.5f*(bassL + bassR);
                 if (!moveInit) {moveMean = bassNow; moveInit = true;}
                 const float stray = std::fabs(bassNow - moveMean);
-                moveNum += (winWeight*std::fmin(stray, 1.5f*moveRange) - moveNum)*avgRate; //(capped: one leap to a new section is not jitter)
+                moveNum += (winWeight*std::fmin(stray, 1.5f*moveRange) - moveNum)*avgRate; //(capped: one leap to a new section is not a busy low end)
                 moveDen += (winWeight - moveDen)*avgRate;
                 moveLow += ((bassNow > 95.0f ? winWeight : 0.0f) - moveLow)*avgRate; //the share of windows with a low end at all
                 moveMean += (bassNow - moveMean)*followRate*(stray > moveRange ? 3.0f : 1.0f);
@@ -317,7 +317,7 @@ std::string levelTestReport(const std::vector<LevelTestRow>& rows)
     out += b;
     snprintf(b, sizeof b, "%-8s %-21s %-48s %s\n", "level", "readings (0-1)", "share of time each side lights (0-1)", "audible");
     out += b;
-    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "static", "jitter", "dynam", "squash", "dull", "bright", "share");
+    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "static", "busy", "dynam", "squash", "dull", "bright", "share");
     out += b;
     for (auto& r : rows) {
         snprintf(b, sizeof b, "%+5.0f dB %6.3f %6.3f %6.3f  %7.3f %7.3f %7.3f %7.3f %7.3f %7.3f  %5.2f\n", r.db, r.readingAbs[0], r.readingAbs[1], r.readingAbs[2],

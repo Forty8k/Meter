@@ -1,5 +1,5 @@
 // meterDARK Analyser: the LAB tab (included by MainGui.cpp, inside its anonymous namespace).
-//  Hints   - meterDARK's three swing bars (static/jittery, dynamic/squashed, dull/bright), simulated across the whole library as you move
+//  Hints   - meterDARK's three swing bars (static/busy, dynamic/squashed, dull/bright), simulated across the whole library as you move
 //            the settings. Shows where each track's readings sit and how often each hint would show. Export sends the
 //            settings to meterDARK.
 //  Scoring - an experimental copy of the newest original Meter's scoring with its constants as settings. Re-score the
@@ -405,7 +405,7 @@ private:
         if (fitNote.isNotEmpty()) t = fitNote + "   " + t;
         status.setText(t + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()), juce::dontSendNotification);
     }
-    static constexpr const char* kSwing[3][3] = {{"foundation", "static", "jittery"}, {"punch", "dynamic", "squashed"}, {"detail", "dull", "bright"}};
+    static constexpr const char* kSwing[3][3] = {{"foundation", "static", "busy"}, {"punch", "dynamic", "squashed"}, {"detail", "dull", "bright"}};
     static constexpr const char* kMarks[3][3] = {{"tune0", "tune9", "tune1"}, {"tune2", "tune11", "tune3"}, {"tune4", "tune18", "tune5"}}; //low distance, balance point, high distance
     juce::String fitNote;
     //The scale, balance point and ends of all three swing bars, from the tracks in the list (see mdark::fitHints)
@@ -436,7 +436,7 @@ private:
 
     void exportToMeter() {
         //1. the constants, for meterDARK to read (lab-tuning.xml). 2. the trigger settings, into meterDARK's saved default preset (defaults.xml)
-        const int pluginVersion = 13; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
+        const int pluginVersion = 14; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
         const juce::File dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK");
         dir.createDirectory();
 
@@ -457,7 +457,7 @@ private:
         lab.setAttribute("exported", juce::Time::getCurrentTime().toISO8601(true));
         const bool ok1 = lab.writeTo(dir.getChildFile("lab-tuning.xml"));
 
-        //The default preset. meterDARK steps an older file forward when it loads it (version 13 shows the swing bars), so a file we change is written in the current form.
+        //The default preset. meterDARK steps an older file forward when it loads it (version 14 shows the swing bars), so a file we change is written in the current form.
         const juce::File defaults = dir.getChildFile("defaults.xml");
         std::unique_ptr<juce::XmlElement> d(juce::XmlDocument::parse(defaults));
         bool replacedOld = false;
@@ -466,7 +466,7 @@ private:
             const int oldVer = d->getIntAttribute("ver", 1);
             if (oldVer < 7) {d = std::make_unique<juce::XmlElement>("meterdefaults"); replacedOld = true;} //too old to carry forward: start from the factory preset (the old file is kept)
             else {
-                if (oldVer < 13) d->setAttribute("tune17", 0.0); //the swing bars show
+                if (oldVer < 14) d->setAttribute("tune17", 0.0); //the swing bars show
             }
         } else d = std::make_unique<juce::XmlElement>("meterdefaults");
         d->setAttribute("ver", pluginVersion);
@@ -665,7 +665,7 @@ private:
             settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(r->slider);
         };
         if (mode == 0) {
-            const char* groups[4][2] = {{"foundation", "FOUNDATION  (static / jittery)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (dull / bright)"}, {"all", "ALL THREE"}};
+            const char* groups[4][2] = {{"foundation", "FOUNDATION  (static / busy)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (dull / bright)"}, {"all", "ALL THREE"}};
             //the settings meterDARK shows (its "tuneN" settings) come first; the constants inside its code, which it has no controls for, sit behind ADVANCED
             for (auto& g : groups) {
                 addHeader(g[1]);
@@ -746,7 +746,7 @@ private:
             auto& h = owner->table.getHeader();
             h.removeAllColumns();
             if (m == 0) {
-                const char* c[] = {"Track", "Grade", "Foundation", "Static %", "Jittery %", "Punch", "Dynamic %", "Squashed %", "Detail", "Dull %", "Bright %"};
+                const char* c[] = {"Track", "Grade", "Foundation", "Static %", "Busy %", "Punch", "Dynamic %", "Squashed %", "Detail", "Dull %", "Bright %"};
                 for (int i = 0; i < 11; ++i) h.addColumn(c[i], i + 1, i == 0 ? 240 : (i == 1 ? 70 : 82), 30, 600, juce::TableHeaderComponent::defaultFlags);
             } else {
                 const char* c[] = {"Track", "Original grade", "Lab grade", "Original rank", "Lab rank", "Moved"};

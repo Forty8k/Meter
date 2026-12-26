@@ -132,7 +132,7 @@ The gradeLAB tab
 The hintLAB tab  (this was called the Lab; its "Original scoring" part will move to a gradeLAB tab later)
   An experiment space. Nothing in it changes the Library's real grades.
   Click a track in the list: its dot in the top strips is drawn big, green if that gauge is inside the balanced zone, red if it would trigger a hint.
-  It works on meterDARK's three swing bars: FOUNDATION (static / jittery), PUNCH (dynamic / squashed) and DETAIL (dull / bright), worked out over your whole library.
+  It works on meterDARK's three swing bars: FOUNDATION (static / busy), PUNCH (dynamic / squashed) and DETAIL (dull / bright), worked out over your whole library.
   Setting meterDARK from your library, three steps:
     1. Choose the tracks with the Library's filters (a genre, say), or leave them off to use everything.
     2. "Set from my library", with the share next to it: 15% each side means the outer 15% of the playing time lights up each end. It sets the scale of each reading, the balance

@@ -1,4 +1,4 @@
-// meterDARK Analyser: hintLAB's simulation of meterDARK's three swing bars (foundation static/jittery, punch dynamic/squashed, detail dull/bright).
+// meterDARK Analyser: hintLAB's simulation of meterDARK's three swing bars (foundation static/busy, punch dynamic/squashed, detail dull/bright).
 // It is the plugin's own hint maths (AirwindowsUI.cpp scoreColumn + updateHints), run over the window data stored
 // in the library, with every constant that shapes the readings turned into a setting.
 // With every setting at its default it reads exactly as the plugin does. KEEP THE TWO IN STEP: a change to one is a change to both.
@@ -30,8 +30,8 @@ struct HintSettings {
 };
 
 struct HintTrackResult {
-    double reading[3] = {};     // average readings over the audible windows (0-1): foundation (0 = static, 1 = jittery), punch (0 = dynamic, 1 = squashed), detail (0 = dull, 1 = bright)
-    double under[3] = {}, over[3] = {}; // share of the audible time each swing bar lights up on its left (static, dynamic, dull) and on its right (jittery, squashed, bright)
+    double reading[3] = {};     // average readings over the audible windows (0-1): foundation (0 = static, 1 = busy), punch (0 = dynamic, 1 = squashed), detail (0 = dull, 1 = bright)
+    double under[3] = {}, over[3] = {}; // share of the audible time each swing bar lights up on its left (static, dynamic, dull) and on its right (busy, squashed, bright)
     static constexpr int bins = 200;
     std::vector<float> spread[3];       // where each reading spends the audible time: the share in each of `bins` steps from 0 to 1 (empty when nothing is audible)
     int windows = 0, audible = 0;
@@ -59,7 +59,7 @@ struct LevelTestRow {
     double db = 0;
     double reading[3] = {};      // mean shift of the foundation, punch and detail readings from the 0 dB result (signed)
     double readingAbs[3] = {};   // mean size of the shift
-    double on[6] = {};           // mean shift of the share of time each hint shows (static, jittery, dynamic, squashed, dull, bright), signed
+    double on[6] = {};           // mean shift of the share of time each hint shows (static, busy, dynamic, squashed, dull, bright), signed
     double onAbs[6] = {};        // mean size of that shift
     double audible = 0;          // mean share of the windows counted as audible
     int tracks = 0;
