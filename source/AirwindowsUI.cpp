@@ -183,7 +183,8 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
         }
         //the grade's own history (0 = none yet), and the balance of the moment. The grade is a running total since you pressed play: it starts flattering and settles, so it is no picture of now.
         dataGrade[col] = dataGrade[col+1] = (clockSec > 3.0 && std::isfinite(numberScore) && numberScore > 0.0) ? (float)fmin(numberScore, 1.0e6) : 0.0f;
-        if (backK[col] > 0.0f && std::isfinite(backK[col])) {const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
+        if (clockSec > 6.0 && backK[col] > 0.0f && std::isfinite(backK[col])) { //(his meter needs a few seconds to settle after the start, and flatters until then)
+            const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
         dataBalance[col] = dataBalance[col+1] = balanceNow;
         updateGradeDot();
         //(the grades and the tone colour come from Chris's own meter, run once per window underneath: see PluginEditor::idle)

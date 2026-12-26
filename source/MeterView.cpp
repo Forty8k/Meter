@@ -116,9 +116,9 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         g.setColour(juce::Colour(200, 205, 215)); g.fillPath(p);
     };
     //a line's height range on a colour bar: its own recent range with some air around it, eased so it never jumps
-    auto easeRange = [&](int k, std::vector<float>& v, float air) {
+    auto easeRange = [&](int k, std::vector<float>& v, float air, size_t cut = 50) { //leaves out the outer 1/cut at each end
         if (v.empty()) return;
-        const size_t a = v.size()/50, b = v.size() - 1 - a;
+        const size_t a = v.size()/cut, b = v.size() - 1 - a;
         std::nth_element(v.begin(), v.begin() + (long)a, v.end()); const float lo = v[a] - air;
         std::nth_element(v.begin(), v.begin() + (long)b, v.end()); const float hi = v[b] + air;
         if (rangeHi[k] <= rangeLo[k]) {rangeLo[k] = lo; rangeHi[k] = hi;}
@@ -153,7 +153,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     {
         std::vector<float> trace((size_t)cols, NAN), seen;
         for (int c = 0; c < cols; ++c) if (!blank(c) && dataBalance[(size_t)c] >= 0.0f) {trace[(size_t)c] = -dataBalance[(size_t)c]; seen.push_back(trace[(size_t)c]);}
-        easeRange(0, seen, 0.06f);
+        easeRange(0, seen, 0.06f, 14);
         drawTrace(0, trace, l.balY, l.balH, traceThick, juce::Colour(16, 18, 24));
         g.setColour(kPanel); g.fillRect(2, l.balY, x0 - 2, l.balH);
         const float cy = (float)l.balY + (float)l.balH*0.5f;
