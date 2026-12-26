@@ -8,7 +8,6 @@
 
 namespace {
 const juce::Colour kBack(14, 16, 20), kPanel(30, 33, 40), kPanelDark(24, 27, 33), kRail(36, 40, 48), kGrid(48, 52, 62), kEdge(120, 126, 140), kText(235, 238, 245), kSoft(190, 196, 208), kYellow(255, 225, 40);
-const juce::Colour kUp(120, 225, 150), kDown(255, 95, 85);
 const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 110, 255), juce::Colour(255, 70, 60)};
 const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
 const char* const kName[3] = {"foundation", "punch", "detail"};
@@ -205,6 +204,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
                 struct Extra {int id; juce::String t;}; std::vector<Extra> extra;
                 if (k == 0) extra = {{8, "speed " + num(tune[8])}};
                 if (k == 2) extra = {{12, juce::String(tune[12] > 0.5f ? "[x]" : "[ ]") + " grade"}, {7, "gate " + num(tune[7])}, {6, "decay " + num(tune[6])}};
+                if (k == 2 && tune[12] < 0.5f) extra.resize(1); //the gate and decay only do something to the grade
                 const float room = (float)x1 - (mid + half) - fs*0.6f, each = lesser(room/3.0f, fs*6.6f);
                 for (size_t i = 0; i < extra.size(); ++i) {
                     const float ex = (float)x1 - fs*0.4f - each*(float)(extra.size() - i);
@@ -217,7 +217,21 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             if (blank(c)) continue;
             g.setColour(kBarDark.interpolatedWith(kGlow[k], lesser(greater(barDev[k][(size_t)c], 0.0f)*2.0f, 0.9f)*0.78f)); g.fillRect(x0 + c, s.barY, 1, s.barH);
         }
-        if (!s.open) { //folded: the section's line rides on its colour bar instead
+        if (!s.open && k != 1) { //folded: the history of the swing bar itself, on the bar's own scale. Middle = balanced, the faint lines = where the strip lights up
+            const float pad = 3.0f, mid = (float)s.barY + (float)s.barH*0.5f, half = (float)s.barH*0.5f - pad;
+            auto Y = [&](float off) {return mid - juce::jlimit(-0.5f, 0.5f, off)*2.0f*half;};
+            g.setColour(juce::Colours::white.withAlpha(0.20f)); g.fillRect((float)x0, mid - 0.5f, (float)w, 1.0f);
+            g.setColour(kYellow.withAlpha(0.28f)); for (float off : {-tune[kTune[k][0]], tune[kTune[k][2]]}) g.fillRect((float)x0, Y(off) - 0.5f, (float)w, 1.0f);
+            juce::Path p; bool on = false;
+            for (int c = 0; c < cols; ++c) {
+                if (c == pos || blank(c)) {on = false; continue;}
+                const float yy = Y(readHist[k][(size_t)c] - tune[kTune[k][1]]), xx = (float)(x0 + c) + 0.5f;
+                if (on) p.lineTo(xx, yy); else p.startNewSubPath(xx, yy);
+                on = true;
+            }
+            g.setColour(kTrace[k]); g.strokePath(p, juce::PathStrokeType(traceThick));
+        }
+        if (!s.open && k == 1) {
             std::vector<float> raw((size_t)cols, NAN), trace((size_t)cols, NAN), seen;
             for (int c = 0; c < cols; ++c) if (view[(size_t)c].hasLine[k] && dataPL[(size_t)c] + dataPR[(size_t)c] > 0.0f) raw[(size_t)c] = view[(size_t)c].lineY[k];
             for (int c = 0; c < cols; ++c) if (std::isfinite(raw[(size_t)c])) {
@@ -352,10 +366,10 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         g.setColour(kPanel); g.fillRect(x0 + pos - 2, s.barY, 5, s.barH); g.setColour(kSection[k]); g.fillRect(x0 + pos - 1, s.barY, 3, s.barH);
     }
 
-    //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The arrow = where it is heading (green up = improving, red down = dropping; bright while it moves, dim when
-    //steady, two = moving fast); the tail reaches back to where it was about 10 seconds ago. The ring = the section that needs work, thicker the longer it has been out; white = all three in balance.
+    //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The ring's colour = the section that needs work (white = all three in balance), thicker the longer it has
+    //been out. It grows a point towards where the grade is heading, and the tail reaches back to where it was about 10 seconds ago.
     {
-        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.7f, r = fs*1.42f, top = 2.0f + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
+        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, top = 2.0f + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
         const float end = (float)l.footY - markers - r - arrows;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
@@ -365,25 +379,26 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             text(juce::String(q), gx + fs*0.75f, Y(q) - fs*0.7f, fs*2.0f, fs*1.4f, juce::Justification::centredLeft, juce::Colour(140, 146, 160), fs*0.82f);
         }
         const double now = dataGrade[(size_t)((pos + cols - 1)%cols)]; const float x = gx + gw - r - fs*0.3f, y = now > 0.0 ? Y(now) : end;
-        const juce::Colour way = (gradeDir > 0 ? kUp : kDown).withAlpha(gradeMove > 1.0f ? 1.0f : 0.4f);
+        //ONE SHAPE: the ring grows a point towards where the grade is heading; the point is longer the faster it moves, and never quite goes away
+        const float out = needsWork >= 0 ? outFor[needsWork] : 0.0f, ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
+        const juce::Colour rc = now <= 0.0 ? kEdge : (needsWork >= 0 ? kSection[needsWork] : juce::Colours::white);
+        juce::Path shape; shape.addEllipse(x - r, y - r, r*2.0f, r*2.0f);
         if (now > 0.0 && gradeDir != 0) {
             const float then = Y(gradeThen), sgn = gradeDir > 0 ? -1.0f : 1.0f;
-            g.setColour(way.withMultipliedAlpha(0.45f)); g.fillRoundedRectangle(x - fs*0.35f, lesser(y, then), fs*0.7f, std::fabs(y - then), fs*0.35f);
-            for (int i = 0; i < (gradeFast ? 2 : 1); ++i) {
-                const float foot = y + sgn*(r + fs*(0.3f + 1.05f*(float)i)); juce::Path p; p.addTriangle(x - fs*1.25f, foot, x + fs*1.25f, foot, x, foot + sgn*fs*1.3f);
-                g.setColour(kPanel); g.strokePath(p, juce::PathStrokeType(2.0f)); g.setColour(way); g.fillPath(p);
-            }
+            g.setColour(rc.withAlpha(0.35f)); g.fillRoundedRectangle(x - fs*0.35f, lesser(y, then), fs*0.7f, std::fabs(y - then), fs*0.35f);
+            const float reach = r*(1.38f + 0.82f*lesser(gradeMove/5.0f, 1.0f)), co = r/reach, si = std::sqrt(1.0f - co*co); //tangent lines from the tip to the circle
+            juce::Path tip; const float ty = y + sgn*r*co; tip.startNewSubPath(x - r*si, ty); tip.lineTo(x, y + sgn*reach); tip.lineTo(x + r*si, ty); tip.closeSubPath(); g.setColour(rc); g.fillPath(tip); //(drawn apart from the circle, so they always join whichever way it points)
+            if (sgn < 0.0f) {shape.clear(); juce::Path e; e.addEllipse(x - r, y - r, r*2.0f, r*2.0f); g.setColour(rc); g.fillPath(e); g.fillPath(tip);}
         }
-        const float out = needsWork >= 0 ? outFor[needsWork] : 0.0f, ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
-        g.setColour(kBack); g.fillEllipse(x - r, y - r, r*2.0f, r*2.0f);
-        g.setColour(now <= 0.0 ? kEdge : (needsWork >= 0 ? kSection[needsWork] : juce::Colours::white)); g.drawEllipse(x - r + ring*0.5f, y - r + ring*0.5f, r*2.0f - ring, r*2.0f - ring, ring);
+        g.setColour(rc); g.fillPath(shape);
+        g.setColour(kBack); g.fillEllipse(x - r + ring, y - r + ring, (r - ring)*2.0f, (r - ring)*2.0f);
         const juce::String n = now <= 0.0 ? juce::String("-") : (now < 1000.0 ? juce::String((int)now) : juce::String("999+"));
         text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colours::white : kSoft, n.length() > 3 ? fs*0.68f : (n.length() > 2 ? fs*0.88f : fs*1.15f), true);
         //under it: the lab markers (yellow = settings from the Analyser in use, a click switches them off here) and "tune"
         float my = (float)l.footY - markers;
         auto marker = [&](const juce::String& t, juce::Colour col, int id) {text(t, gx + 2.0f, my, gw - 4.0f, fs*1.4f, juce::Justification::centred, col, fs*0.85f); if (id >= 0) hit((int)gx, (int)my, (int)gw, (int)(fs*1.5f), id); my += fs*1.5f;};
         const juce::Colour dim = kSoft.withAlpha(0.45f);
-        if (lab.fromFile || (hintLabDisabled && hintLabFile)) marker(hintLabDisabled ? "hintLAB off" : "hintLAB", hintLabDisabled ? dim : kYellow, hitHintLab);
+        if (lab.fromFile || (hintLabDisabled && hintLabFile)) marker(hintLabDisabled ? "hintLAB off" : (juce::Time::getMillisecondCounter() - labSyncedAtMs < 4000u ? "synced" : "hintLAB"), hintLabDisabled ? dim : kYellow, hitHintLab);
         if (gradeLabState != 0) marker(gradeLabState == 1 ? "gradeLAB" : (gradeLabState == 2 ? "gradeLAB off" : "gradeLAB (old)"), gradeLabState == 1 ? kYellow : dim, gradeLabState != 3 ? (int)hitGradeLab : -1);
         marker("tune", kSoft.withAlpha(tuneOpen ? 1.0f : 0.6f), hitTune);
     }

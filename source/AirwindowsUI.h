@@ -230,13 +230,11 @@ struct AirwindowsMeter : public juce::Component
     //light / headroom / dark, 1 = the "less" hint heavy / squashed / bright). Saved with the project, defaults are the calibrated values.
     //FOUNDATION (static <-> busy): one reading (0-1) on one gauge with three points: tune[9] = the balance point, tune[0] = how far BELOW it counts as static,
     //tune[1] = how far ABOVE it counts as busy. The reading is how much the low end moves about, see scoreColumn. (tune[10] is retired and unused.)
-    //DARK <-> BRIGHT: the same kind of gauge: tune[18] = the balance point, tune[4] = how far BELOW it counts as dark, tune[5] = how far ABOVE it counts as bright.
-    //The reading is the bright (red) share minus the dark (green) share of the recent windows, 0.5 = balanced. A shade behind the needle shows how much of the time is not neutral.
+    //DETAIL (dull <-> bright): the same kind of gauge: tune[18] = the balance point, tune[4] = how far BELOW it counts as dull, tune[5] = how far ABOVE it counts as bright.
+    //The reading is how bright the sound is for how loud it is, see scoreColumn.
     //tune[8] = hint speed: how fast all the hint averages rise and fall (rate = 0.01 + 0.07*value)
-    //tune[6] = detail decay, tune[7] = fill gate: keep brief bright transients from swaying the Detail readings (0 = stock).
-    //  decay: the bright reading falls faster once the brightness stops, so a brief burst fades quickly and a sustained one stays.
-    //  gate: a bright window counts fully only if the window before was bright too; a lone one counts for less, more so the higher up the meter it sits.
-    //tune[12] = grade (0 or 1): when ticked, the same two settings also go into the scoring (a copy of Chris's meter with them added to his slew bins),
+    //tune[6] = detail decay, tune[7] = fill gate (0 = stock): keep brief bright transients from swaying the grade. Only used, and only shown, while "grade" (tune[12]) is ticked.
+    //tune[12] = grade (0 or 1): when ticked, those two settings go into the scoring (a copy of Chris's meter with them added to his slew bins),
     //  so the Detail tone strip, the tone colour and the grade change too. Unticked, or with both at 0, the grade is exactly Chris's.
     //DYNAMICS: the same idea. The reading is how flat the peaks are (0 = peaks swing a lot, 1 = every window peaks at the same level), measured as how far each window's
     //peak lands from the slow mean peak level, so it does not depend on how loud the material is. tune[11] = the balance point, tune[2] = how far BELOW it counts as headroom
@@ -250,13 +248,10 @@ struct AirwindowsMeter : public juce::Component
     //<user app data>/meterDARK/lab-tuning.xml, which is read on start and again whenever it changes (checked about once a second).
     struct LabTuning {
         float moveRange = 44.0f; //foundation (static <-> busy): how far the bass position strays from its slow average, in meter positions, to read 1. Half of it reads as balanced
-        float refOffsetDb = 4.5f, refTarget = 170.0f, fMax = 16.0f; //the level reference Detail's level match uses. fMax: the most a quiet track is boosted to read like a loud one (4 = +24 dB before, 16 = +48 dB)
+        float brightCentre = -14.0f, brightRange = 10.0f; //detail: the brightness (dB, his detail line against his punch line) that reads as the middle, and how far either side reads as fully dull / bright
         float dynRangeDb = 8.0f, followRate = 0.02f, gateDb = 18.0f, ceilRise = 0.04f, ceilFall = 0.01f;
-        float detailGate = 70.0f, runLength = 8.0f, lone = 0.4f, tiltGain = 4.0f, keepWeight = 0.04f; //tiltGain: how far the dark <-> bright gauge swings for a given red-minus-green share
-        //LEVEL-INDEPENDENT HINTS (1 = on, 0 = how it was before): relativeGates = Detail's quiet gate and the quiet fade of the tone strips and hints follow the track's own
-        //ceiling instead of fixed levels, so a quiet stem is read like a loud master. detailLevelComp = Detail's red/green dot test is made as if the track sat at the reference level.
-        float relativeGates = 1.0f, detailLevelComp = 1.0f, tiltCentre = 0.0f; //tiltCentre: the red minus green share that reads as the middle of detail
-        juce::Time loadedTime; bool fromFile = false;
+        float keepWeight = 0.04f;
+        juce::Time loadedTime; bool fromFile = false; juce::int64 stamp = 0; //stamp: tells one export from another by what is in it
         float tuneVal[kTuneCount] = {}; bool hasTune[kTuneCount] = {}; bool tuneFresh = false; //the hint trigger settings (tune0-9, 11, 18) in the file: applied once per export, see takeLabTuning
         float gateRatio() const { return gateDb == 18.0f ? 0.355f : powf(10.0f, -gateDb/40.0f); } //18 dB = the factory 0.355 exactly
         static juce::File file() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK").getChildFile("lab-tuning.xml"); }
@@ -264,30 +259,35 @@ struct AirwindowsMeter : public juce::Component
             const juce::File f = file();
             if (!f.existsAsFile()) {if (fromFile) {*this = LabTuning();} return;}
             const juce::Time t = f.getLastModificationTime();
-            if (fromFile && t == loadedTime) return;
-            std::unique_ptr<juce::XmlElement> x(juce::XmlDocument::parse(f));
+            if (fromFile && t == loadedTime && (juce::Time::getCurrentTime() - t).inSeconds() > 3.0) return; //(some systems store whole seconds, so a file this new is always looked at again)
+            const juce::String content = f.loadFileAsString();
+            if (fromFile && content.hashCode64() == stamp) {loadedTime = t; return;}
+            std::unique_ptr<juce::XmlElement> x(juce::parseXML(content));
             if (x == nullptr || !x->hasTagName("meterlabtuning")) return;
             LabTuning n;
             auto get = [&](const char* k, float& v) {if (x->hasAttribute(k)) v = (float)x->getDoubleAttribute(k, v);};
             const bool foundation = x->hasAttribute("moveRange"); //an older hintLAB file holds the thin <-> full settings, which measured something else: those are not used
             get("moveRange", n.moveRange); n.moveRange = fmax(n.moveRange, 1.0f);
-            get("refOffsetDb", n.refOffsetDb); get("refTarget", n.refTarget); get("fMax", n.fMax);
+            const bool detail = x->hasAttribute("brightRange"); //the same for the old dot-counting detail settings
+            get("brightCentre", n.brightCentre); get("brightRange", n.brightRange); n.brightRange = fmax(n.brightRange, 0.5f);
             get("dynRangeDb", n.dynRangeDb); get("followRate", n.followRate); get("gateDb", n.gateDb); get("ceilRise", n.ceilRise); get("ceilFall", n.ceilFall);
-            get("relativeGates", n.relativeGates); get("detailLevelComp", n.detailLevelComp); get("detailGate", n.detailGate); get("runLength", n.runLength); get("lone", n.lone); get("tiltGain", n.tiltGain); get("tiltCentre", n.tiltCentre); get("keepWeight", n.keepWeight);
-            n.dynRangeDb = fmax(n.dynRangeDb, 0.1f); n.runLength = fmax(n.runLength, 1.0f); n.tiltGain = fmax(n.tiltGain, 0.1f);
+            get("keepWeight", n.keepWeight);
+            n.dynRangeDb = fmax(n.dynRangeDb, 0.1f);
             for (int i = 0; i < kTuneCount; ++i) {
                 if (i == 10 || (i >= 12 && i <= 17)) continue; //retired / grade / level / hide hints are never set from hintLAB
                 if (!foundation && (i == 0 || i == 1 || i == 9)) continue;
+                if (!detail && (i == 4 || i == 5 || i == 18)) continue;
                 const juce::String k = "tune" + juce::String(i);
                 if (x->hasAttribute(k)) {const float v = (float)x->getDoubleAttribute(k); if (v >= 0.0f && v <= 1.0f) {n.tuneVal[i] = v; n.hasTune[i] = true; n.tuneFresh = true;}}
             }
-            n.loadedTime = t; n.fromFile = true;
+            n.loadedTime = t; n.fromFile = true; n.stamp = content.hashCode64();
             *this = n;
         }
     } lab;
     int labCheckCounter = 24;
     juce::int64 labApplied = 0; juce::Time labOffTime; //the export the tune settings already include; and the one that was there when hintLAB was switched off here
-    static bool fromLab(int i) {return i <= 9 || i == 11 || i == 18;} //the tune settings that belong with the readings
+    static bool fromLab(int i) {return i <= 5 || i == 8 || i == 9 || i == 11 || i == 18;} //the tune settings that belong with the readings
+    juce::uint32 labSyncedAtMs = 0; //for the short "synced" note
     void takeLabTuning();
     void switchHintLab();
     bool tuneOpen = false;
@@ -295,7 +295,6 @@ struct AirwindowsMeter : public juce::Component
     float tuneDragStart = 0.0f;
     float moveMean = 0.0f, moveNum = 20.0f, moveDen = 1.0f, moveLow = 1.0f; bool moveInit = false; //foundation: the slow average bass position, how far windows stray from it, and how much low end there is. Starts balanced.
     float quietNow = 1.0f;       //the quiet fade (0-1) of the latest window: tone strips and hint opacity use it (fixed level, or relative to the track's ceiling: see relativeQuiet)
-    float detailF = 1.0f;        //detail: how much the track is brought up to the reference level for its dot test (1 = not at all), set by the weight block
     float relativeQuiet(float p) const; //p = the window's loudness (the larger of the peak and slew readings, as Chris's outputVol squared)
     float massCeil = 0.0f;       //weight and dynamics: the track's recent peak ceiling (rises in about a second, falls back in about 4), used only for their quiet gate
     float slewHotFill = 0.0f;    //detail: how full the hottest slew bins are right now, 0-1 (shown next to the decay setting)
@@ -307,16 +306,13 @@ struct AirwindowsMeter : public juce::Component
     //LIVE HINT DETECTORS: slow averages (only over audible windows) of how often the bass and the peaks reach their target zones,
     //plus the slew colour shares and the track's own peak ceiling. Index 0 = low end, 1 = dynamics.
     float hintUpperAvg[3] = {0.5f, 0.5f, 0.5f};
-    float hintWidthAvg = 0.0f; //dark <-> bright: the share of recent windows that were red OR green (not neutral): the width shade behind the needle
-    float hintRedAvg = 0.0f;   //slews: share of recent dots that are red (slews well ahead of peaks)
     bool hintsHidden() const {return tune[17] > 0.5f;} //the "hide hints" setting: the hint words and live hint gauges are not drawn (the tune panel still shows them so it can be switched back)
     //THE LAB MARKERS on the bottom row: "hintLAB" (hint constants from the Analyser) and "gradeLAB" (scoring constants from the Analyser). A click switches either
     //off for this meter (back to stock) and on again. gradeLabState is set by the editor: 0 = no file, 1 = active, 2 = switched off, 3 = tuned on another Meter version.
     bool hintLabDisabled = false, hintLabFile = false, gradeLabDisabled = false; int gradeLabState = 0;
     bool gradeTuned = false; //set by the editor: the grade and tone colours come from the tuned copy of Chris's meter (shown as * after the grade)
-    bool hintRedPrev = false; //the window before was red (for the fill gate on the bright reading)
-    float hintRedRun = 0.0f, hintGreenRun = 0.0f; //how many windows in a row have been red / green: sustained runs count fully, brief ones count less
-    float hintGreenAvg = 0.0f; //slews: share of recent dots that are green/teal (peaks well ahead of slews)
+    float brightDb = 0.0f; bool brightInit = false; //detail: how bright the sound is for its loudness, smoothed
+    std::array<float, dataPoints+2> readHist[3]{}; //the three readings at each window: the folded foundation and detail lines
     int hintState[3] = {0, 0, 0}; //-1 = under target ("more"), 0 = fine, +1 = over target ("reduce")
     std::array<float, totalBins+2> peakTrack; //arrays can be counted from zero and have X elements
     std::array<float, totalBins+2> slewTrack; //there's a place where Meter works with <= totalBins
@@ -344,7 +340,7 @@ struct AirwindowsMeter : public juce::Component
     std::array<float, dataPoints+2> dataGrade{}; //the grade at each window (0 = none yet)
     //WHERE THE GRADE IS HEADING (the arrow): now against about 10 seconds ago. It keeps its last direction and only turns once the grade has clearly turned
     static constexpr int trendSpan = 234; //windows, about 10 s
-    std::array<float, trendSpan> trendLog{}; int trendCount = 0, gradeDir = 0; float gradeMove = 0.0f, gradeThen = 0.0f; bool gradeFast = false; //gradeFast: moved more than about 12% in those 10 seconds. gradeDir 1 = improving, -1 = dropping; gradeMove: 1 = just worth showing; gradeThen: the grade 10 s ago
+    std::array<float, trendSpan> trendLog{}; int trendCount = 0, gradeDir = 0; float gradeMove = 0.0f, gradeThen = 0.0f; //gradeDir 1 = improving, -1 = dropping; gradeMove: 1 = just worth showing; gradeThen: the grade 10 s ago
     //WHICH SECTION NEEDS WORK (the ring round the grade): the one furthest past its mark, and how many seconds each has been out
     int needsWork = -1; float outFor[3] = {};
     void updateGradeDot();
@@ -391,7 +387,7 @@ struct AirwindowsMeter : public juce::Component
     }
 
     void resetArrays(){
-        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; gradeFast = false; needsWork = -1; for (float& f : outFor) f = 0.0f;
+        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; needsWork = -1; for (float& f : outFor) f = 0.0f;
         for (int k = 0; k < 4; ++k) rangeLo[k] = rangeHi[k] = 0.0f;
         totalPackage = juce::String();
         bonusScore = juce::String();
@@ -403,14 +399,10 @@ struct AirwindowsMeter : public juce::Component
             hintUpperAvg[hint] = 0.5f;
             hintState[hint] = 0;
         }
-        hintRedAvg = 0.0f;
-        hintGreenAvg = 0.0f;
-        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; hintWidthAvg = 0.0f; massCeil = 0.0f; detailF = 1.0f; quietNow = 1.0f;
+        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; brightInit = false; massCeil = 0.0f; quietNow = 1.0f;
         spreadMean = 0.0f; spreadAvg = 4.0f; spreadInit = false;
         slewHotFill = 0.0f; gateEffectAvg = 0.0f; gateKept = 0.0f; gateAll = 0.0f;
         for (unsigned long b = 0; b < totalBins+2; ++b) {slewHitNow[b] = false; slewHitPrev[b] = false;}
-        hintRedRun = 0.0f; hintRedPrev = false;
-        hintGreenRun = 0.0f;
         cumulativePlus = 0.0000001;
         durationPlus = 0.00001;
         power = juce::String();

@@ -37,7 +37,7 @@ AirwindowsMeter::ColumnMetrics AirwindowsMeter::columnMetrics(unsigned long col)
 //recent ceiling (a ceiling at or above a typical master's counts as the master, so loud material reads exactly as before), so a quiet stem or rough mix fades like a master.
 float AirwindowsMeter::relativeQuiet(float p) const
 {
-    if (lab.relativeGates > 0.5f && massCeil > 0.0f) {
+    if (massCeil > 0.0f) {
         const float ceilP = fmax(fmin(massCeil/200.0f, 0.94f), 0.05f);
         return fmin(p*8.0f*0.94f/ceilP, 1.0f);
     }
@@ -54,9 +54,9 @@ void AirwindowsMeter::takeLabTuning()
     lab.reloadIfChanged();
     if (!lab.tuneFresh) return;
     lab.tuneFresh = false;
-    const juce::int64 stamp = lab.loadedTime.toMilliseconds();
+    const juce::int64 stamp = lab.stamp;
     if (stamp == labApplied) return;
-    labApplied = stamp;
+    labApplied = stamp; labSyncedAtMs = juce::Time::getMillisecondCounter();
     for (int i = 0; i < kTuneCount; ++i) if (lab.hasTune[i]) tune[i] = lab.tuneVal[i];
 }
 
@@ -71,7 +71,6 @@ void AirwindowsMeter::switchHintLab()
 
 void AirwindowsMeter::scoreColumn(unsigned long col)
 {
-    if (++labCheckCounter >= 24) {labCheckCounter = 0; takeLabTuning();} //about once a second
     const ColumnMetrics m = columnMetrics(col);
     const float peakL = m.peakL, peakR = m.peakR, slewL = m.slewL, slewR = m.slewR, bassL = m.bassL, bassR = m.bassR;
     const float psDotSizeL = m.psDotSizeL, psDotSizeR = m.psDotSizeR;
@@ -95,8 +94,7 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                 const float ratioZ = (float)(outputG/scoreMax); //zero crosses
                 const float ratioP = (float)(outputB/scoreMax); //peaks
                 const float ratioS = (float)(outputR/scoreMax); //slews
-                const float quietGate = lab.relativeGates > 0.5f ? relativeQuiet(fmax(fmax(dataPL[col], dataPR[col]), fmax(dataSL[col], dataSR[col])))
-                                                                 : (float)fmin(outputVol*outputVol*8.0, 1.0); //quiet passages fade to neutral, as the tone color does (relative to the track's ceiling, or the fixed level)
+                const float quietGate = relativeQuiet(fmax(fmax(dataPL[col], dataPR[col]), fmax(dataSL[col], dataSR[col]))); //quiet passages fade to neutral, relative to the track's own ceiling
                 quietNow = quietGate;
                 devZ[col] = (ratioZ - (ratioP+ratioS)*0.5f) * quietGate;
                 devP[col] = (ratioP - (ratioZ+ratioS)*0.5f) * quietGate;
@@ -113,11 +111,6 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                     if (topPeakM > 8.0f) {
                         if (topPeakM > massCeil) massCeil += (topPeakM - massCeil) * lab.ceilRise; else massCeil -= (massCeil - topPeakM) * lab.ceilFall;
                         if (topPeakM > lab.gateRatio()*massCeil) {
-                            //the reference level: the running mean peak (in dB) plus 4.5 dB, which is where a typical master's ceiling sits above its mean peak, so the scale stays where it was.
-                            //Before the mean has started, the ceiling stands in for it.
-                            const float refLevel = spreadInit ? 200.0f*powf(10.0f, (spreadMean + lab.refOffsetDb)/40.0f) : massCeil;
-                            const float refFloor = lab.refTarget/lab.fMax; //(40 when fMax is 4: a quiet track can be brought up by at most fMax)
-                            detailF = fmin(fmax(lab.refTarget/fmax(refLevel, refFloor), 1.0f), lab.fMax); //the same for Detail, but a loud track is left as it is
                             //FOUNDATION (static <-> busy): how much the low end moves about. The bass position of each window (the zero-cross meter, 0-199, higher = lower notes) against its
                             //own slow average: one held note is a flat line (0, static), a cloud of notes and kicks sits in the middle, a low end that never settles reads high (busy).
                             //Each window counts by its level against the track's own ceiling, so gaps do not count and the reading does not depend on how loud the track is.
@@ -142,37 +135,14 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                         }
                     }
                 }
-                //SLEWS are judged by the dot colours, the meter's own balance measure: red = slews well ahead of peaks, green/teal = peaks well
-                //ahead. (Overflow bars and a high beam are normal on loud, well balanced masters, so they are not used.)
-                //Level match for Detail's dot test: the track is read as if it sat at the reference level, so a quiet stem is judged like a loud master. The scale is in
-                //meter positions (the square root of the amplitude), so everything that is a peak or a slew position is multiplied by it. A loud track is left as it is.
-                const float fd = lab.detailLevelComp > 0.5f ? detailF : 1.0f;
-                const float peakLd = peakL*fd, peakRd = peakR*fd, slewLd = slewL*fd, slewRd = slewR*fd;
-                const float psLd = fd == 1.0f ? psDotSizeL : (dataPL[col]*fd*64.0f) / (fabs((peakLd*0.945433426957143f)-slewLd)+6.18033988749894f);
-                const float psRd = fd == 1.0f ? psDotSizeR : (dataPR[col]*fd*64.0f) / (fabs((peakRd*0.945433426957143f)-slewRd)+6.18033988749894f);
-                const float redNow = ((psLd <= 1.0f && slewLd > peakLd) ? 0.5f : 0.0f) + ((psRd <= 1.0f && slewRd > peakRd) ? 0.5f : 0.0f);
-                const float greenNow = ((psLd <= 1.0f && slewLd <= peakLd) ? 0.5f : 0.0f) + ((psRd <= 1.0f && slewRd <= peakRd) ? 0.5f : 0.0f);
-                //quiet gaps between notes say nothing about balance. The gate sits about 18 dB under the track's recent ceiling (detailGate 70 of a ceiling at 200), so it follows the level
-                const float gateScale = (lab.relativeGates > 0.5f && massCeil > 0.0f) ? fmin(massCeil/200.0f, 1.0f) : 1.0f;
-                if (fmax(peakL, peakR) > lab.detailGate*gateScale) { //quiet gaps between notes (peak below about -18 dB) say nothing about balance, so they are skipped
-                    //Consecutive windows count more: a lone hi-hat hit is often fine, a sustained run is not. A lone window counts 40%, rising to full over 8 in a row, and an off window only halves the run.
-                    hintRedRun = (redNow > 0.5f) ? hintRedRun + 1.0f : hintRedRun*0.5f; //a single off window halves the run instead of ending it
-                    hintGreenRun = (greenNow > 0.5f) ? hintGreenRun + 1.0f : hintGreenRun*0.5f;
-                    const float redRamp = lab.lone + (1.0f - lab.lone)*fmin(hintRedRun / lab.runLength, 1.0f); //a lone hot window counts 40%, a run of 8 in a row counts fully
-                    //meterDARK's Detail settings (0 = stock). Fill gate: a lone bright window (the one before was not) counts for less, more so the higher it sits.
-                    const float redUp = fmin(fmax((redNow > 0.0f ? fmax(slewLd > peakLd ? slewLd : 0.0f, slewRd > peakRd ? slewRd : 0.0f) : 0.0f)/200.0f, 0.0f), 1.0f);
-                    const float gateMult = (redNow > 0.0f && !hintRedPrev) ? 1.0f - 0.6f*tune[7]*redUp : 1.0f;
-                    hintRedPrev = redNow > 0.0f;
-                    const float redWeighted = redNow * redRamp * gateMult;
-                    const float greenRamp = lab.lone + (1.0f - lab.lone)*fmin(hintGreenRun / lab.runLength, 1.0f);
-                    const float greenWeighted = greenNow * greenRamp;
-                    //Detail decay: once the brightness stops, the bright reading falls up to five times faster
-                    hintRedAvg += (redWeighted - hintRedAvg) * avgRate * (redWeighted < hintRedAvg ? 1.0f + 4.0f*tune[6] : 1.0f);
-                    hintGreenAvg += (greenWeighted - hintGreenAvg) * avgRate;
-                    hintWidthAvg += ((redWeighted + greenWeighted) - hintWidthAvg) * avgRate; //how much of the time the dots are not neutral
+                //DETAIL (dull <-> bright): how bright the sound is for how loud it is, in dB: his detail line (the average slew) against his punch line (the average loudness), so turning a
+                //track up or down changes nothing. (Until 26 Dec 2026 it counted red against green dots: many small dull moments outvoted the few bright ones that set the tone.)
+                const float beam = fmax(dataBL[col], dataBR[col]), rms = fmax(dataBRL[col], dataBRR[col]);
+                if (beam > 0.0f && rms > 1.0e-4f && quietNow > 0.3f) { //(gaps and fades say nothing about tone)
+                    const float db = 20.0f*log10f(beam/rms);
+                    brightDb = brightInit ? brightDb + (db - brightDb)*3.0f*avgRate : db; brightInit = true;
                 }
-                //DARK <-> BRIGHT: one reading. Bright (red) share minus dark (green) share, swung by tiltGain around the middle: 0 = dark, 0.5 = balanced, 1 = bright.
-                hintUpperAvg[2] = fmin(fmax(0.5f + 0.5f*lab.tiltGain*(hintRedAvg - hintGreenAvg - lab.tiltCentre), 0.0f), 1.0f);
+                hintUpperAvg[2] = brightInit ? fmin(fmax(0.5f + 0.5f*(brightDb - lab.brightCentre)/lab.brightRange, 0.0f), 1.0f) : 0.5f;
             }
         }
         updateHints();
@@ -186,6 +156,7 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
         if (clockSec > 6.0 && backK[col] > 0.0f && std::isfinite(backK[col])) { //(his meter needs a few seconds to settle after the start, and flatters until then)
             const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
         dataBalance[col] = dataBalance[col+1] = balanceNow;
+        for (int k = 0; k < 3; ++k) readHist[k][col] = readHist[k][col+1] = hintUpperAvg[k];
         updateGradeDot();
         //(the grades and the tone colour come from Chris's own meter, run once per window underneath: see PluginEditor::idle)
 
@@ -200,7 +171,7 @@ void AirwindowsMeter::updateGradeDot()
         trendLog[(size_t)(trendCount % trendSpan)] = now; ++trendCount;
         //the grade is a running total, so it moves less the longer you play: what counts as a move shrinks with it
         const float step = fmax(0.015f, 0.04f*fmin(1.0f, 45.0f/(float)fmax(clockSec, 1.0))), change = then - now;
-        gradeThen = expf(then); gradeMove = fabsf(change)/step; gradeFast = fabsf(change) > 0.12f;
+        gradeThen = expf(then); gradeMove = fabsf(change)/step;
         if (gradeMove > 1.0f) gradeDir = change > 0.0f ? 1 : -1;
     }
     //the ring: a section has to be clearly worse than the one shown before it takes over, and the time out drains away three times as fast as it builds
@@ -220,7 +191,7 @@ void AirwindowsMeter::updateGradeDot()
 void AirwindowsMeter::updateHints()
 {
     static const int idx[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}}; //low distance, balance point, high distance
-    const float quietGate = lab.relativeGates > 0.5f ? quietNow : (float)fmin(outputVol*outputVol*8.0, 1.0);
+    const float quietGate = quietNow;
     for (int k = 0; k < 3; ++k) {
         const float low = tune[idx[k][1]] - tune[idx[k][0]], high = tune[idx[k][1]] + tune[idx[k][2]], v = hintUpperAvg[k];
         int& state = hintState[k];

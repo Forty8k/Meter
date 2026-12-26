@@ -220,6 +220,7 @@ void PluginEditor::applyGradeLab()
 
 void PluginEditor::idle()
 {
+    if (++meter.labCheckCounter >= 15) {meter.labCheckCounter = 0; const auto had = meter.labApplied; meter.takeLabTuning(); if (meter.labApplied != had) meter.repaint();} //twice a second, playing or not
     if (++gradeLabCounter >= 30 || meter.gradeLabDisabled != gradeLabDisabledSeen) { //about once a second: gradeLAB settings exported from the Analyser take effect live
         const bool clicked = meter.gradeLabDisabled != gradeLabDisabledSeen;
         gradeLabCounter = 0;
