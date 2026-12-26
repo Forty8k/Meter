@@ -118,13 +118,13 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                             const float refLevel = spreadInit ? 200.0f*powf(10.0f, (spreadMean + lab.refOffsetDb)/40.0f) : massCeil;
                             const float refFloor = lab.refTarget/lab.fMax; //(40 when fMax is 4: a quiet track can be brought up by at most fMax)
                             detailF = fmin(fmax(lab.refTarget/fmax(refLevel, refFloor), 1.0f), lab.fMax); //the same for Detail, but a loud track is left as it is
-                            //FOUNDATION (static <-> jittery): how much the low end moves about. The bass position of each window (the zero-cross meter, 0-199, higher = lower notes) against its
-                            //own slow average: one held note is a flat line (0, static), a cloud of notes and kicks sits in the middle, a low end that never settles reads high (jittery).
+                            //FOUNDATION (static <-> busy): how much the low end moves about. The bass position of each window (the zero-cross meter, 0-199, higher = lower notes) against its
+                            //own slow average: one held note is a flat line (0, static), a cloud of notes and kicks sits in the middle, a low end that never settles reads high (busy).
                             //Each window counts by its level against the track's own ceiling, so gaps do not count and the reading does not depend on how loud the track is.
                             const float winLevel = fmin(topPeakM/fmax(massCeil, 1.0f), 1.0f), winWeight = winLevel*winLevel, bassNow = 0.5f*(bassL + bassR);
                             if (!moveInit) {moveMean = bassNow; moveInit = true;}
                             const float stray = fabsf(bassNow - moveMean);
-                            moveNum += (winWeight*fmin(stray, 1.5f*lab.moveRange) - moveNum) * avgRate; //(capped: one leap to a new section is not jitter)
+                            moveNum += (winWeight*fmin(stray, 1.5f*lab.moveRange) - moveNum) * avgRate; //(capped: one leap to a new section is not a busy low end)
                             moveDen += (winWeight - moveDen) * avgRate;
                             moveLow += ((bassNow > 95.0f ? winWeight : 0.0f) - moveLow) * avgRate; //the share of windows with a low end at all (under 250 Hz)
                             moveMean += (bassNow - moveMean) * lab.followRate * (stray > lab.moveRange ? 3.0f : 1.0f); //catches up quickly when the song moves to a new place

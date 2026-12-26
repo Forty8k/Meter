@@ -228,8 +228,8 @@ struct AirwindowsMeter : public juce::Component
     float trimDragStart = 0.0f;
     //HINT TUNING (a small "tune" label at the bottom right shows or hides it): where each hint switches on, 0-1. Index = section*2 + (0 = the "more" hint
     //light / headroom / dark, 1 = the "less" hint heavy / squashed / bright). Saved with the project, defaults are the calibrated values.
-    //FOUNDATION (static <-> jittery): one reading (0-1) on one gauge with three points: tune[9] = the balance point, tune[0] = how far BELOW it counts as static,
-    //tune[1] = how far ABOVE it counts as jittery. The reading is how much the low end moves about, see scoreColumn. (tune[10] is retired and unused.)
+    //FOUNDATION (static <-> busy): one reading (0-1) on one gauge with three points: tune[9] = the balance point, tune[0] = how far BELOW it counts as static,
+    //tune[1] = how far ABOVE it counts as busy. The reading is how much the low end moves about, see scoreColumn. (tune[10] is retired and unused.)
     //DARK <-> BRIGHT: the same kind of gauge: tune[18] = the balance point, tune[4] = how far BELOW it counts as dark, tune[5] = how far ABOVE it counts as bright.
     //The reading is the bright (red) share minus the dark (green) share of the recent windows, 0.5 = balanced. A shade behind the needle shows how much of the time is not neutral.
     //tune[8] = hint speed: how fast all the hint averages rise and fall (rate = 0.01 + 0.07*value)
@@ -241,15 +241,15 @@ struct AirwindowsMeter : public juce::Component
     //DYNAMICS: the same idea. The reading is how flat the peaks are (0 = peaks swing a lot, 1 = every window peaks at the same level), measured as how far each window's
     //peak lands from the slow mean peak level, so it does not depend on how loud the material is. tune[11] = the balance point, tune[2] = how far BELOW it counts as headroom
     //(undercompressed), tune[3] = how far ABOVE it counts as squashed (a flat line, a test tone, an over-compressed or saturated sound).
-    float tune[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
-    static constexpr float tuneDefault[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
-    float tuneUser[kTuneCount] = {0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
+    float tune[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
+    static constexpr float tuneDefault[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
+    float tuneUser[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
     std::function<void()> onSaveDefault; //set by the editor: writes tune and trims to the preset file
     juce::uint32 savedAtMs = 0;
     //LAB TUNING: the constants that shape the hint readings. Factory values below; the Analyser's hintLAB can export new ones to
     //<user app data>/meterDARK/lab-tuning.xml, which is read on start and again whenever it changes (checked about once a second).
     struct LabTuning {
-        float moveRange = 16.0f; //foundation (static <-> jittery): how far the bass position strays from its slow average, in meter positions, to read 1. Half of it reads as balanced
+        float moveRange = 44.0f; //foundation (static <-> busy): how far the bass position strays from its slow average, in meter positions, to read 1. Half of it reads as balanced
         float refOffsetDb = 4.5f, refTarget = 170.0f, fMax = 16.0f; //the level reference Detail's level match uses. fMax: the most a quiet track is boosted to read like a loud one (4 = +24 dB before, 16 = +48 dB)
         float dynRangeDb = 8.0f, followRate = 0.02f, gateDb = 18.0f, ceilRise = 0.04f, ceilFall = 0.01f;
         float detailGate = 70.0f, runLength = 8.0f, lone = 0.4f, tiltGain = 4.0f, keepWeight = 0.04f; //tiltGain: how far the dark <-> bright gauge swings for a given red-minus-green share

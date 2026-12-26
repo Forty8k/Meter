@@ -13,7 +13,7 @@ const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 11
 const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
 const char* const kName[3] = {"foundation", "punch", "detail"};
 const char* const kLow[3] = {"static", "dynamic", "dull"};
-const char* const kHigh[3] = {"jittery", "squashed", "bright"};
+const char* const kHigh[3] = {"busy", "squashed", "bright"};
 const int kTune[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}}; //low distance, balance point, high distance
 
 float lesser(double a, double b) {return (float)(a < b ? a : b);}

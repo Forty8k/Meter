@@ -13,6 +13,8 @@ never merge into `main`, never hand-edit generated files.
 - hintLAB settings: `takeLabTuning` / `switchHintLab`. Marks belong with the reading scales, so off = factory for both. `labApplied` (file time, saved with project and defaults) = take each export over once.
 - Analyser: LabHints has the foundation reading (identical to the plugin, checked window by window), thin/full and the low-end check are gone. `fitHints` = "Set from my library": scales first
   (moveRange, dynRangeDb, tiltGain, tiltCentre), then balance and ends from pooled playing time. CLI: --fit-hints. Overview label tone -> foundation.
+- Later the same evening: "jittery" is now "busy" (he: many tracks that scored jittery were just good and energetic). Factory moveRange 16 -> 44, distances .35: measured on his Noisia screenshot, whose drop strays
+  about 25 (a wide cloud, 35 Hz to 1 kHz) and must read as balanced; one held note still reads static. Preset / project version 14 restarts tune0/1/9. Saved rate / level values are reset to the ones in use on load.
 - On his Noisia track (loud drum and bass) all three readings sat at the end of their scale with the factory numbers: that is what fitHints is for. Factory numbers still come from test songs.
 
 ## 26 Dec 2026, new layout (Opus 5.6), designed with him over several mock-ups
