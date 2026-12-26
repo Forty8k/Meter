@@ -70,6 +70,7 @@ struct Graphics { //every drawing call is a no-op: only the scoring side effects
     template <typename... T> void drawText(T...) {}
     template <typename... T> void fillEllipse(T...) {}   // Meter 0.5.9's score nub
     template <typename... T> void drawEllipse(T...) {}
+    template <typename... T> void drawRect(T...) {} // Meter 0.6.6's colour bar cursor
     void setColour(Colour) {}
     void setOpacity(float) {}
     template <typename T> void setFont(T) {}

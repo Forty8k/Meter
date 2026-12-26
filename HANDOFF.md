@@ -12,7 +12,14 @@ Not hand-checked on a real screen: Overview layout (look at tab-library-big.png 
 ## LATEST+: 21 Oct, LAB search round (PLAN-NEXT.md)
 LabView.inc: `Model::refresh` lists only `inUse(i)` tracks narrowed by `search` (view only; `Track::hay` built in `load()`), `countLabel` "N of M tracks", selection kept by track. GlanceView: linesButton on by default. Not hand-checked.
 
-## LATEST (round 10): 24 Dec 2026, LEVEL-MATCHED GRADES by default, Opus 5.6. analyser + meterdark.
+## LATEST (round 11): 26 Dec 2026, Meter 0.6.6 (d4f40fd, tag v0.6.6), Opus 5.6. analyser + meterdark.
+- Twin of 0.6.5 (same audio code): graded from 0.6.5's stored windows. A library not re-read since 0.6.5 still needs that one read, and gets both versions from it.
+- New in his scoring: barBins (how evenly the score trace spreads over the top bar) divides the score. Numbers can not be compared with 0.6.5's.
+- OriginalStub gained a drawRect no-op. `--twin-test` picks its twin from the family that is NOT the freshest, and checks the newest version (`late`) comes out of the same read
+  (it used to loop for ever when the newest version was a twin of the freshest).
+- Run width stays 1058, as the plugin's scoring now is too: from 0.6.6 the number depends on it.
+
+## (round 10): 24 Dec 2026, LEVEL-MATCHED GRADES by default, Opus 5.6. analyser + meterdark.
 - `src/LevelMatch.h` = the plugin's `source/LevelMatch.h` (keep identical). `levelMatched()` and `gradeWindows()` in LabHints. LevelMode, levelGrades, normalised / mix are gone.
 - Kept in grades-<vid>~matched.csv ("rate" `Library::kMatched`): `matchLevels()` after every analyse / rescan, and at the end of upgradeOldRows for whatever is missing. Always from stored windows
   (96 kHz of the family, else native), never audio. Old levelgrades-*.csv are deleted.
