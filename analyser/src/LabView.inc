@@ -407,7 +407,7 @@ private:
         if (sentNote.isNotEmpty()) t = sentNote + "   " + t;
         status.setText(t + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()), juce::dontSendNotification);
     }
-    static constexpr const char* kSwing[3][3] = {{"foundation", "tame", "wild"}, {"punch", "dynamic", "squashed"}, {"detail", "warm", "bright"}};
+    static constexpr const char* kSwing[3][3] = {{"foundation", "steady", "wild"}, {"punch", "dynamic", "squashed"}, {"detail", "warm", "bright"}};
     static constexpr const char* kMarks[3][3] = {{"tune0", "tune9", "tune1"}, {"tune2", "tune11", "tune3"}, {"tune4", "tune18", "tune5"}}; //low distance, balance point, high distance
     juce::String fitNote;
     //The scale, balance point and ends of all three swing bars, from the tracks in the list (see mdark::fitHints)
@@ -686,7 +686,7 @@ private:
             settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(r->slider);
         };
         if (mode == 0) {
-            const char* groups[4][2] = {{"foundation", "FOUNDATION  (tame / wild)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (warm / bright)"}, {"all", "ALL THREE"}};
+            const char* groups[4][2] = {{"foundation", "FOUNDATION  (steady / wild)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (warm / bright)"}, {"all", "ALL THREE"}};
             //the settings meterDARK shows (its "tuneN" settings) come first; the constants inside its code, which it has no controls for, sit behind ADVANCED
             for (auto& g : groups) {
                 addHeader(g[1]);
@@ -767,7 +767,7 @@ private:
             auto& h = owner->table.getHeader();
             h.removeAllColumns();
             if (m == 0) {
-                const char* c[] = {"Track", "Grade", "Foundation", "Tame %", "Wild %", "Punch", "Dynamic %", "Squashed %", "Detail", "Warm %", "Bright %"};
+                const char* c[] = {"Track", "Grade", "Foundation", "Steady %", "Wild %", "Punch", "Dynamic %", "Squashed %", "Detail", "Warm %", "Bright %"};
                 for (int i = 0; i < 11; ++i) h.addColumn(c[i], i + 1, i == 0 ? 240 : (i == 1 ? 70 : 82), 30, 600, juce::TableHeaderComponent::defaultFlags);
             } else {
                 const char* c[] = {"Track", "Original grade", "Lab grade", "Original rank", "Lab rank", "Moved"};

@@ -13,7 +13,7 @@ const std::vector<HintParam>& hintParams()
     static const std::vector<HintParam> p = {
         //---- where each hint switches on (the plugin's tune settings)
         {"tune9",  "foundation",     "balance point",     "",    0.02, 0.98, 0.50, 2, "the foundation reading that counts as balanced"},
-        {"tune0",  "foundation",     "tame distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as tame"},
+        {"tune0",  "foundation",     "steady distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as steady"},
         {"tune1",  "foundation",     "wild distance",     "",    0.02, 0.98, 0.35, 2, "how far above the balance point counts as wild"},
         {"tune11", "punch",    "balance point",     "",    0.02, 0.98, 0.50, 2, "the punch reading that counts as balanced"},
         {"tune2",  "punch",    "dynamic distance", "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dynamic"},
@@ -283,7 +283,7 @@ std::string levelTestReport(const std::vector<LevelTestRow>& rows)
     out += b;
     snprintf(b, sizeof b, "%-8s %-21s %-48s %s\n", "level", "readings (0-1)", "share of time each side lights (0-1)", "audible");
     out += b;
-    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "tame", "wild", "dynam", "squash", "warm", "bright", "share");
+    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "steady", "wild", "dynam", "squash", "warm", "bright", "share");
     out += b;
     for (auto& r : rows) {
         snprintf(b, sizeof b, "%+5.0f dB %6.3f %6.3f %6.3f  %7.3f %7.3f %7.3f %7.3f %7.3f %7.3f  %5.2f\n", r.db, r.readingAbs[0], r.readingAbs[1], r.readingAbs[2],
