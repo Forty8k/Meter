@@ -1,6 +1,11 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 26 Dec 2026 (evening), first feedback on the new layout + hintLAB for the new swing bars (Opus 5.6)
+## LATEST: 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
+- chris/0.6.8-abb9b21 and analyser/original/0.6.8-abb9b21 added, everything generated, kChrisVersion 608. Audio code unchanged since 0.6.5 (same stored windows), only his scoring and looks. 0.6.7 skipped (looks only).
+- Checked: dynamic song 15, squashed 72, the same 0 to -12 dB, at every window size and with extra redraws; plugin = Analyser (matched) on 14 test songs, exactly.
+- Regrading a library replays every window through his whole paint: about 14 ms per second of audio, times 4 (file rate, 44.1k, 96k, matched). His 4000 tracks: an hour or two on 8 threads.
+
+## 26 Dec 2026 (evening), first feedback on the new layout + hintLAB for the new swing bars (Opus 5.6)
 - Built on 26 Dec, late evening, on his go.
 - Plugin: colour bars look like the Analyser's (dark, lit in the section's colour while ahead; folded = tinted line on top). The grey-for-behind idea is dropped: he read it as a fault.
 - Rate and level are fixed: always 96 kHz, always level-matched. No controls; tune 13-16 are retired (ignored in old projects). His screenshot had "level original" clicked by accident.

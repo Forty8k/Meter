@@ -8,6 +8,7 @@
 #include "Meter_v0_6_2_da4dace.inc"
 #include "Meter_v0_6_5_e006fcd.inc"
 #include "Meter_v0_6_6_d4f40fd.inc"
+#include "Meter_v0_6_8_abb9b21.inc"
 #include "Meter_v0_5_5_18d9cf5_tunable.inc"
 #include "Meter_v0_5_6_40bb6cc_tunable.inc"
 #include "Meter_v0_5_7_e0faab5_tunable.inc"
@@ -17,6 +18,7 @@
 #include "Meter_v0_6_2_da4dace_tunable.inc"
 #include "Meter_v0_6_5_e006fcd_tunable.inc"
 #include "Meter_v0_6_6_d4f40fd_tunable.inc"
+#include "Meter_v0_6_8_abb9b21_tunable.inc"
 namespace mdark {
 const std::vector<MeterVersion>& meterVersions() {
     static const std::vector<MeterVersion> v = {
@@ -29,10 +31,11 @@ const std::vector<MeterVersion>& meterVersions() {
         {"0.6.2-da4dace", "0.6.2", "da4dace", "2026-12-17", [](double sr, int pe) { return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_2_da4dace::Run(sr, pe)); }, "0.5.6-40bb6cc", true},
         {"0.6.5-e006fcd", "0.6.5", "e006fcd", "2026-12-24", [](double sr, int pe) { return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_5_e006fcd::Run(sr, pe)); }, "", false},
         {"0.6.6-d4f40fd", "0.6.6", "d4f40fd", "2026-12-25", [](double sr, int pe) { return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_6_d4f40fd::Run(sr, pe)); }, "0.6.5-e006fcd", false},
+        {"0.6.8-abb9b21", "0.6.8", "abb9b21", "2026-12-26", [](double sr, int pe) { return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_8_abb9b21::Run(sr, pe)); }, "0.6.5-e006fcd", false},
     };
     return v;
 }
-const std::string& tunableVersionId() { static const std::string s = "0.6.6-d4f40fd"; return s; }  // the newest version
+const std::string& tunableVersionId() { static const std::string s = "0.6.8-abb9b21"; return s; }  // the newest version
 const std::vector<std::string>& tunableSettingsUsed(const std::string& versionId) {
     static const std::vector<std::string> none;
     { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "gradeRise", "balanceExp", "letterExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "toneDecay", "detailDecay", "fillGate"}; if (versionId == "0.5.5-18d9cf5") return v; }
@@ -44,6 +47,7 @@ const std::vector<std::string>& tunableSettingsUsed(const std::string& versionId
     { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "gradeRise", "balanceExp", "letterExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay", "detailDecay", "fillGate"}; if (versionId == "0.6.2-da4dace") return v; }
     { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay", "detailDecay", "fillGate"}; if (versionId == "0.6.5-e006fcd") return v; }
     { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay", "detailDecay", "fillGate"}; if (versionId == "0.6.6-d4f40fd") return v; }
+    { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay", "detailDecay", "fillGate"}; if (versionId == "0.6.8-abb9b21") return v; }
     { static const std::vector<std::string> v = {"decayPeak", "decaySlew", "decayBass", "binCap", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay", "detailDecay", "fillGate"}; if (versionId.empty()) return v; }
     return none;
 }
@@ -57,6 +61,7 @@ std::unique_ptr<MeterRun> createTunableRun(const std::string& versionId, double 
     if (versionId == "0.6.2-da4dace") return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_2_da4dace_tunable::Run(sr, pe));
     if (versionId == "0.6.5-e006fcd") return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_5_e006fcd_tunable::Run(sr, pe));
     if (versionId == "0.6.6-d4f40fd") return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_6_d4f40fd_tunable::Run(sr, pe));
-    return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_6_d4f40fd_tunable::Run(sr, pe));
+    if (versionId == "0.6.8-abb9b21") return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_8_abb9b21_tunable::Run(sr, pe));
+    return std::unique_ptr<MeterRun>(new mdarkorig_v0_6_8_abb9b21_tunable::Run(sr, pe));
 }
 } // namespace mdark
