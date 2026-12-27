@@ -13,19 +13,19 @@ const std::vector<HintParam>& hintParams()
     static const std::vector<HintParam> p = {
         //---- where each hint switches on (the plugin's tune settings)
         {"tune9",  "foundation",     "balance point",     "",    0.02, 0.98, 0.50, 2, "the foundation reading that counts as balanced"},
-        {"tune0",  "foundation",     "static distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as static"},
-        {"tune1",  "foundation",     "busy distance",     "",    0.02, 0.98, 0.35, 2, "how far above the balance point counts as busy"},
+        {"tune0",  "foundation",     "tame distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as tame"},
+        {"tune1",  "foundation",     "wild distance",     "",    0.02, 0.98, 0.35, 2, "how far above the balance point counts as wild"},
         {"tune11", "punch",    "balance point",     "",    0.02, 0.98, 0.50, 2, "the punch reading that counts as balanced"},
         {"tune2",  "punch",    "dynamic distance", "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dynamic"},
         {"tune3",  "punch",    "squashed distance", "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as squashed"},
         {"tune18", "detail",   "balance point",     "",    0.02, 0.98, 0.50, 2, "the detail reading that counts as balanced"},
-        {"tune4",  "detail",   "dull distance",     "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dull"},
+        {"tune4",  "detail",   "warm distance",     "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as warm"},
         {"tune5",  "detail",   "bright distance",   "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as bright"},
         {"tune8",  "all",      "hint speed",        "",    0.00, 0.98, 0.10, 2, "how fast every reading follows the music"},
         //---- what shapes the readings (constants in the plugin's code)
-        {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully busy"},
+        {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully wild"},
         {"toneCentre", "detail", "detail centre",      " dB", -40,  20,   0,  1, "the dots' average brightness (0 = blue dots) that reads as the middle of the detail gauge"},
-        {"toneRange",  "detail", "detail range",       " dB", 1,    40,   12,   1, "how much brighter / duller than the centre reads as fully bright / dull"},
+        {"toneRange",  "detail", "detail range",       " dB", 1,    40,   12,   1, "how much brighter / warmer than the centre reads as fully bright / warm"},
         {"dynRangeDb",   "punch",    "punch range",    " dB", 0.5,  16,   8,    2, "this much peak swing reads as fully dynamic"},
         {"followRate",   "punch",    "level follow",      "",    0.002,0.1,  0.02, 3, "how fast the mean level reference catches up (per window)"},
         {"gateDb",       "all",    "quiet gate",         " dB", 6,    36,   18,   0, "windows this far under the recent ceiling are ignored by foundation and punch"},
@@ -283,7 +283,7 @@ std::string levelTestReport(const std::vector<LevelTestRow>& rows)
     out += b;
     snprintf(b, sizeof b, "%-8s %-21s %-48s %s\n", "level", "readings (0-1)", "share of time each side lights (0-1)", "audible");
     out += b;
-    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "static", "busy", "dynam", "squash", "dull", "bright", "share");
+    snprintf(b, sizeof b, "%-8s %-6s %-6s %-6s  %-7s %-7s %-7s %-7s %-7s %-7s %s\n", "", "found", "punch", "detail", "tame", "wild", "dynam", "squash", "warm", "bright", "share");
     out += b;
     for (auto& r : rows) {
         snprintf(b, sizeof b, "%+5.0f dB %6.3f %6.3f %6.3f  %7.3f %7.3f %7.3f %7.3f %7.3f %7.3f  %5.2f\n", r.db, r.readingAbs[0], r.readingAbs[1], r.readingAbs[2],
