@@ -67,7 +67,7 @@ public:
         model.owner = this; dist.owner = this;
         addAndMakeVisible(blocksToggle); styleButton(blocksToggle);
         blocksToggle.setClickingTogglesState(true); blocksToggle.setColour(juce::TextButton::buttonOnColourId, kSelect);
-        blocksToggle.setTooltip("Score from each track's compact replay copy (the 16-bit window data inside its lean record) instead of the full stored window data. Needed for tracks shared with you in packs; for your own tracks it gives the same grades.");
+        blocksToggle.setTooltip("Score from each track's compact replay copy (the packed window data inside its lean record) instead of the full stored window data. Needed for tracks shared with you in packs; for your own tracks it gives the same grades.");
         blocksToggle.onClick = [this] { useBlocks = blocksToggle.getToggleState(); loaded = false; };
         addAndMakeVisible(versionBox);
         {   int k = 1; for (auto& mv : mdark::meterVersions()) versionBox.addItem("Meter " + juce::String(mv.version), k++);

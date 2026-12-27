@@ -21,6 +21,8 @@ inline bool rpGetVar(const uint8_t*& p, const uint8_t* e, uint64_t& v) {
 }
 inline void rpPutF(std::vector<uint8_t>& o, float f) { uint8_t b[4]; std::memcpy(b, &f, 4); o.insert(o.end(), b, b + 4); }
 
+//22 bits since 27 Dec 2026: 16 was enough until Meter 0.6 graded in numbers, whose last digits are far more sensitive (43 read as 39 from a 16-bit copy; 20 bits already gave every test song's exact grade)
+constexpr int kReplayBits = 22;
 constexpr double kRpFloorRatio = 1.0e-5; // the smallest value told apart from zero, relative to the column's maximum
 
 // names.size() values per window, windows one after another (as MeterRun::core)

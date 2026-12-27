@@ -7,7 +7,8 @@
 - Detail map: fixed scale, 24 dB either side of a blue dot (`toneSpan`). The drifting `toneShift` is gone (he saw the whole cloud shake sideways). Overshoot = one fixed, faint line, no longer cut out of the dots.
 - The white ring only shows while tuning (he: not adding anything useful). Held shapes from the first map build are dropped (text version 2).
 - He loves the foundation map: reads compression, dynamics and the level of quiet sounds from it.
-- Known: the e2e replay check compares a grade from a 16-bit copy with the exact one; with its random noise file it can differ now and then (seen once, same before this change).
+- Replay blocks (share packs, "Use replay blocks") are 22 bits now, were 16 (`kReplayBits`): Meter 0.6's number grades came out a few points off from the 16-bit copy (43 as 39). 22 bits: every test song exact, files half as big again (about 230 KB for 4 minutes).
+  Old packs still open. "Build / update records" renews his own 16-bit records. The Linux lean record test had failed on this since the 0.6.8 build (27 Dec, morning), and that was wrongly reported to him as green. The library's own grades always came from the exact data.
 
 ## 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
 - chris/0.6.8-abb9b21 and analyser/original/0.6.8-abb9b21 added, everything generated, kChrisVersion 608. Audio code unchanged since 0.6.5 (same stored windows), only his scoring and looks. 0.6.7 skipped (looks only).

@@ -28,7 +28,7 @@ struct LeanRecord {
 
 // Replays the window data (the layout of MeterRun::core) through the Meter version and builds the record. `meta` is carried over; the grade keys are filled in.
 LeanRecord buildLeanRecord(const MeterVersion& version, double sampleRate, const std::vector<std::string>& names, const std::vector<float>& windows,
-                           const std::vector<std::pair<std::string, std::string>>& meta, int maxColumns = 1024, int packBits = 16, bool includeReplay = true);
+                           const std::vector<std::pair<std::string, std::string>>& meta, int maxColumns = 1024, int packBits = kReplayBits, bool includeReplay = true);
 
 std::vector<uint8_t> serialiseLean(const LeanRecord& r);          // plain bytes (compress with gzip for storage)
 bool parseLean(const std::vector<uint8_t>& bytes, LeanRecord& r);

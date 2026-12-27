@@ -154,7 +154,7 @@ int main(int argc, char* argv[])
                 check(lib.readCoreAt(id, fv, 96000, names, values) && !values.empty(), "the new version's 96 kHz windows are stored and found");
                 check(std::any_of(values.begin(), values.end(), [](float x) { return x < 0; }), "(this version has negative values)");
                 std::vector<std::string> n2; std::vector<float> v2;
-                check(mdark::unpackWindows(mdark::packWindows(names, values, 16), n2, v2) && v2.size() == values.size(), "pack / unpack");
+                check(mdark::unpackWindows(mdark::packWindows(names, values, mdark::kReplayBits), n2, v2) && v2.size() == values.size(), "pack / unpack");
                 double worst = 0; for (size_t i = 0; i < v2.size() && i < values.size(); ++i) worst = std::max(worst, (double)std::fabs(v2[i] - values[i])/std::max(1.0e-3, (double)std::fabs(values[i])));
                 check(worst < 0.002, "packed windows keep their values and signs (worst " + juce::String(worst, 6) + ")");
                 check(lib.readCoreAt(id, tv, 96000, names, values) && !values.empty(), "the older version's 96 kHz windows are still found");

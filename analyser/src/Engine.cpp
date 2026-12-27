@@ -1139,7 +1139,7 @@ Library::LeanReport Library::buildLeanRecords(bool force, bool verify, std::func
             const juce::String id = t.get((size_t)r, "id");
             bool keep = false, nodata = false, mismatch = false; double bytes = 0, bytesReplay = 0;
             bool current = false;
-            if (!force && leanFile(id).existsAsFile()) { LeanRecord old; current = readLean(id, old) && juce::String(old.get("meter_version")) == juce::String(mv->version) && old.get("level") == "matched"; } //built with an older Meter, or before the level matching: build again
+            if (!force && leanFile(id).existsAsFile()) { LeanRecord old; current = readLean(id, old) && juce::String(old.get("meter_version")) == juce::String(mv->version) && old.get("level") == "matched" && old.replay.size() > 4 && old.replay[4] >= mdark::kReplayBits; } //built with an older Meter, or before the level matching: build again
             if (current) {
                 keep = true; //already there: only your corrected tags and the audio source can have changed
                 std::vector<std::pair<std::string, std::string>> ch;

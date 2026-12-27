@@ -28,7 +28,7 @@ int main()
         {"quiet rough mix", [&](double t, float& l, float& r, std::mt19937& g) { const double b = std::fmod(t, 0.5), kick = std::exp(-b*16)*std::sin(tau*(50 + 90*std::exp(-b*28))*b);
             l = r = (float)(0.1*(0.8*kick + 0.3*std::sin(tau*330*t)*std::exp(-b*4) + 0.05*nd(g))); }},
     };
-    const int bitsList[] = {16, 14, 12, 10};
+    const int bitsList[] = {kReplayBits, 16, 14, 12};
     const int nb = 4;
     int cases[4] = {}, differ[4] = {}; double maxTone[4] = {}; size_t bytesRaw[4] = {}, bytesEst[4] = {}; double minutes = 0;
     for (auto& mv : meterVersions()) {
@@ -70,6 +70,6 @@ int main()
     }
     // sizes above are per minute of one version's data
     if (best < 0) {printf("NO precision reproduced every grade.\n"); return 1;}
-    printf("Smallest precision with no differences here: %d bits. A 4-minute track: about %.0f KB compressed.\nPACK TEST PASSED (16 bits reproduces everything)\n", bitsList[best], bytesEst[best]/1024.0/minutes*4.0);
+    printf("Smallest precision with no differences here: %d bits. A 4-minute track: about %.0f KB compressed.\nPACK TEST PASSED (the precision in use reproduces everything)\n", bitsList[best], bytesEst[best]/1024.0/minutes*4.0);
     return differ[0] == 0 ? 0 : 1;
 }
