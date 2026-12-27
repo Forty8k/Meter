@@ -603,8 +603,8 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
         for (const Mark& m : hz) {
             const float x = X((m.pitch - pitchLow)/(pitchTop - pitchLow)); if (x > left + w) continue;
             g.setColour(line); g.fillRect(std::floor(x), top, 1.0f, h);
-            if (x - fs*1.4f < last || x > left + w) continue;
-            text(m.t, lesser(x, left + w - fs*1.7f) - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.4f;
+            if (x - fs*1.2f < last || x > left + w) continue;
+            text(m.t, lesser(x, left + w - fs*1.7f) - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.2f;
         }
     }
     { //THE DOTS, oldest first
