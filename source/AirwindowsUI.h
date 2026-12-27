@@ -212,11 +212,21 @@ struct AirwindowsMeter : public juce::Component
     //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
     int viewMode = 0, mapFolded = 0; float overDb = 12.0f;
     int foldNow() const {return viewMode == 1 ? mapFolded : folded;}
-    static constexpr float mapLow = 0.0f, mapHigh = 1.1f, pitchLow = -27.4f, pitchHigh = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB), and foundation's bass position (199 - the timeline's; under 26.7 Hz it runs on evenly, 1.4 a Hz, down to 0 Hz)
+    static constexpr float mapLow = 0.0f, mapHigh = 1.1f, pitchLow = -2.0f, pitchHigh = 181.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB), and foundation's bass position (199 - the timeline's): 20 Hz to about 6 kHz, anything beyond piles up at the edge
     static constexpr float toneSpan = 24.0f; //the detail map's edges: this many dB duller and brighter than a blue dot. Fixed, so nothing but the music moves on it
     float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over;}; //x and y 0-1 (y up), over = dB past full scale (detail)
-    bool mapDot(unsigned long col, int ch, bool detail, MapDot& d) const;
+    //every window since the start (or the last double-click), so the dots can stay longer than the timeline is wide
+    struct MapWin {float peak[2], slew[2], zero[2], lift;}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
+    //HOW LONG THE DOTS STAY: 0 = all of them, for good (the "dots" marker: drag up or down, double-click = the usual). In bars while the time scale runs in bars, else seconds: 4 bars at 120 = 8 s
+    static constexpr int trailSteps = 7, trailUsual = 2; static constexpr int trailSec[trailSteps] = {2, 4, 8, 15, 30, 60, 0}, trailBar[trailSteps] = {1, 2, 4, 8, 16, 32, 0}; double barStep = 0.0, barLast = -1.0; /*bars in one window, from the host*/ int trail = trailUsual;
+    bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
+    int trailWindows() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return 0; return trailInBars() ? juce::jlimit(12, 6000, juce::roundToInt((double)trailBar[t]/barStep)) : trailSec[t]*44100/1881;} //0 = all
+    juce::String trailText() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return "dots: all"; return trailInBars() ? "dots: " + juce::String(trailBar[t]) + (trailBar[t] == 1 ? " bar" : " bars") : "dots: " + juce::String(trailSec[t]) + " s";}
+    struct MapLayer {juce::Image image; size_t drawn = 0; float over = 0.0f;} mapLayer[2]; //"all": the older dots are drawn once, into a picture
+    void clearMap() {mapLog.clear(); for (auto& m : mapLayer) m = MapLayer();}
+    bool mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const;
+    void drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const;
     void mapRing(bool detail, float& x, float& y) const;
     //HOLD: the shape of what is on screen now, kept behind both maps until you let go of it. Saved with the project as text.
     static constexpr int holdSize = 40; juce::String holdText; juce::Image holdPicture[2];
@@ -227,7 +237,7 @@ struct AirwindowsMeter : public juce::Component
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133, hitTrail = 134};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -238,7 +248,7 @@ struct AirwindowsMeter : public juce::Component
     ColumnView viewColumn(unsigned long col, float peakScale, float slewScale) const;
     float rangeLo[4] = {}, rangeHi[4] = {}; //the height range of the lines on the colour bars (balance, foundation, punch, detail), eased
     float peakTrimDb = 0.0f; //the same kind of display-only trim for the peak meter (drawn positions only; clip detection and scores stay at full level)
-    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb
+    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb, 4 = trail
     float trimDragStart = 0.0f;
     //HINT TUNING (a small "tune" label at the bottom right shows or hides it): where each hint switches on, 0-1. Index = section*2 + (0 = the "more" hint
     //light / headroom / dark, 1 = the "less" hint heavy / squashed / bright). Saved with the project, defaults are the calibrated values.
@@ -361,6 +371,8 @@ struct AirwindowsMeter : public juce::Component
     std::array<float, dataPoints+2> dataBalance{}; float balanceNow = -1.0f; //how well balanced the music is around each window (higher = better, -1 = not known yet): his score for that moment alone, smoothed over about 2 seconds
     std::array<double, dataPoints+2> timeBar{}, timeSec{}; double clockSec = 0.0; //where the host was at each window: bars from the start of the song (-1 = not known), and seconds
     void pushTime(double bar, double sec) { //sec < 0: the host has no clock, so ours runs
+        if (bar < 0.0) barStep = 0.0; else if (barLast >= 0.0 && bar - barLast > 0.0005 && bar - barLast < 0.5) barStep = bar - barLast; //(a jump or a loop point is no tempo)
+        barLast = bar;
         timeBar[dataPosition] = bar; timeSec[dataPosition] = sec >= 0.0 ? sec : clockSec; clockSec += 1881.0/44100.0;
     }
 
@@ -396,12 +408,15 @@ struct AirwindowsMeter : public juce::Component
     void pushLevelGain(float gain) {dataG[dataPosition] = std::sqrt(gain); dataG[dataPosition+1] = dataG[dataPosition];}
     void pushIncrement() {
         scoreColumn(dataPosition); //the window that just finished is scored here, not while painting
+        const auto c = dataPosition;
+        if (mapLog.size() >= mapLogMost) {const size_t gone = mapLogMost/4; mapLog.erase(mapLog.begin(), mapLog.begin() + (std::ptrdiff_t)gone); for (auto& m : mapLayer) m.drawn -= std::min(m.drawn, gone);} //(what the picture holds stays)
+        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c]});
         dataPosition++;
         if (dataPosition >= (unsigned long)columns()) dataPosition = 0;
     }
 
     void resetArrays(){
-        dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; needsWork = -1; for (float& f : outFor) f = 0.0f;
+        clearMap(); dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; needsWork = -1; for (float& f : outFor) f = 0.0f;
         for (int k = 0; k < 4; ++k) rangeLo[k] = rangeHi[k] = 0.0f;
         totalPackage = juce::String();
         bonusScore = juce::String();

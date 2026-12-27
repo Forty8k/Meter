@@ -409,7 +409,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The ring's colour = the section that needs work (white = all three in balance), thicker the longer it has
     //been out. It grows a point towards where the grade is heading, and the tail reaches back to where it was about 10 seconds ago.
     {
-        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*3.5f, top = 2.0f + tabs + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + (viewMode == 1 ? 1 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
+        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*3.5f, top = 2.0f + tabs + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + (viewMode == 1 ? 2 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
         const float end = (float)l.footY - markers - r - arrows;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
@@ -447,6 +447,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         if (lab.fromFile || (hintLabDisabled && hintLabFile)) marker(hintLabDisabled ? "hintLAB off" : (juce::Time::getMillisecondCounter() - labSyncedAtMs < 4000u ? "synced" : "hintLAB"), hintLabDisabled ? dim : kYellow, hitHintLab);
         if (gradeLabState != 0) marker(gradeLabState == 1 ? "gradeLAB" : (gradeLabState == 2 ? "gradeLAB off" : "gradeLAB (old)"), gradeLabState == 1 ? kYellow : dim, gradeLabState != 3 ? (int)hitGradeLab : -1);
         if (viewMode == 1) marker(holdText.isNotEmpty() ? "[x] hold" : "[ ] hold", holdText.isNotEmpty() ? juce::Colours::white : (canHold() ? kSoft : dim), hitHold); //keeps the shape of what is on screen behind both maps
+        if (viewMode == 1) marker(trailText(), trail == trailUsual ? kSoft : juce::Colours::white, hitTrail); //how long they stay: press and drag, double-click = 4 bars / 8 s
         marker("tune", kSoft.withAlpha(tuneOpen ? 1.0f : 0.6f), hitTune);
     }
 
@@ -466,12 +467,11 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     }
 }
 
-//THE MAPS: time taken out. Every dot is one window (left and right apart when they differ), new ones bright and large, fading over about 8 seconds. Loud is up, in real dB.
+//THE MAPS: time taken out. Every dot is one window (left and right apart when they differ), new ones bright and large, fading over 8 seconds (or as long as you set it). Loud is up, in real dB.
 //Foundation runs from deep to high. Detail runs from dull to bright, on a fixed scale with a blue dot in the middle. Its swing bar reads the average of these same dots, so the ring and the bar always say the same.
-bool AirwindowsMeter::mapDot(unsigned long col, int ch, bool detail, MapDot& d) const
+bool AirwindowsMeter::mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const
 {
-    if (timeSec[col] < 0.0) return false;
-    const float peak = (ch ? dataPR[col] : dataPL[col])*200.0f, slew = std::sqrt(ch ? dataSR[col] : dataSL[col])*300.0f;
+    const float peak = win.peak[ch]*200.0f, slew = std::sqrt(win.slew[ch])*300.0f;
     if (peak < 1.0f) return false; //(below -92 dB there is nothing to place)
     d.y = juce::jlimit(0.0f, 1.0f, (peak/200.0f - mapLow)/(mapHigh - mapLow)); d.over = -100.0f;
     if (detail) {
@@ -479,46 +479,50 @@ bool AirwindowsMeter::mapDot(unsigned long col, int ch, bool detail, MapDot& d) 
         const float tone = 40.0f*std::log10(slew/(peak*0.945433426957143f)); d.over = 40.0f*std::log10(slew/200.0f);
         d.x = juce::jlimit(0.0f, 1.0f, (tone + toneSpan)/(2.0f*toneSpan));
     } else {
-        const float zero = juce::jlimit(0.0f, 192.0f, (float)(std::sqrt(ch ? dataZR[col] : dataZL[col])*6.0f) - 6.0f), bass = juce::jlimit(0.0f, 199.0f, (float)(std::sqrt(zero)*16.2f) - 20.0f);
-        float pitch = 199.0f - bass; const float len = ch ? dataZR[col] : dataZL[col];
-        if (len > 825.9f) { //under 26.7 Hz. His counter starts again every window (12 Hz), so windows that never cross zero at all are added up: a DC offset walks down to 0 Hz within a second
-            float run = len; const int cols = columns();
-            if (len > 1860.0f) for (int back = 1; back < juce::jmin(60, cols); ++back) {
-                const auto c = (unsigned long)(((int)col - back + cols)%cols); const float z = ch ? dataZR[c] : dataZL[c];
-                if (timeSec[c] < 0.0 || timeSec[c] > timeSec[col] || z <= 1860.0f) break;
-                run += z;
-            }
-            pitch = 10.0f - (26.7f - 22050.0f/run)*1.4f;
-        }
-        d.x = juce::jlimit(0.0f, 1.0f, (pitch - pitchLow)/(pitchHigh - pitchLow));
+        const float zero = juce::jlimit(0.0f, 192.0f, (float)(std::sqrt(win.zero[ch])*6.0f) - 6.0f), bass = juce::jlimit(0.0f, 199.0f, (float)(std::sqrt(zero)*16.2f) - 20.0f);
+        d.x = juce::jlimit(0.0f, 1.0f, (199.0f - bass - pitchLow)/(pitchHigh - pitchLow));
     }
     return true;
 }
 
-constexpr int kMapSpan = 188; //windows, 8 seconds
-static float mapAge(int age) {return std::pow(1.0f - (float)age/(float)kMapSpan, 1.5f);}
+//How strong a dot still is: 1 = new, 0 = gone
+static float mapAge(int age, int span) {return std::pow(juce::jmax(0.0f, 1.0f - (float)age/(float)span), 1.5f);}
+
+void AirwindowsMeter::drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const
+{
+    MapDot d[2]; bool drawn = false;
+    for (int ch = 0; ch < 2; ++ch) {
+        if (!mapDot(win, ch, detail, d[ch])) continue;
+        if (drawn && std::fabs(d[0].x - d[1].x)*area.getWidth() < 1.5f && std::fabs(d[0].y - d[1].y)*area.getHeight() < 1.5f && std::fabs(d[0].over - d[1].over) < 0.7f) continue; //(both sides the same: once)
+        const float peak = win.peak[ch]*200.0f*win.lift, slew = std::sqrt(win.slew[ch])*300.0f*win.lift;
+        juce::Colour col = dotColour(slew, peak, (peak*0.32f)/(std::fabs(peak*0.945433426957143f - slew) + 6.18033988749894f));
+        if (d[ch].over > 0.0f) col = juce::Colour(255, 51, 43).interpolatedWith(juce::Colour(255, 225, 40), lesser(d[ch].over/overDb, 1.0f)); //over full scale: red just past the line, solid yellow at overDb
+        g.setColour(col.withAlpha(alpha)); g.fillEllipse(area.getX() + d[ch].x*area.getWidth() - r, area.getBottom() - d[ch].y*area.getHeight() - r, r*2.0f, r*2.0f); drawn = true;
+    }
+}
 
 //Where the music is now. Across: exactly what the swing bar reads (detail: the dots' average, also past the ends of the bar) or measures from (foundation: the slow average of the bass position). Up: the average loudness of the dots.
 void AirwindowsMeter::mapRing(bool detail, float& x, float& y) const
 {
-    const int cols = columns(), pos = (int)dataPosition; float sum = 0.0f, weight = 0.0f; MapDot d;
-    for (int age = 0; age < juce::jmin(kMapSpan, cols - 1); ++age) for (int ch = 0; ch < 2; ++ch) {
-        const auto c = (unsigned long)((pos - 1 - age + 2*cols)%cols); if (!mapDot(c, ch, detail, d)) continue;
-        const float k = mapAge(age)*(ch ? dataPR[c] : dataPL[c]); sum += k*d.y; weight += k;
+    const int span = 188, n = (int)mapLog.size(); float sum = 0.0f, weight = 0.0f; MapDot d; //(the last 8 seconds)
+    for (int age = 0; age < juce::jmin(span, n); ++age) for (int ch = 0; ch < 2; ++ch) {
+        const MapWin& win = mapLog[(size_t)(n - 1 - age)]; if (!mapDot(win, ch, detail, d)) continue;
+        const float k = mapAge(age, span)*win.peak[ch]; sum += k*d.y; weight += k;
     }
     y = weight > 0.0f ? sum/weight : -1.0f;
     x = detail ? (toneDen > 0.0f ? (toneNum/toneDen + toneSpan)/(2.0f*toneSpan) : 0.5f) : (199.0f - moveMean - pitchLow)/(pitchHigh - pitchLow);
     x = juce::jlimit(0.0f, 1.0f, x);
 }
 
-bool AirwindowsMeter::canHold() const {int n = 0; const int cols = columns(); for (int c = 0; c < cols && n < 140; ++c) if (timeSec[(size_t)c] >= 0.0 && dataPL[(size_t)c] + dataPR[(size_t)c] > 0.14f) ++n; return n >= 140;} //6 seconds of music
+bool AirwindowsMeter::canHold() const {int n = 0; for (size_t i = mapLog.size(), back = 0; i > 0 && back < 1650 && n < 140; ++back) {const MapWin& w = mapLog[--i]; if (w.peak[0] + w.peak[1] > 0.14f) ++n;} return n >= 140;} //6 seconds of music
 
+//The last 70 seconds, or everything when all the dots are kept
 void AirwindowsMeter::takeHold()
 {
-    juce::MemoryBlock all; const int n = holdSize, cols = columns();
+    juce::MemoryBlock all; const int n = holdSize; const size_t first = trailWindows() == 0 || mapLog.size() < 1650 ? 0 : mapLog.size() - 1650;
     for (int m = 0; m < 2; ++m) {
         std::vector<float> hits((size_t)(n*n), 0.0f), soft((size_t)(n*n), 0.0f); MapDot d;
-        for (int c = 0; c < cols; ++c) for (int ch = 0; ch < 2; ++ch) if (mapDot((unsigned long)c, ch, m == 1, d) && d.y > 0.0f) hits[(size_t)(juce::jmin(n - 1, (int)(d.y*(float)n))*n + juce::jmin(n - 1, (int)(d.x*(float)n)))] += 1.0f;
+        for (size_t c = first; c < mapLog.size(); ++c) for (int ch = 0; ch < 2; ++ch) if (mapDot(mapLog[c], ch, m == 1, d) && d.y > 0.0f) hits[(size_t)(juce::jmin(n - 1, (int)(d.y*(float)n))*n + juce::jmin(n - 1, (int)(d.x*(float)n)))] += 1.0f;
         float most = 1.0e-6f;
         for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
             float v = 0.0f;
@@ -556,7 +560,7 @@ void AirwindowsMeter::readHold()
 
 void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
 {
-    const auto& s = l.sec[k]; const bool detail = k == 2; const float fs = l.fs, u = l.u; const int cols = columns(), pos = (int)dataPosition;
+    const auto& s = l.sec[k]; const bool detail = k == 2; const float fs = l.fs, u = l.u;
     const float left = (float)s.headX + fs*3.7f, top = (float)s.dataY, w = (float)s.x1 - left, h = (float)s.dataH, bottom = top + h;
     if (w < 20.0f || h < 8.0f) return;
     auto X = [&](float v) {return left + v*w;}; auto Y = [&](float v) {return bottom - v*h;};
@@ -592,29 +596,33 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
         text("warm", left, under, fs*4.0f, juce::Justification::centredLeft, low, fs*0.92f, true); text("balanced", juce::jlimit(left + fs*3.6f, left + w - fs*11.8f, X(midMark) - fs*4.0f), under, fs*8.0f, juce::Justification::centred, mid, fs*0.92f, true);
         text("bright", left + w - fs*4.4f, under, fs*4.0f, juce::Justification::centredRight, high, fs*0.92f, true);
     } else {
-        text("0 Hz", left, under, fs*3.0f, juce::Justification::centredLeft, kSoft, fs*0.85f);
-        struct Mark {const char* t; float pitch;}; static const Mark hz[7] = {{"20", 0.6f}, {"40", 29.3f}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 141.0f}};
-        float last = left + fs*2.4f;
+        text("20 Hz", left, under, fs*3.4f, juce::Justification::centredLeft, kSoft, fs*0.85f);
+        struct Mark {const char* t; float pitch;}; static const Mark hz[8] = {{"40", 29.3f}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 142.5f}, {"2", 159.0f}, {"5 kHz", 177.0f}};
+        float last = left + fs*3.0f;
         for (const Mark& m : hz) {
             const float x = X((m.pitch - pitchLow)/(pitchHigh - pitchLow)); if (x > left + w) continue;
             g.setColour(line); g.fillRect(std::floor(x), top, 1.0f, h);
-            if (x - fs*1.4f < last || x + fs*1.6f > left + w) continue;
-            text(m.t, x - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.4f;
+            if (x - fs*1.4f < last || x > left + w) continue;
+            text(m.t, lesser(x, left + w - fs*1.7f) - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.4f;
         }
     }
     { //THE DOTS, oldest first
         juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(juce::Rectangle<float>(left, top, w, h).toNearestInt());
-        for (int age = juce::jmin(kMapSpan, cols - 1) - 1; age >= 0; --age) {
-            const auto c = (unsigned long)((pos - 1 - age + 2*cols)%cols); MapDot d[2]; const bool on[2] = {mapDot(c, 0, detail, d[0]), mapDot(c, 1, detail, d[1])};
-            const float f = mapAge(age), r = u*(1.9f + 3.4f*f), alpha = lesser(0.10f + 0.85f*f, (float)(age < kMapSpan - 12 ? 1.0f : 0.10f*(float)(kMapSpan - age)/12.0f)); bool drawn = false;
-            for (int ch = 0; ch < 2; ++ch) {
-                if (!on[ch]) continue;
-                if (drawn && std::fabs(d[0].x - d[1].x)*w < 1.5f && std::fabs(d[0].y - d[1].y)*h < 1.5f && std::fabs(d[0].over - d[1].over) < 0.7f) continue; //(both sides the same: once)
-                const float lift = dataG[c], peak = (ch ? dataPR[c] : dataPL[c])*200.0f*lift, slew = std::sqrt(ch ? dataSR[c] : dataSL[c])*300.0f*lift;
-                juce::Colour col = dotColour(slew, peak, (peak*0.32f)/(std::fabs(peak*0.945433426957143f - slew) + 6.18033988749894f));
-                if (d[ch].over > 0.0f) col = juce::Colour(255, 51, 43).interpolatedWith(juce::Colour(255, 225, 40), lesser(d[ch].over/overDb, 1.0f)); //over full scale: red just past the line, solid yellow at overDb
-                g.setColour(col.withAlpha(alpha)); g.fillEllipse(X(d[ch].x) - r, Y(d[ch].y) - r, r*2.0f, r*2.0f); drawn = true;
+        const juce::Rectangle<float> box(left, top, w, h); const int n = (int)mapLog.size(); int span = trailWindows();
+        if (span == 0) { //ALL OF THEM: each older dot is drawn once, small and see-through, into a picture that stays (so where they crowd it gets denser); the last 2 seconds move on top
+            auto& layer = mapLayer[detail ? 1 : 0]; span = 47;
+            const float scale = juce::jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int iw = juce::jmax(1, juce::roundToInt(w*scale)), ih = juce::jmax(1, juce::roundToInt(h*scale));
+            if (!layer.image.isValid() || layer.image.getWidth() != iw || layer.image.getHeight() != ih || (detail && layer.over != overDb)) {layer.image = juce::Image(juce::Image::ARGB, iw, ih, true); layer.drawn = 0; layer.over = overDb;}
+            const size_t upTo = n > span ? (size_t)(n - span) : 0; //(a long song is redrawn over a few frames, so resizing never stalls)
+            if (layer.drawn < upTo) {
+                juce::Graphics lg(layer.image); lg.addTransform(juce::AffineTransform::scale((float)iw/w, (float)ih/h));
+                for (int k2 = 0; k2 < 3000 && layer.drawn < upTo; ++k2) drawMapWin(lg, mapLog[layer.drawn++], detail, {0.0f, 0.0f, w, h}, u*2.1f, 0.42f);
             }
+            g.setOpacity(1.0f); g.drawImage(layer.image, box);
+        }
+        for (int age = juce::jmin(span, n) - 1; age >= 0; --age) {
+            const float f = mapAge(age, span), ending = (float)(span - age)/(float)juce::jmax(6, span/16);
+            drawMapWin(g, mapLog[(size_t)(n - 1 - age)], detail, box, u*(1.9f + 3.4f*f), lesser(0.10f + 0.85f*f, 0.10f*lesser(ending, 1.0f) + 0.85f*f));
         }
     }
     if (tuneOpen && ringY >= 0.0f) { //the average of the dots: only while tuning, as what the marks are measured against (the swing bar says the same the rest of the time)
@@ -677,6 +685,7 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
     if (id == hitFoldAll) {int& f = viewMode == 1 ? mapFolded : folded; f = (f & 7) == 7 ? 0 : 7; repaint(); return;}
     if (id == hitTimeline || id == hitMap) {viewMode = id - hitTimeline; repaint(); return;}
     if (id == hitHold) {if (holdText.isNotEmpty()) clearHold(); else if (canHold()) takeHold(); repaint(); return;}
+    if (id == hitTrail) {if (twice) {trail = trailUsual; repaint();} else {trimDragging = 4; trimDragStart = (float)trail;} return;}
     if (id == hitOver) {if (twice) {overDb = 12.0f; repaint();} else {trimDragging = 3; trimDragStart = overDb;} return;}
     if (id == hitTrimPeak || id == hitTrimSlew) {
         float& trim = id == hitTrimPeak ? peakTrimDb : slewTrimDb;
@@ -708,6 +717,8 @@ void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
         if (v != tune[tuneDragging]) {tune[tuneDragging] = v; repaint();}
     } else if (trimDragging == 3) {
         const float v = juce::jlimit(1.0f, 24.0f, std::round((trimDragStart + up*0.06f)*2.0f)/2.0f); if (v != overDb) {overDb = v; repaint();}
+    } else if (trimDragging == 4) {
+        const int v = juce::jlimit(0, trailSteps - 1, juce::roundToInt(trimDragStart + up/18.0f)); if (v != trail) {trail = v; repaint();}
     } else if (trimDragging != 0) {
         float& trim = trimDragging == 1 ? peakTrimDb : slewTrimDb;
         const float v = juce::jlimit(-24.0f, 0.0f, std::round((trimDragStart + up*0.12f)*10.0f)/10.0f); //drag down to pull the picture down and see above the ceiling
@@ -720,6 +731,6 @@ void AirwindowsMeter::mouseUp(const juce::MouseEvent&) {trimDragging = 0; tuneDr
 void AirwindowsMeter::mouseMove(const juce::MouseEvent& event)
 {
     const int id = hitAt(event.getPosition());
-    const bool drags = id == hitOver || id == hitTrimPeak || id == hitTrimSlew || (id >= 0 && id < kTuneCount && id != 12 && id != 17);
+    const bool drags = id == hitOver || id == hitTrail || id == hitTrimPeak || id == hitTrimSlew || (id >= 0 && id < kTuneCount && id != 12 && id != 17);
     setMouseCursor(drags ? juce::MouseCursor::UpDownResizeCursor : (id >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
 }
