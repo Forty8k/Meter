@@ -11,8 +11,8 @@ const juce::Colour kBack(14, 16, 20), kPanel(30, 33, 40), kPanelDark(24, 27, 33)
 const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 110, 255), juce::Colour(255, 70, 60)};
 const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
 const char* const kName[3] = {"foundation", "punch", "detail"};
-const char* const kLow[3] = {"static", "dynamic", "dull"};
-const char* const kHigh[3] = {"busy", "squashed", "bright"};
+const char* const kLow[3] = {"tame", "dynamic", "warm"};
+const char* const kHigh[3] = {"wild", "squashed", "bright"};
 const int kTune[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}}; //low distance, balance point, high distance
 
 float lesser(double a, double b) {return (float)(a < b ? a : b);}
@@ -472,7 +472,7 @@ bool AirwindowsMeter::mapDot(unsigned long col, int ch, bool detail, MapDot& d) 
 {
     if (timeSec[col] < 0.0) return false;
     const float peak = (ch ? dataPR[col] : dataPL[col])*200.0f, slew = std::sqrt(ch ? dataSR[col] : dataSL[col])*300.0f;
-    if (peak < 6.0f) return false; //(below -60 dB there is nothing to place)
+    if (peak < 1.0f) return false; //(below -92 dB there is nothing to place)
     d.y = juce::jlimit(0.0f, 1.0f, (peak/200.0f - mapLow)/(mapHigh - mapLow)); d.over = -100.0f;
     if (detail) {
         if (slew < 0.5f) return false;
@@ -480,7 +480,17 @@ bool AirwindowsMeter::mapDot(unsigned long col, int ch, bool detail, MapDot& d) 
         d.x = juce::jlimit(0.0f, 1.0f, (tone + toneSpan)/(2.0f*toneSpan));
     } else {
         const float zero = juce::jlimit(0.0f, 192.0f, (float)(std::sqrt(ch ? dataZR[col] : dataZL[col])*6.0f) - 6.0f), bass = juce::jlimit(0.0f, 199.0f, (float)(std::sqrt(zero)*16.2f) - 20.0f);
-        d.x = juce::jlimit(0.0f, 1.0f, (199.0f - bass - pitchLow)/(pitchHigh - pitchLow));
+        float pitch = 199.0f - bass; const float len = ch ? dataZR[col] : dataZL[col];
+        if (len > 825.9f) { //under 26.7 Hz. His counter starts again every window (12 Hz), so windows that never cross zero at all are added up: a DC offset walks down to 0 Hz within a second
+            float run = len; const int cols = columns();
+            if (len > 1860.0f) for (int back = 1; back < juce::jmin(60, cols); ++back) {
+                const auto c = (unsigned long)(((int)col - back + cols)%cols); const float z = ch ? dataZR[c] : dataZL[c];
+                if (timeSec[c] < 0.0 || timeSec[c] > timeSec[col] || z <= 1860.0f) break;
+                run += z;
+            }
+            pitch = 10.0f - (26.7f - 22050.0f/run)*1.4f;
+        }
+        d.x = juce::jlimit(0.0f, 1.0f, (pitch - pitchLow)/(pitchHigh - pitchLow));
     }
     return true;
 }
@@ -562,7 +572,7 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
         if (holdPicture[detail ? 1 : 0].isValid()) {
             g.setOpacity(1.0f); g.setImageResamplingQuality(juce::Graphics::highResamplingQuality); g.drawImage(holdPicture[detail ? 1 : 0], juce::Rectangle<float>(left, top, w, h));
         }
-        g.setColour(line); for (int db = 0; db >= -30; db -= 6) g.fillRect(left, std::floor(level((float)db)), w, 1.0f);
+        g.setColour(line); for (int db : {0, -6, -12, -18, -24, -36, -60}) g.fillRect(left, std::floor(level((float)db)), w, 1.0f);
         if (detail && tuneOpen) { //where the swing bar lights up
             g.setColour(low.withAlpha(0.13f)); g.fillRect(left, top, X(lowMark) - left, h); g.setColour(high.withAlpha(0.13f)); g.fillRect(X(highMark), top, left + w - X(highMark), h);
             g.setColour(juce::Colours::white.withAlpha(0.8f)); for (float m : {lowMark, highMark}) g.fillRect(X(m) - 1.0f, top, 2.0f, h);
@@ -577,18 +587,18 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
     //what is where: dB on the left, the direction underneath
     g.setColour(kPanelDark); g.fillRect((float)s.headX, top, left - (float)s.headX, h);
     float above = -1000.0f;
-    for (int db = 0; db >= -30; db -= 6) {const float y = level((float)db); if (y > top + fs*0.3f && y < bottom - fs*0.4f && y - above > small*1.05f) {above = y; text(juce::String(db) + (db == 0 ? " dB" : ""), (float)s.headX, y, fs*3.3f, juce::Justification::centredRight, kSoft, small);}}
+    for (int db : {0, -6, -12, -18, -24, -36, -60}) {const float y = level((float)db); if (y > top + fs*0.3f && y < bottom - fs*0.4f && y - above > small*1.05f) {above = y; text(juce::String(db) + (db == 0 ? " dB" : ""), (float)s.headX, y, fs*3.3f, juce::Justification::centredRight, kSoft, small);}}
     if (detail) {
-        text("dull", left, under, fs*4.0f, juce::Justification::centredLeft, low, fs*0.92f, true); text("balanced", juce::jlimit(left + fs*3.6f, left + w - fs*11.8f, X(midMark) - fs*4.0f), under, fs*8.0f, juce::Justification::centred, mid, fs*0.92f, true);
+        text("warm", left, under, fs*4.0f, juce::Justification::centredLeft, low, fs*0.92f, true); text("balanced", juce::jlimit(left + fs*3.6f, left + w - fs*11.8f, X(midMark) - fs*4.0f), under, fs*8.0f, juce::Justification::centred, mid, fs*0.92f, true);
         text("bright", left + w - fs*4.4f, under, fs*4.0f, juce::Justification::centredRight, high, fs*0.92f, true);
     } else {
-        text("deeper", left, under, fs*4.0f, juce::Justification::centredLeft, low, fs*0.92f, true); text("higher", left + w - fs*4.4f, under, fs*4.0f, juce::Justification::centredRight, low, fs*0.92f, true);
-        struct Mark {const char* t; float bass;}; static const Mark hz[7] = {{"40 Hz", 169.7f}, {"60", 150.2f}, {"100", 130.0f}, {"200", 103.0f}, {"500", 77.0f}, {"1 kHz", 58.0f}, {"", 0.0f}};
-        float last = left + fs*3.6f;
+        text("0 Hz", left, under, fs*3.0f, juce::Justification::centredLeft, kSoft, fs*0.85f);
+        struct Mark {const char* t; float pitch;}; static const Mark hz[7] = {{"20", 0.6f}, {"40", 29.3f}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 141.0f}};
+        float last = left + fs*2.4f;
         for (const Mark& m : hz) {
-            const float x = X((199.0f - m.bass - pitchLow)/(pitchHigh - pitchLow)); if (x > left + w) continue;
+            const float x = X((m.pitch - pitchLow)/(pitchHigh - pitchLow)); if (x > left + w) continue;
             g.setColour(line); g.fillRect(std::floor(x), top, 1.0f, h);
-            if (x - fs*1.4f < last || x + fs*1.4f > left + w - fs*3.6f) continue;
+            if (x - fs*1.4f < last || x + fs*1.6f > left + w) continue;
             text(m.t, x - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.4f;
         }
     }
@@ -621,7 +631,7 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
         g.setColour(kBack); g.drawEllipse(cx - r, cy - r, r*2.0f, r*2.0f, fs*0.36f); g.setColour(juce::Colours::white); g.drawEllipse(cx - r, cy - r, r*2.0f, r*2.0f, fs*0.19f);
     }
     if (detail && tuneOpen) {
-        text("lights dull", X(lowMark) - fs*7.4f, bottom - fs*0.9f, fs*7.0f, juce::Justification::centredRight, low, fs*0.85f, true); text("lights bright", X(highMark) + fs*0.4f, bottom - fs*0.9f, fs*7.0f, juce::Justification::centredLeft, high, fs*0.85f, true);
+        text("lights warm", X(lowMark) - fs*7.4f, bottom - fs*0.9f, fs*7.0f, juce::Justification::centredRight, low, fs*0.85f, true); text("lights bright", X(highMark) + fs*0.4f, bottom - fs*0.9f, fs*7.0f, juce::Justification::centredLeft, high, fs*0.85f, true);
         const float ww = lesser(fs*13.0f, w - fs); text("solid yellow at " + juce::String(overDb, 1).replace(".0", "") + " dB over", left + w - ww - fs*0.4f, bottom - fs*2.5f, ww, juce::Justification::centredRight, kYellow, fs*0.85f, true); //press and drag up or down, double-click = 12
         hits.push_back({juce::Rectangle<float>(left + w - ww, bottom - fs*3.4f, ww, fs*1.8f).toNearestInt(), hitOver});
     }

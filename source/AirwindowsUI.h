@@ -212,7 +212,7 @@ struct AirwindowsMeter : public juce::Component
     //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
     int viewMode = 0, mapFolded = 0; float overDb = 12.0f;
     int foldNow() const {return viewMode == 1 ? mapFolded : folded;}
-    static constexpr float mapLow = 0.126f, mapHigh = 1.1f, pitchLow = 10.0f, pitchHigh = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so -36 to +1.7 dB), and foundation's bass position (199 - the timeline's)
+    static constexpr float mapLow = 0.0f, mapHigh = 1.1f, pitchLow = -27.4f, pitchHigh = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB), and foundation's bass position (199 - the timeline's; under 26.7 Hz it runs on evenly, 1.4 a Hz, down to 0 Hz)
     static constexpr float toneSpan = 24.0f; //the detail map's edges: this many dB duller and brighter than a blue dot. Fixed, so nothing but the music moves on it
     float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over;}; //x and y 0-1 (y up), over = dB past full scale (detail)

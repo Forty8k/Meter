@@ -9,6 +9,9 @@ never merge into `main`, never hand-edit generated files.
 - Detail (both apps, identical) = the average of the dots: 40 log(slew / .9454 peak), louder windows counting more, same speed and gate as foundation. Needs only PEAK and SLEW, so every stored track has it. 0 dB = blue dots.
   Settings renamed `toneCentre` 0 / `toneRange` 12, so the bad brightCentre / brightRange exports are ignored. Preset / project version 16 restarts tune4/5/18. He must press "Set from my library" once more.
 - Detail map: fixed scale, 24 dB either side of a blue dot (`toneSpan`). The drifting `toneShift` is gone (he saw the whole cloud shake sideways). Overshoot = one fixed, faint line, no longer cut out of the dots.
+- Names: dull -> warm, static / busy -> tame / wild (his suggestions; tame / wild is on trial, what foundation is for is still settling in his mind).
+- Foundation map reaches 0 Hz (it stopped at 27): even steps of 1.4 a Hz under 26.7 Hz. Chris's counter restarts every window (12 Hz floor), so windows with no crossing at all are added up in mapDot. Rough between 1 and 20 Hz, exact above.
+  Both maps go down to silence now (were -36 dB). Tested: 50 Hz hum at -50 dB and DC at -40 dB show clearly in silence, NOT under music (one reading per window for the whole mix). A real check for those under music would need its own measurement.
 - The white ring only shows while tuning (he: not adding anything useful). Held shapes from the first map build are dropped (text version 2).
 - He loves the foundation map: reads compression, dynamics and the level of quiet sounds from it.
 - Known: the e2e replay check compares a grade from a 16-bit copy with the exact one; with its random noise file it can differ now and then (seen once, same before this change).
