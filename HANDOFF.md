@@ -1,6 +1,15 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
+## LATEST: 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
+- His hintLAB showed detail at exactly .50 for nearly every track: the reading needed the RMS line stored since Meter 0.5.6 and most of his library is older. "Set from my library" then gave detail distances of .02 and pinned the plugin at dull.
+- Detail (both apps, identical) = the average of the dots: 40 log(slew / .9454 peak), louder windows counting more, same speed and gate as foundation. Needs only PEAK and SLEW, so every stored track has it. 0 dB = blue dots.
+  Settings renamed `toneCentre` 0 / `toneRange` 12, so the bad brightCentre / brightRange exports are ignored. Preset / project version 16 restarts tune4/5/18. He must press "Set from my library" once more.
+- Detail map: fixed scale, 24 dB either side of a blue dot (`toneSpan`). The drifting `toneShift` is gone (he saw the whole cloud shake sideways). Overshoot = one fixed, faint line, no longer cut out of the dots.
+- The white ring only shows while tuning (he: not adding anything useful). Held shapes from the first map build are dropped (text version 2).
+- He loves the foundation map: reads compression, dynamics and the level of quiet sounds from it.
+- Known: the e2e replay check compares a grade from a 16-bit copy with the exact one; with its random noise file it can differ now and then (seen once, same before this change).
+
+## 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
 - chris/0.6.8-abb9b21 and analyser/original/0.6.8-abb9b21 added, everything generated, kChrisVersion 608. Audio code unchanged since 0.6.5 (same stored windows), only his scoring and looks. 0.6.7 skipped (looks only).
 - Checked: dynamic song 15, squashed 72, the same 0 to -12 dB, at every window size and with extra redraws; plugin = Analyser (matched) on 14 test songs, exactly.
 - Regrading a library replays every window through his whole paint: about 14 ms per second of audio, times 4 (file rate, 44.1k, 96k, matched). His 4000 tracks: an hour or two on 8 threads.

@@ -442,7 +442,7 @@ private:
     void loadSent() {
         std::unique_ptr<juce::XmlElement> x(juce::XmlDocument::parse(meterFolder().getChildFile("lab-tuning.xml")));
         if (kind == 1 || x == nullptr || !x->hasTagName("meterlabtuning")) return;
-        const bool foundation = x->hasAttribute("moveRange"), detail = x->hasAttribute("brightRange"); //older files measured these two differently
+        const bool foundation = x->hasAttribute("moveRange"), detail = x->hasAttribute("toneRange"); //older files measured these two differently
         for (size_t i = 0; i < mdark::hintParams().size(); ++i) {
             const auto& p = mdark::hintParams()[i]; const juce::String k(p.key), group(p.group);
             if (!x->hasAttribute(k) || (group == "foundation" && !foundation) || (group == "detail" && !detail)) continue;
@@ -454,7 +454,7 @@ private:
     void sendToMeter(bool report) {
         if (!report && hints.v == lastSent) return;
         //1. the constants, for meterDARK to read (lab-tuning.xml). 2. the trigger settings, into meterDARK's saved default preset (defaults.xml)
-        const int pluginVersion = 15; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
+        const int pluginVersion = 16; //the preset / project version meterDARK writes (its PluginProcessor::saveUserDefaults); keep in step with the plugin
         const juce::File dir = meterFolder();
         dir.createDirectory();
 
@@ -475,7 +475,7 @@ private:
         lab.setAttribute("exported", juce::Time::getCurrentTime().toISO8601(true));
         const bool ok1 = lab.writeTo(dir.getChildFile("lab-tuning.xml"));
 
-        //The default preset. meterDARK steps an older file forward when it loads it (version 15 is the current one: it shows the swing bars), so a file we change is written in the current form.
+        //The default preset. meterDARK steps an older file forward when it loads it (version 16 is the current one: it shows the swing bars), so a file we change is written in the current form.
         const juce::File defaults = dir.getChildFile("defaults.xml");
         std::unique_ptr<juce::XmlElement> d(juce::XmlDocument::parse(defaults));
         bool replacedOld = false;
@@ -698,7 +698,7 @@ private:
             }
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED  (fixed inside meterDARK, no controls there)");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, detail gain and detail centre; the rest stay as they are. Send passes them all to meterDARK.");
+            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, detail range and detail centre; the rest stay as they are. Send passes them all to meterDARK.");
             rows.getLast()->name.onClick = [this] { advancedOpen = !advancedOpen; juce::MessageManager::callAsync([this] { buildSettings(); }); };
             if (advancedOpen) for (auto& g : groups) {
                 bool any = false;

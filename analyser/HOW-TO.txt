@@ -142,7 +142,7 @@ The hintLAB tab  (this was called the Lab; its "Original scoring" part will move
   The strip at the top: the hills show where your library spends its time, the dots are the tracks' averages, the white line is the balance point, the yellow lines are where each side lights up.
   The table shows each track's average readings and how much of the time each side lights (yellow = most of it).
   hintLAB opens on what was last sent. "Send again..." sends it once more and lists what differs from factory; "Back to factory" does so in meterDARK too.
-  DETAIL is how bright the sound is for how loud it is, so volume makes no difference. It needs the window data of Meter 0.5.6 or newer (every track has it after a rescan).
+  DETAIL is the average brightness of meterDARK's detail dots, louder moments counting for more, so volume makes no difference. Every track in the library has what it needs.
   In meterDARK a click on "hintLAB" goes back to the factory readings and marks, another click returns; a new export switches it on again.
   ADVANCED (click to open) holds the constants that shape the readings. "Set from my library" sets the movement range, punch range, detail range and detail centre; the rest stay as they are.
   Detail decay and fill gate are no longer here: they only touch the grade. They are in gradeLAB, and in meterDARK's tune panel once "grade" is ticked.

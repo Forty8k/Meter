@@ -24,8 +24,8 @@ const std::vector<HintParam>& hintParams()
         {"tune8",  "all",      "hint speed",        "",    0.00, 0.98, 0.10, 2, "how fast every reading follows the music"},
         //---- what shapes the readings (constants in the plugin's code)
         {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully busy"},
-        {"brightCentre", "detail", "detail centre",      " dB", -40,  20,   -14,  1, "the brightness for its loudness that reads as the middle of the detail gauge"},
-        {"brightRange",  "detail", "detail range",       " dB", 1,    40,   10,   1, "how much brighter / duller than the centre reads as fully bright / dull"},
+        {"toneCentre", "detail", "detail centre",      " dB", -40,  20,   0,  1, "the dots' average brightness (0 = blue dots) that reads as the middle of the detail gauge"},
+        {"toneRange",  "detail", "detail range",       " dB", 1,    40,   12,   1, "how much brighter / duller than the centre reads as fully bright / dull"},
         {"dynRangeDb",   "punch",    "punch range",    " dB", 0.5,  16,   8,    2, "this much peak swing reads as fully dynamic"},
         {"followRate",   "punch",    "level follow",      "",    0.002,0.1,  0.02, 3, "how fast the mean level reference catches up (per window)"},
         {"gateDb",       "all",    "quiet gate",         " dB", 6,    36,   18,   0, "windows this far under the recent ceiling are ignored by foundation and punch"},
@@ -49,27 +49,25 @@ double HintSettings::operator[](const char* key) const { const int i = hintParam
 HintTrackResult simulateHints(const std::vector<std::string>& names, const std::vector<float>& values, const HintSettings& s)
 {
     HintTrackResult out;
-    int iPL = -1, iPR = -1, iSL = -1, iSR = -1, iZL = -1, iZR = -1, iBL = -1, iBR = -1, iRL = -1, iRR = -1;
+    int iPL = -1, iPR = -1, iSL = -1, iSR = -1, iZL = -1, iZR = -1;
     for (size_t i = 0; i < names.size(); ++i) {
         const auto& n = names[i];
         if (n == "PEAK_LEFT") iPL = (int)i; else if (n == "PEAK_RIGHT") iPR = (int)i; else if (n == "SLEW_LEFT") iSL = (int)i;
         else if (n == "SLEW_RIGHT") iSR = (int)i; else if (n == "ZERO_LEFT") iZL = (int)i; else if (n == "ZERO_RIGHT") iZR = (int)i;
-        else if (n == "BSLW_LEFT" || n == "BEAM_LEFT") iBL = (int)i; else if (n == "BSLW_RIGHT" || n == "BEAM_RIGHT") iBR = (int)i; else if (n == "BRMS_LEFT") iRL = (int)i; else if (n == "BRMS_RIGHT") iRR = (int)i;
     }
     if (iPL < 0 || iPR < 0 || iSL < 0 || iSR < 0 || iZL < 0 || iZR < 0 || names.empty()) return out;
-    const bool hasLines = iBL >= 0 && iBR >= 0 && iRL >= 0 && iRR >= 0; //windows from before Meter 0.5.6 have no loudness line: detail then stays neutral
     const size_t k = names.size();
     //settings
     const float tune0 = (float)s["tune0"], tune1 = (float)s["tune1"], tune2 = (float)s["tune2"], tune3 = (float)s["tune3"], tune4 = (float)s["tune4"], tune5 = (float)s["tune5"];
     const float tune8 = (float)s["tune8"], tune9 = (float)s["tune9"], tune11 = (float)s["tune11"], tune18 = (float)s["tune18"];
     const float moveRange = std::fmax((float)s["moveRange"], 1.0f);
-    const float brightCentre = (float)s["brightCentre"], brightRange = std::fmax((float)s["brightRange"], 0.5f);
+    const float toneCentre = (float)s["toneCentre"], toneRange = std::fmax((float)s["toneRange"], 0.5f);
     const float dynRange = (float)s["dynRangeDb"], followRate = (float)s["followRate"], gateRatio = (float)std::pow(10.0, -s["gateDb"]/40.0);
     const float ceilRise = (float)s["ceilRise"], ceilFall = (float)s["ceilFall"], keep = (float)s["keepWeight"];
     //state, as the plugin starts it
     float moveMean = 0.0f, moveNum = 0.5f*moveRange, moveDen = 1.0f, moveLow = 1.0f; bool moveInit = false;
     float massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f; bool spreadInit = false;
-    float reading[3] = {0.5f, 0.5f, 0.5f}, brightDb = 0; bool brightInit = false;
+    float reading[3] = {0.5f, 0.5f, 0.5f}, toneNum = 0.0f, toneDen = 0.0f;
     int state[3] = {0, 0, 0};
     double sum[3] = {}, cnt = 0, under[3] = {}, over[3] = {};
     for (auto& h : out.spread) h.assign((size_t)HintTrackResult::bins, 0.0f);
@@ -105,16 +103,11 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
                 if (!spreadInit) {spreadMean = dbNow; spreadInit = true;}
                 else {spreadAvg += (std::fabs(dbNow - spreadMean) - spreadAvg)*avgRate; spreadMean += (dbNow - spreadMean)*followRate;}
                 reading[1] = 1.0f - std::fmin(spreadAvg/dynRange, 1.0f);
+                //DETAIL (dull <-> bright): the average brightness of the dots (slew against peak, in dB), louder windows counting for more
+                const float tone = std::fmin(std::fmax(40.0f*std::log10(std::fmax(std::fmax(slewL, slewR), 0.01f)/(topPeakM*0.945433426957143f)), -40.0f), 40.0f);
+                toneNum += (winWeight*tone - toneNum)*avgRate; toneDen += (winWeight - toneDen)*avgRate;
+                reading[2] = std::fmin(std::fmax(0.5f + 0.5f*(toneNum/std::fmax(toneDen, 1.0e-6f) - toneCentre)/toneRange, 0.0f), 1.0f);
             }
-        }
-        //DETAIL (dull <-> bright): how bright the sound is for how loud it is
-        if (hasLines) {
-            const float beam = std::fmax(v[iBL], v[iBR]), rms = std::fmax(v[iRL], v[iRR]);
-            if (beam > 0.0f && rms > 1.0e-4f && quiet > 0.3f) {
-                const float db = 20.0f*std::log10(beam/rms);
-                brightDb = brightInit ? brightDb + (db - brightDb)*3.0f*avgRate : db; brightInit = true;
-            }
-            reading[2] = brightInit ? std::fmin(std::fmax(0.5f + 0.5f*(brightDb - brightCentre)/brightRange, 0.0f), 1.0f) : 0.5f;
         }
         //the hints (the plugin's state machine): each gauge has a balance point and a distance either side
         for (int h = 0; h < 3; ++h) {
@@ -188,7 +181,7 @@ bool fitHints(const std::vector<HintTrack>& tracks, HintSettings& s, double shar
         t.v[(size_t)hintParamIndex(key)] = std::round(std::min(std::max(v, p.lo), p.hi)*step)/step;
     };
     //1. measured on wide scales that nothing runs off: how much of each does the library use? 96% of the playing time is made to fill most of the scale
-    put("moveRange", 64); put("dynRangeDb", 8); put("brightCentre", -10); put("brightRange", 40);
+    put("moveRange", 64); put("dynRangeDb", 8); put("toneCentre", 0); put("toneRange", 40);
     auto res = simulateMany(tracks, t, shouldStop);
     if (shouldStop && shouldStop()) return false;
     int n = 0; for (auto& r : res) n += r.audible > 0;
@@ -197,9 +190,9 @@ bool fitHints(const std::vector<HintTrack>& tracks, HintSettings& s, double shar
     put("moveRange", 64.0*quantile(move, 0.98)/0.95);
     put("dynRangeDb", 8.0*(1.0 - quantile(punch, 0.02))/0.95);
     const double tone = quantile(detail, 0.5); //a whole library can sit brighter or duller, so the middle of the scale moves there
-    auto toDb = [](double q) {return -10.0 + (q - 0.5)*2.0*40.0;};
-    put("brightCentre", toDb(tone));
-    put("brightRange", (std::max(tone - quantile(detail, 0.02), quantile(detail, 0.98) - tone))*2.0*40.0/0.95);
+    auto toDb = [](double q) {return (q - 0.5)*2.0*40.0;};
+    put("toneCentre", toDb(tone));
+    put("toneRange", (std::max(tone - quantile(detail, 0.02), quantile(detail, 0.98) - tone))*2.0*40.0/0.95);
     //2. on those scales: the middle, and where the outer shares begin
     res = simulateMany(tracks, t, shouldStop);
     if (shouldStop && shouldStop()) return false;
