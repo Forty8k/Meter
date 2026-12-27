@@ -24,7 +24,7 @@ PluginProcessor::PluginProcessor():AudioProcessor (
     for (int i = 0; i < kTuneCount; ++i) hintTune[i] = userTune[i];
     peakTrimDb = userPeakTrim;
     slewTrimDb = userSlewTrim;
-    viewFolded = userFolded; viewTime = userTime; viewMode = userMode; mapFolded = userMapFolded; mapOverDb = userOverDb; mapTrail = userTrail; mapHz = userHz; labApplied = userLabApplied;
+    viewFolded = userFolded; viewTime = userTime; viewMode = userMode; mapFolded = userMapFolded; mapOverDb = userOverDb; mapTrail = userTrail; mapHz = userHz; mapTop = userTop; mapBottom = userBottom; labApplied = userLabApplied;
  }
 
 juce::File PluginProcessor::userDefaultsFile()
@@ -34,6 +34,7 @@ juce::File PluginProcessor::userDefaultsFile()
     return f;
 }
 
+static void readHeights(const juce::XmlElement& x, const char* topKey, const char* bottomKey, float& top, float& bottom) {const double t = x.getDoubleAttribute(topKey, (double)top), b = x.getDoubleAttribute(bottomKey, (double)bottom); if (b >= 0.0 && t <= 4.001 && t - b >= 0.199) {top = (float)t; bottom = (float)b;}}
 static float readHz(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= 100.0 && v <= 201.0 ? (float)v : other;}
 static float readOver(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= 1.0 && v <= 24.0 ? (float)v : other;}
 
@@ -68,15 +69,15 @@ void PluginProcessor::loadUserDefaults()
     userSlewTrim = (st <= 0.0 && st >= -24.0) ? (float)st : 0.0f;
     userLabApplied = xml->getStringAttribute("labexport").getLargeIntValue();
     userFolded = xml->getIntAttribute("folded", 0) & 7; userTime = juce::jlimit(0, 2, xml->getIntAttribute("timescale", 0));
-    userMode = juce::jlimit(0, 1, xml->getIntAttribute("view", 0)); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 7; userOverDb = readOver(*xml, "overdb", 12.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f);
+    userMode = juce::jlimit(0, 1, xml->getIntAttribute("view", 0)); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 7; userOverDb = readOver(*xml, "overdb", 12.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f); userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
 }
 
-void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn)
+void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn, float topIn, float bottomIn)
 {
     for (int i = 0; i < kTuneCount; ++i) userTune[i] = tuneIn[i];
     userPeakTrim = peakTrimIn;
     userSlewTrim = slewTrimIn;
-    userFolded = foldedIn; userTime = timeIn; userMode = modeIn; userMapFolded = mapFoldedIn; userOverDb = overIn; userTrail = trailIn; userHz = hzIn; userLabApplied = labApplied;
+    userFolded = foldedIn; userTime = timeIn; userMode = modeIn; userMapFolded = mapFoldedIn; userOverDb = overIn; userTrail = trailIn; userHz = hzIn; userTop = topIn; userBottom = bottomIn; userLabApplied = labApplied;
     juce::XmlElement xml("meterdefaults");
     for (int i = 0; i < kTuneCount; ++i) xml.setAttribute(juce::String("tune")+juce::String(i), (double)userTune[i]);
     xml.setAttribute("ver", 16); //version 16: detail reads its dots. version 15: detail restarts. version 14: foundation (tune0, tune1, tune9) is static <-> busy and restarts, the swing bars show. version 12: level matching (tune14) is on by default. Version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
@@ -84,7 +85,7 @@ void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, fl
     xml.setAttribute("slewtrim", (double)userSlewTrim);
     xml.setAttribute("labexport", juce::String(userLabApplied));
     xml.setAttribute("folded", userFolded); xml.setAttribute("timescale", userTime);
-    xml.setAttribute("view", userMode); xml.setAttribute("mapfolded", userMapFolded); xml.setAttribute("overdb", (double)userOverDb); xml.setAttribute("dots", userTrail); xml.setAttribute("hztop", (double)userHz);
+    xml.setAttribute("view", userMode); xml.setAttribute("mapfolded", userMapFolded); xml.setAttribute("overdb", (double)userOverDb); xml.setAttribute("dots", userTrail); xml.setAttribute("hztop", (double)userHz); xml.setAttribute("maptop", (double)userTop); xml.setAttribute("mapbottom", (double)userBottom);
     const juce::File f = userDefaultsFile();
     f.getParentDirectory().createDirectory();
     xml.writeTo(f);
@@ -210,7 +211,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int i = 0; i < kTuneCount; ++i) xml->setAttribute(juce::String("awm_tune")+juce::String(i), (double)hintTune[i]);
     xml->setAttribute("awm_labexport", juce::String(labApplied));
     xml->setAttribute("awm_folded", viewFolded); xml->setAttribute("awm_timescale", viewTime);
-    xml->setAttribute("awm_view", viewMode); xml->setAttribute("awm_mapfolded", mapFolded); xml->setAttribute("awm_overdb", (double)mapOverDb); xml->setAttribute("awm_dots", mapTrail); xml->setAttribute("awm_hztop", (double)mapHz); if (mapHold.isNotEmpty()) xml->setAttribute("awm_hold", mapHold);
+    xml->setAttribute("awm_view", viewMode); xml->setAttribute("awm_mapfolded", mapFolded); xml->setAttribute("awm_overdb", (double)mapOverDb); xml->setAttribute("awm_dots", mapTrail); xml->setAttribute("awm_hztop", (double)mapHz); xml->setAttribute("awm_maptop", (double)mapTop); xml->setAttribute("awm_mapbottom", (double)mapBottom); if (mapHold.isNotEmpty()) xml->setAttribute("awm_hold", mapHold);
     xml->setAttribute("awm_tunever", 16); //version 16: detail reads its dots, version 15: detail restarts. version 14: foundation is static <-> busy, the swing bars show. version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
     copyXmlToBinary(*xml, destData);
 }
@@ -241,7 +242,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             labApplied = xmlState->getStringAttribute("awm_labexport").getLargeIntValue();
             viewFolded = xmlState->getIntAttribute("awm_folded", userFolded) & 7; viewTime = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_timescale", userTime));
             viewMode = juce::jlimit(0, 1, xmlState->getIntAttribute("awm_view", userMode)); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 7;
-            mapOverDb = readOver(*xmlState, "awm_overdb", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); mapHz = readHz(*xmlState, "awm_hztop", userHz); mapHold = xmlState->getStringAttribute("awm_hold");
+            mapOverDb = readOver(*xmlState, "awm_overdb", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); mapHz = readHz(*xmlState, "awm_hztop", userHz); mapTop = userTop; mapBottom = userBottom; readHeights(*xmlState, "awm_maptop", "awm_mapbottom", mapTop, mapBottom); mapHold = xmlState->getStringAttribute("awm_hold");
             const int stateVer = xmlState->getIntAttribute("awm_tunever", 1);
             if (xmlState->hasAttribute("awm_tune4") && stateVer < 2) hintTune[4] = 1.0f - hintTune[4]; //older project: dark> level becomes dark<
             if (xmlState->hasAttribute("awm_tune0") && stateVer < 3) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[10] = 0.30f;} //older project: weight settings restart from the new defaults

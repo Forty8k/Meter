@@ -24,11 +24,11 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //pick up the slew trim saved with the project
     meter.labApplied = stateLabSeen = processorRef.labApplied;
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
-    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz;
+    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHold();
     for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     meter.onSaveDefault = [this]() {
-        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode, meter.viewMode, meter.mapFolded, meter.overDb, meter.trail, meter.pitchTop);
+        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode, meter.viewMode, meter.mapFolded, meter.overDb, meter.trail, meter.pitchTop, meter.mapTop, meter.mapBottom);
         for (int i = 0; i < kTuneCount; ++i) meter.tuneUser[i] = processorRef.userTune[i];
     };
     meter.setOpaque(true);
@@ -295,7 +295,7 @@ void PluginEditor::idle()
     else if (meter.labApplied != stateLabSeen) processorRef.labApplied = stateLabSeen = meter.labApplied;
     auto keepView = [this](auto& shown, auto& saved, auto& seen) {if (shown != seen) {saved = seen = shown; return false;} if (saved == seen) return false; shown = seen = saved; meter.repaint(); return true;}; //true = a project was loaded
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
-    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen);
+    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
     if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHold();
     for (int i = 0; i < kTuneCount; ++i) { //hint tuning: same two-way sync as the trims
         if (meter.tune[i] != lastTuneSeen[i]) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
