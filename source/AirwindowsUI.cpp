@@ -141,6 +141,12 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                 if (beam > 0.0f && rms > 1.0e-4f && quietNow > 0.3f) { //(gaps and fades say nothing about tone)
                     const float db = 20.0f*log10f(beam/rms);
                     brightDb = brightInit ? brightDb + (db - brightDb)*3.0f*avgRate : db; brightInit = true;
+                    //(for the map only) the same moment's dot, against that reading. Loud windows count most, and it settles over about 15 seconds
+                    const float topPeak = fmax(peakL, peakR), topSlew = fmax(slewL, slewR);
+                    if (topPeak > 14.0f && topSlew > 1.0f) {
+                        ++toneCount; const float level = fmin(topPeak/fmax(massCeil, 1.0f), 1.0f);
+                        toneShift += (40.0f*log10f(topSlew/(topPeak*0.945433426957143f)) - brightDb - toneShift)*fmax(1.0f/(float)toneCount, 0.0029f*level*level);
+                    }
                 }
                 hintUpperAvg[2] = brightInit ? fmin(fmax(0.5f + 0.5f*(brightDb - lab.brightCentre)/lab.brightRange, 0.0f), 1.0f) : 0.5f;
             }

@@ -204,16 +204,31 @@ struct AirwindowsMeter : public juce::Component
     float slewTrimDb = 0.0f;
     //THE VIEW (saved with the project). folded: bit 0 foundation, bit 1 punch, bit 2 detail. timeMode: 0 = bars when the host sends them, else seconds; 1 = bars; 2 = seconds.
     int folded = 0, timeMode = 0;
-    int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
     struct Layout {
         float u = 1.0f, fs = 13.0f; bool any = true; int x0 = 0, x1 = 0, balY = 0, balH = 0, rulerY = 0, rulerH = 0, footY = 0, footH = 0;
-        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open;} sec[3];
+        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0; //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
+    //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
+    //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
+    int viewMode = 0, mapFolded = 0; float overDb = 12.0f;
+    int foldNow() const {return viewMode == 1 ? mapFolded : folded;}
+    static constexpr float mapLow = 0.126f, mapHigh = 1.1f, pitchLow = 10.0f, pitchHigh = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so -36 to +1.7 dB), and foundation's bass position (199 - the timeline's)
+    float toneShift = 0.0f; int toneCount = 0; //detail: how far the dots (peak brightness) sit from the swing bar's reading (average brightness), learned slowly. Taken off, the map and the bar agree
+    float balanceDb() const {return lab.brightCentre + (tune[18] - 0.5f)*2.0f*lab.brightRange;} //the detail reading, in dB, at the balance point
+    float toneHalf() const {return juce::jlimit(20.0f, 32.0f, lab.brightRange*2.0f);} //the detail map runs this many dB either side of it
+    struct MapDot {float x, y, over;}; //x and y 0-1 (y up), over = dB past full scale (detail)
+    bool mapDot(unsigned long col, int ch, bool detail, MapDot& d) const;
+    void mapRing(bool detail, float& x, float& y) const;
+    //HOLD: the shape of what is on screen now, kept behind both maps until you let go of it. Saved with the project as text.
+    static constexpr int holdSize = 40; juce::String holdText; std::vector<juce::uint8> holdGrid[2]; float holdFrom = 0.0f, holdTo = 1.0f; juce::Image holdPicture[2];
+    bool canHold() const; void takeHold(); void readHold(); void clearHold() {holdText = {}; readHold();}
+    void paintMap(juce::Graphics& g, const Layout& l, int k);
+    int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
     bool isFull() const {return sqrt(displayHeight/600.0f*61.8f)*1.618f > 10.0f;}
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -224,7 +239,7 @@ struct AirwindowsMeter : public juce::Component
     ColumnView viewColumn(unsigned long col, float peakScale, float slewScale) const;
     float rangeLo[4] = {}, rangeHi[4] = {}; //the height range of the lines on the colour bars (balance, foundation, punch, detail), eased
     float peakTrimDb = 0.0f; //the same kind of display-only trim for the peak meter (drawn positions only; clip detection and scores stay at full level)
-    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged
+    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb
     float trimDragStart = 0.0f;
     //HINT TUNING (a small "tune" label at the bottom right shows or hides it): where each hint switches on, 0-1. Index = section*2 + (0 = the "more" hint
     //light / headroom / dark, 1 = the "less" hint heavy / squashed / bright). Saved with the project, defaults are the calibrated values.
@@ -399,7 +414,7 @@ struct AirwindowsMeter : public juce::Component
             hintUpperAvg[hint] = 0.5f;
             hintState[hint] = 0;
         }
-        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; brightInit = false; massCeil = 0.0f; quietNow = 1.0f;
+        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; brightInit = false; toneShift = 0.0f; toneCount = 0; massCeil = 0.0f; quietNow = 1.0f;
         spreadMean = 0.0f; spreadAvg = 4.0f; spreadInit = false;
         slewHotFill = 0.0f; gateEffectAvg = 0.0f; gateKept = 0.0f; gateAll = 0.0f;
         for (unsigned long b = 0; b < totalBins+2; ++b) {slewHitNow[b] = false; slewHitPrev[b] = false;}

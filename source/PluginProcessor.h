@@ -160,6 +160,7 @@ public:
     float userTune[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
     juce::int64 labApplied = 0, userLabApplied = 0; //which hintLAB export the tune settings already include (its stamp), so a newer export is taken over once and your own later changes stay
     int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
+    int viewMode = 0, mapFolded = 0, userMode = 0, userMapFolded = 0; float mapOverDb = 12.0f, userOverDb = 12.0f; juce::String mapHold; //the map view: see AirwindowsMeter (mapHold = the held shape, project only)
     //THE TIME SCALE: where the host was at the end of each finished window. A small ring the display reads by window number (never waits, never blocks the audio).
     struct TimeStamp {std::atomic<double> bar{-1.0}, sec{-1.0};};
     std::array<TimeStamp, 512> stamps; std::atomic<juce::int64> windowsDone{0};
@@ -170,7 +171,7 @@ public:
     //(see PluginEditor::idle and LevelMatch.h).
     static juce::File userDefaultsFile();
     void loadUserDefaults();
-    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn);
+    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn);
 
 private:
     template <typename T> void feedChris(juce::AudioBuffer<T>& buffer, juce::MidiBuffer& midi);

@@ -4,7 +4,19 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
+## LATEST: 27 Dec 2026, the MAP view (Opus 5.6), designed with him over many mock-ups, built on his go
+- `viewMode` 0 timeline (default, unchanged) / 1 map: buttons at the top of the grade column. Own folding (`mapFolded`). `layout()` gives each section its own x0/x1 there; a folded map becomes a full-width row.
+- `mapDot` / `mapRing` / `paintMap` in MeterView.cpp. One dot per window (left and right only when they differ), 8 s fade. Height = punch's own scale (square root of the REAL level). No time on the maps.
+- DETAIL ACROSS: a dot is a window's peak brightness (slew against peak), the swing bar reads average brightness (beam against rms); the gap between them runs from 13 to 28 dB between songs. `toneShift` learns it
+  (about 15 s, loud windows) and is taken off, and the map is centred on the bar's balance point. So ring = swing bar EXACTLY and the tuning zones are true; blue dots need not sit on the centre line.
+  Idea for later if that confuses him: let the swing bar read the dots' own brightness instead (needs LabHints changed too, and a new fit).
+- FOUNDATION: ring = moveMean, tuning gauge = the reading and its marks in moveRange units, both sides of the ring.
+- Overslew: red at 0 dB over, solid yellow at `overDb` (12; tuning: drag the yellow words, double-click = 12). The full scale line is cut out of the dots only, so it shows where something crosses it (his idea).
+- HOLD: `takeHold` keeps the shape of what is on screen (two 40 x 40 grids as text, project only, not in the defaults). In real dB: a louder reference sits higher.
+- Strips under the maps' swing bars = the same history squeezed in (hidden while tuning). Nothing scored changes: grades identical, timeline pixel-identical but for the new buttons.
+- NOT built: auto mode.
+
+## 27 Dec 2026, Meter 0.6.8 (abb9b21, tag v0.6.8), Opus 5.6
 - chris/0.6.8-abb9b21 and analyser/original/0.6.8-abb9b21 added, everything generated, kChrisVersion 608. Audio code unchanged since 0.6.5 (same stored windows), only his scoring and looks. 0.6.7 skipped (looks only).
 - Checked: dynamic song 15, squashed 72, the same 0 to -12 dB, at every window size and with extra redraws; plugin = Analyser (matched) on 14 test songs, exactly.
 - Regrading a library replays every window through his whole paint: about 14 ms per second of audio, times 4 (file rate, 44.1k, 96k, matched). His 4000 tracks: an hour or two on 8 threads.
