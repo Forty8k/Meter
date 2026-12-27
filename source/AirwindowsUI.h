@@ -213,14 +213,13 @@ struct AirwindowsMeter : public juce::Component
     int viewMode = 0, mapFolded = 0; float overDb = 12.0f;
     int foldNow() const {return viewMode == 1 ? mapFolded : folded;}
     static constexpr float mapLow = 0.126f, mapHigh = 1.1f, pitchLow = 10.0f, pitchHigh = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so -36 to +1.7 dB), and foundation's bass position (199 - the timeline's)
-    float toneShift = 0.0f; int toneCount = 0; //detail: how far the dots (peak brightness) sit from the swing bar's reading (average brightness), learned slowly. Taken off, the map and the bar agree
-    float balanceDb() const {return lab.brightCentre + (tune[18] - 0.5f)*2.0f*lab.brightRange;} //the detail reading, in dB, at the balance point
-    float toneHalf() const {return juce::jlimit(20.0f, 32.0f, lab.brightRange*2.0f);} //the detail map runs this many dB either side of it
+    static constexpr float toneSpan = 24.0f; //the detail map's edges: this many dB duller and brighter than a blue dot. Fixed, so nothing but the music moves on it
+    float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over;}; //x and y 0-1 (y up), over = dB past full scale (detail)
     bool mapDot(unsigned long col, int ch, bool detail, MapDot& d) const;
     void mapRing(bool detail, float& x, float& y) const;
     //HOLD: the shape of what is on screen now, kept behind both maps until you let go of it. Saved with the project as text.
-    static constexpr int holdSize = 40; juce::String holdText; std::vector<juce::uint8> holdGrid[2]; float holdFrom = 0.0f, holdTo = 1.0f; juce::Image holdPicture[2];
+    static constexpr int holdSize = 40; juce::String holdText; juce::Image holdPicture[2];
     bool canHold() const; void takeHold(); void readHold(); void clearHold() {holdText = {}; readHold();}
     void paintMap(juce::Graphics& g, const Layout& l, int k);
     int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
@@ -263,7 +262,7 @@ struct AirwindowsMeter : public juce::Component
     //<user app data>/meterDARK/lab-tuning.xml, which is read on start and again whenever it changes (checked about once a second).
     struct LabTuning {
         float moveRange = 44.0f; //foundation (static <-> busy): how far the bass position strays from its slow average, in meter positions, to read 1. Half of it reads as balanced
-        float brightCentre = -14.0f, brightRange = 10.0f; //detail: the brightness (dB, his detail line against his punch line) that reads as the middle, and how far either side reads as fully dull / bright
+        float toneCentre = 0.0f, toneRange = 12.0f; //detail: the dots' average brightness (dB, slew against peak) that reads as the middle, and how far either side reads as fully dull / bright
         float dynRangeDb = 8.0f, followRate = 0.02f, gateDb = 18.0f, ceilRise = 0.04f, ceilFall = 0.01f;
         float keepWeight = 0.04f;
         juce::Time loadedTime; bool fromFile = false; juce::int64 stamp = 0; //stamp: tells one export from another by what is in it
@@ -283,8 +282,8 @@ struct AirwindowsMeter : public juce::Component
             auto get = [&](const char* k, float& v) {if (x->hasAttribute(k)) v = (float)x->getDoubleAttribute(k, v);};
             const bool foundation = x->hasAttribute("moveRange"); //an older hintLAB file holds the thin <-> full settings, which measured something else: those are not used
             get("moveRange", n.moveRange); n.moveRange = fmax(n.moveRange, 1.0f);
-            const bool detail = x->hasAttribute("brightRange"); //the same for the old dot-counting detail settings
-            get("brightCentre", n.brightCentre); get("brightRange", n.brightRange); n.brightRange = fmax(n.brightRange, 0.5f);
+            const bool detail = x->hasAttribute("toneRange"); //the same for older detail settings (dot counting, then his lines)
+            get("toneCentre", n.toneCentre); get("toneRange", n.toneRange); n.toneRange = fmax(n.toneRange, 0.5f);
             get("dynRangeDb", n.dynRangeDb); get("followRate", n.followRate); get("gateDb", n.gateDb); get("ceilRise", n.ceilRise); get("ceilFall", n.ceilFall);
             get("keepWeight", n.keepWeight);
             n.dynRangeDb = fmax(n.dynRangeDb, 0.1f);
@@ -326,7 +325,7 @@ struct AirwindowsMeter : public juce::Component
     //off for this meter (back to stock) and on again. gradeLabState is set by the editor: 0 = no file, 1 = active, 2 = switched off, 3 = tuned on another Meter version.
     bool hintLabDisabled = false, hintLabFile = false, gradeLabDisabled = false; int gradeLabState = 0;
     bool gradeTuned = false; //set by the editor: the grade and tone colours come from the tuned copy of Chris's meter (shown as * after the grade)
-    float brightDb = 0.0f; bool brightInit = false; //detail: how bright the sound is for its loudness, smoothed
+    float toneNum = 0.0f, toneDen = 0.0f; //detail: the dots' average brightness, louder ones counting more
     std::array<float, dataPoints+2> readHist[3]{}; //the three readings at each window: the folded foundation and detail lines
     int hintState[3] = {0, 0, 0}; //-1 = under target ("more"), 0 = fine, +1 = over target ("reduce")
     std::array<float, totalBins+2> peakTrack; //arrays can be counted from zero and have X elements
@@ -414,7 +413,7 @@ struct AirwindowsMeter : public juce::Component
             hintUpperAvg[hint] = 0.5f;
             hintState[hint] = 0;
         }
-        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; brightInit = false; toneShift = 0.0f; toneCount = 0; massCeil = 0.0f; quietNow = 1.0f;
+        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; toneNum = toneDen = 0.0f; massCeil = 0.0f; quietNow = 1.0f;
         spreadMean = 0.0f; spreadAvg = 4.0f; spreadInit = false;
         slewHotFill = 0.0f; gateEffectAvg = 0.0f; gateKept = 0.0f; gateAll = 0.0f;
         for (unsigned long b = 0; b < totalBins+2; ++b) {slewHitNow[b] = false; slewHitPrev[b] = false;}

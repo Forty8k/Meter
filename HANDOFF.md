@@ -4,7 +4,16 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 27 Dec 2026, the MAP view (Opus 5.6), designed with him over many mock-ups, built on his go
+## LATEST: 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
+- His hintLAB showed detail at exactly .50 for nearly every track: the reading needed the RMS line stored since Meter 0.5.6 and most of his library is older. "Set from my library" then gave detail distances of .02 and pinned the plugin at dull.
+- Detail (both apps, identical) = the average of the dots: 40 log(slew / .9454 peak), louder windows counting more, same speed and gate as foundation. Needs only PEAK and SLEW, so every stored track has it. 0 dB = blue dots.
+  Settings renamed `toneCentre` 0 / `toneRange` 12, so the bad brightCentre / brightRange exports are ignored. Preset / project version 16 restarts tune4/5/18. He must press "Set from my library" once more.
+- Detail map: fixed scale, 24 dB either side of a blue dot (`toneSpan`). The drifting `toneShift` is gone (he saw the whole cloud shake sideways). Overshoot = one fixed, faint line, no longer cut out of the dots.
+- The white ring only shows while tuning (he: not adding anything useful). Held shapes from the first map build are dropped (text version 2).
+- He loves the foundation map: reads compression, dynamics and the level of quiet sounds from it.
+- Known: the e2e replay check compares a grade from a 16-bit copy with the exact one; with its random noise file it can differ now and then (seen once, same before this change).
+
+## 27 Dec 2026, the MAP view (Opus 5.6), designed with him over many mock-ups, built on his go
 - `viewMode` 0 timeline (default, unchanged) / 1 map: buttons at the top of the grade column. Own folding (`mapFolded`). `layout()` gives each section its own x0/x1 there; a folded map becomes a full-width row.
 - `mapDot` / `mapRing` / `paintMap` in MeterView.cpp. One dot per window (left and right only when they differ), 8 s fade. Height = punch's own scale (square root of the REAL level). No time on the maps.
 - DETAIL ACROSS: a dot is a window's peak brightness (slew against peak), the swing bar reads average brightness (beam against rms); the gap between them runs from 13 to 28 dB between songs. `toneShift` learns it

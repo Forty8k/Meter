@@ -132,23 +132,14 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                                 spreadMean += (dbNow - spreadMean) * lab.followRate;
                             }
                             hintUpperAvg[1] = 1.0f - fmin(spreadAvg/lab.dynRangeDb, 1.0f); //the live dynamics reading, 0 = peaks swing 8 dB or more, 1 = a flat line
+                            //DETAIL (dull <-> bright): the average of the dots. Each window's brightness is its slew against its peak, in dB (0 = the two match, a blue dot), so turning a track up or
+                            //down changes nothing. Louder windows count for more, so many small dull moments do not outvote the ones that set the tone.
+                            const float tone = fmin(fmax(40.0f*log10f(fmax(fmax(slewL, slewR), 0.01f)/(topPeakM*0.945433426957143f)), -40.0f), 40.0f);
+                            toneNum += (winWeight*tone - toneNum) * avgRate; toneDen += (winWeight - toneDen) * avgRate;
+                            hintUpperAvg[2] = fmin(fmax(0.5f + 0.5f*(toneNum/fmax(toneDen, 1.0e-6f) - lab.toneCentre)/lab.toneRange, 0.0f), 1.0f);
                         }
                     }
                 }
-                //DETAIL (dull <-> bright): how bright the sound is for how loud it is, in dB: his detail line (the average slew) against his punch line (the average loudness), so turning a
-                //track up or down changes nothing. (Until 26 Dec 2026 it counted red against green dots: many small dull moments outvoted the few bright ones that set the tone.)
-                const float beam = fmax(dataBL[col], dataBR[col]), rms = fmax(dataBRL[col], dataBRR[col]);
-                if (beam > 0.0f && rms > 1.0e-4f && quietNow > 0.3f) { //(gaps and fades say nothing about tone)
-                    const float db = 20.0f*log10f(beam/rms);
-                    brightDb = brightInit ? brightDb + (db - brightDb)*3.0f*avgRate : db; brightInit = true;
-                    //(for the map only) the same moment's dot, against that reading. Loud windows count most, and it settles over about 15 seconds
-                    const float topPeak = fmax(peakL, peakR), topSlew = fmax(slewL, slewR);
-                    if (topPeak > 14.0f && topSlew > 1.0f) {
-                        ++toneCount; const float level = fmin(topPeak/fmax(massCeil, 1.0f), 1.0f);
-                        toneShift += (40.0f*log10f(topSlew/(topPeak*0.945433426957143f)) - brightDb - toneShift)*fmax(1.0f/(float)toneCount, 0.0029f*level*level);
-                    }
-                }
-                hintUpperAvg[2] = brightInit ? fmin(fmax(0.5f + 0.5f*(brightDb - lab.brightCentre)/lab.brightRange, 0.0f), 1.0f) : 0.5f;
             }
         }
         updateHints();
