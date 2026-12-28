@@ -1,6 +1,15 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 28 Dec 2026, gradeLAB rebuilt around the chart project (Opus 5.6). analyser + meterdark.
+## LATEST: 28 Dec 2026 (midday), after his first try with the real library (Opus 5.6)
+- His library: 5606 tracks, all WAV. 4784 are on drive E: (E:/Media/Reference Mixes/<playlist or album name>/<file>), which was not connected: none of them has 0.6.5+ windows, so the grade rows of the comparison
+  were empty while the headline said "No difference found". The headline no longer speaks for rows without data, and a line says how many tracks need their drive (Report::warn).
+- The FOLDERS ARE PLAYLIST OR ALBUM NAMES, never artists: do not try to read an artist from them. 2040 tracks have no artist. A script made in chat (read_tidal_info.py, not in the repo) asks Tidal by
+  playlist / album + title + length and writes a CSV for Import values.
+- `Library::noteLocation`: a moved file's new place is kept (only when the old place no longer has it). Before, source_path kept the old one for ever.
+- Fill missing tags: tracks both sites were asked about and don't know are not queued again (Summary::notFound). He saw the same 374 every time.
+- The check window shows each file's folder.
+
+## 28 Dec 2026, gradeLAB rebuilt around the chart project (Opus 5.6). analyser + meterdark.
 - His aim: what popular songs of 70 years have in common whatever the mix quality (a possible hidden "hit record" score), and tuning the grade to it. His chart list is analyser_tracks.csv
   (made in chat, NOT in this repo: the data is from tsort.info, chart2000.com, Billboard and the Official Charts Company; the repo is public). 5232 songs, batch 1 = 60 starters, 2 = 224, 3 = the rest.
 - `src/HitLab.h/.cpp` (engine, no GUI): loadCharts / matchCharts / applyCharts (tags = six custom columns, found by NAME), compare() (share of pairs, within five-year blocks), traceOf / fastScore, tune().

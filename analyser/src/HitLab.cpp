@@ -176,7 +176,7 @@ Matches matchCharts(Library& lib, const std::vector<ChartRow>& rows)
         if (best < 0) continue;
         const juce::String other = otherVersion(file + " " + title, rows[(size_t)best].title);
         if (other.isNotEmpty()) { sure = false; why = "it may be another version (\"" + other + "\")"; }
-        Match m{id, artist.isNotEmpty() ? artist + " - " + title : title, best, sure ? juce::String() : why};
+        Match m{id, artist.isNotEmpty() ? artist + " - " + title : title, best, sure ? juce::String() : why, idx.get(r, "source_path").replaceCharacter('\\', '/').upToLastOccurrenceOf("/", false, false).fromLastOccurrenceOf("/", false, false)};
         if (sure) { found[(size_t)best] = 1; out.sure.push_back(m); }
         else if (readTag(tk, u).year == rows[(size_t)best].year) { found[(size_t)best] = 1; ++out.alreadyTagged; } //you said yes to this one before
         else out.unsure.push_back(m);

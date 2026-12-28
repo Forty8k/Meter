@@ -240,6 +240,13 @@ int main(int argc, char* argv[])
         // adding the same file again changes nothing
         s0 = store.seq();
         check(lib->analyse(c).status == mdark::AnalyseOutcome::AlreadyThere && store.seq() == s0, "an already-known file changes nothing");
+        { //moved: the new place is kept. A second copy, while the first is still there, changes nothing
+            const juce::File sub = tmp.getChildFile("moved"); sub.createDirectory(); const juce::File there = sub.getChildFile(c.getFileName()), copy = sub.getChildFile("copy.wav");
+            auto place = [&] { const auto t = lib->index(); const int r = t.findRow("id", rc.id); return r < 0 ? juce::String() : t.get((size_t)r, "source_path"); };
+            c.copyFileTo(copy); lib->analyse(copy); check(place() == c.getFullPathName(), "a second copy leaves the location alone");
+            copy.deleteFile(); c.moveFileTo(there); check(lib->analyse(there).status == mdark::AnalyseOutcome::AlreadyThere && place() == there.getFullPathName(), "a moved file's new location is kept");
+            there.moveFileTo(c); lib->analyse(c); check(place() == c.getFullPathName(), "and back again");
+        }
         // lean records are read once and kept
         lib->buildLeanRecords(false, false);
         const auto l1 = store.lean(ra.id);

@@ -127,6 +127,7 @@ private:
     bool isComplete(const juce::String& id);       // call with the lock held, after refreshDoneCache()
     void loadKnown();                              // call with the lock held
     void rememberKnown(const juce::File& audio, const juce::String& id);
+    void noteLocation(const juce::File& audio, const juce::String& id); // a track's file has moved: keep the new place
     AnalyseOutcome analyseHashed(const juce::File& audio, std::function<void(double)> progress, std::function<bool()> shouldStop);
     void writeReadme();
     void saveColumns(const std::vector<CustomColumn>& cols);

@@ -254,6 +254,14 @@ Summary fill(Library& lib, const Options& o, std::function<void(int, int, const 
             ++sum.needOnline;
             const auto nm = nameOf(r);
             if (nm.artist.isEmpty() || nm.title.isEmpty()) { ++sum.noName; continue; } //nothing to search with
+            { //asked before and every answer is kept: asking again gives the same nothing
+                const juce::String k = nm.artist.toLowerCase() + "|" + cleanTitle(nm.title).toLowerCase();
+                if ((!o.musicBrainz || cache->hasProperty("mb|" + k)) && (!o.discogs || o.discogsToken.isEmpty() || cache->hasProperty("dc|" + k))) {
+                    const Found a = o.musicBrainz ? parseMusicBrainz(cache->getProperty("mb|" + k).toString()) : Found(), b = o.discogs && o.discogsToken.isNotEmpty() ? parseDiscogs(cache->getProperty("dc|" + k).toString()) : Found();
+                    const bool year = a.year.isNotEmpty() || b.year.isNotEmpty(), genre = a.genre.isNotEmpty() || b.genre.isNotEmpty();
+                    if (!((year && !have(id, r, "year")) || (genre && !have(id, r, "genre")))) { ++sum.notFound; continue; }
+                }
+            }
             todo.push_back(r);
         }
         int done = 0; const int total = (int)todo.size();

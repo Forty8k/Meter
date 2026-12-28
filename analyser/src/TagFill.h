@@ -22,7 +22,7 @@ juce::String discogsUrl(const juce::String& artist, const juce::String& title, c
 
 struct Options { bool folders = true, fileNames = true, musicBrainz = true, discogs = false; juce::String discogsToken; };
 // tracks = in the library; needOnline = still missing a year or genre; noName = of those, no artist + title even from the file name (cannot be looked up)
-struct Summary { int years = 0, genres = 0, artists = 0, albums = 0, titles = 0, lookups = 0, failures = 0, tracks = 0, needOnline = 0, noName = 0; };
+struct Summary { int years = 0, genres = 0, artists = 0, albums = 0, titles = 0, lookups = 0, failures = 0, tracks = 0, needOnline = 0, noName = 0, notFound = 0; };
 
 // Runs on the calling thread (call it from a background thread). progress(done, total, text); shouldStop() is polled.
 Summary fill(Library& lib, const Options& o, std::function<void(int, int, const juce::String&)> progress, std::function<bool()> shouldStop);

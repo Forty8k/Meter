@@ -132,6 +132,8 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      own columns: Chart year, Chart best, Chart world, Chart US, Chart UK, Chart group. You can correct them in the Full table like any other value. Run it again whenever you
      have added songs. chart-missing.csv in the library folder lists the songs you don't have yet, starter songs first.
      This is separate from "Fill missing tags" (MusicBrainz / Discogs), and it never touches the audio files. Don't use "Import values" for the chart list: that expects your track ids.
+     More of the picture: chart_history_import.csv (weekly chart peaks) and tidal_info_import.csv (artists, popularity) go in through "Import values" in the Full table; they carry the
+     Analyser's own track ids. A song that only reached 41 or lower in the weekly charts counts as a near miss.
   2. Compare the hits: shows which measurements differ between the bigger hits and the others. Songs are only compared with songs of the same five years, so sound changing over
      the decades does not count. The box beside it picks the two groups. A "near miss" charted but never reached the top 40.
      The bar goes right when the bigger hits have more of it; the grey zone is what luck alone can do. "Clear" means unlikely to be luck even with twelve measurements looked at.

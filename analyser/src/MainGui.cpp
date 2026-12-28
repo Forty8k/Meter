@@ -81,7 +81,7 @@ public:
                     });
                 if (const int dup = lib->removeDuplicateWindows([this] { return threadShouldExit(); })) postLog("Removed " + juce::String(dup) + " duplicate data files (identical copies kept for older Meter versions)");
                 if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades from every Meter version, level-matched grades, BPM)");
-                if (lib->lastNoAudio > 0) postLog(juce::String(lib->lastNoAudio) + " tracks could not get the newest Meter's grades because their audio file was moved or deleted. Add them again to update them.");
+                if (lib->lastNoAudio > 0) postLog(juce::String(lib->lastNoAudio) + " tracks could not get the newest Meter's grades because their audio file was not found. If they are on a drive that is not connected, connect it and restart the Analyser: they then update by themselves. If the files have moved, drop their folder here.");
                 post(0, 0, 0.0, {});
                 continue;
             }
@@ -292,7 +292,7 @@ private:
             const juce::ScopedLock sl(lock);
             result = "Filled: " + juce::String(sum.genres) + " genres, " + juce::String(sum.years) + " years, " + juce::String(sum.artists) + " artists, " + juce::String(sum.titles) + " titles, " + juce::String(sum.albums) + " albums."
                      + "\n" + juce::String(sum.tracks) + " tracks in the library; " + juce::String(sum.needOnline) + " were still missing a year or genre"
-                     + (sum.noName > 0 ? ", " + juce::String(sum.noName) + " of them could not be looked up (no artist and title, not even in the file name)" : juce::String()) + "."
+                     + (sum.noName > 0 ? ", " + juce::String(sum.noName) + " of them could not be looked up (no artist and title, not even in the file name)" : juce::String()) + (sum.notFound > 0 ? ", " + juce::String(sum.notFound) + " were asked before and neither site knows them (not asked again)" : juce::String()) + "."
                      + (sum.lookups > 0 ? "  (" + juce::String(sum.lookups) + " online lookups, " + juce::String(sum.failures) + " failed)" : juce::String()) + (stopFlag ? "  Stopped: press Start to carry on." : "") + "\nNothing was overwritten. \"Undo last fill\" removes these values again.";
             doneFlag = true;
         });

@@ -534,8 +534,23 @@ AnalyseOutcome Library::analyse(const juce::File& audio, std::function<void(doub
         }
     }
     AnalyseOutcome out = analyseHashed(audio, progress, shouldStop);
-    if (out.status != AnalyseOutcome::Failed && out.id.isNotEmpty()) rememberKnown(audio, out.id);
+    if (out.status != AnalyseOutcome::Failed && out.id.isNotEmpty()) { rememberKnown(audio, out.id); noteLocation(audio, out.id); }
     return out;
+}
+
+//The same audio, now somewhere else: remember where, when the old place no longer has it (so the next Meter version finds the file by itself). A second copy changes nothing.
+void Library::noteLocation(const juce::File& audio, const juce::String& id)
+{
+    const juce::ScopedLock sl(lock);
+    Table t; t.load(indexFile());
+    const int r = t.findRow("id", id); if (r < 0) return;
+    const juce::String old = t.get((size_t)r, "source_path");
+    if (old == audio.getFullPathName() || (juce::File::isAbsolutePath(old) && juce::File(old).existsAsFile())) return;
+    t.set((size_t)r, "source_path", audio.getFullPathName()); t.save(indexFile());
+    const juce::File mf = folder.getChildFile("tracks").getChildFile(id + ".meta.json");
+    juce::var meta = juce::JSON::parse(mf);
+    if (auto* o = meta.getDynamicObject()) { o->setProperty("source_path", audio.getFullPathName()); mf.replaceWithText(juce::JSON::toString(meta), false, false, "\n"); }
+    ChangeNote n; n.kind = ChangeNote::IndexRow; n.id = id; n.header = t.header; n.cells = t.rows[(size_t)r]; notify(n);
 }
 
 AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<void(double)> progress, std::function<bool()> shouldStop)

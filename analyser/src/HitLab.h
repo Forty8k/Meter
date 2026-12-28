@@ -19,7 +19,7 @@ struct ChartRow {
 // The chart list (analyser_tracks.csv). Returns "" or what is wrong with the file.
 juce::String loadCharts(const juce::File& csv, std::vector<ChartRow>& rows);
 
-struct Match { juce::String id, track; int row = -1; juce::String why; };   // why: the reason it needs checking (unsure ones only)
+struct Match { juce::String id, track; int row = -1; juce::String why, folder; };   // why: the reason it needs checking (unsure ones only)
 struct Matches { std::vector<Match> sure, unsure; std::vector<int> missing; int alreadyTagged = 0; };
 // Finds each library track's song in the list by artist and title (your values, then the file's tags, then the file name). Changes nothing.
 // A track is only "sure" when both agree and nothing in its name says it is another version (live, remix, a stem ...).

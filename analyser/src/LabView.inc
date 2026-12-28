@@ -698,7 +698,7 @@ private:
             const juce::Rectangle<float> box(8.0f, (float)h*0.5f - 8.0f, 16.0f, 16.0f); g.setColour(kDim); g.drawRect(box, 1.0f); if (tick[(size_t)row]) {g.setColour(kAccent); g.fillRect(box.reduced(3.0f));}
             g.setFont(juce::Font(14.0f)); g.setColour(kText); g.drawText(u.track, 34, 2, w/2 - 40, h/2, juce::Justification::centredLeft, true);
             g.drawText(c.name() + "  (" + juce::String(c.year) + (c.nearMiss ? ", near miss)" : ", no. " + juce::String(c.best) + ")"), w/2, 2, w/2 - 8, h/2, juce::Justification::centredLeft, true);
-            g.setFont(juce::Font(12.0f)); g.setColour(kDim); g.drawText(u.why, 34, h/2, w - 42, h/2 - 2, juce::Justification::centredLeft, true);
+            g.setFont(juce::Font(12.0f)); g.setColour(kDim); g.drawText((u.folder.isNotEmpty() ? "in \"" + u.folder + "\":  " : juce::String()) + u.why, 34, h/2, w - 42, h/2 - 2, juce::Justification::centredLeft, true);
         }
         void listBoxItemClicked(int row, const juce::MouseEvent&) override { if (row >= 0 && row < (int)tick.size()) {tick[(size_t)row] = !tick[(size_t)row]; list.repaintRow(row);} }
     };
@@ -801,7 +801,11 @@ private:
             report.lines.push_back({m[q].name, m[q].more, s, verdict});
         }
         report.title = versusBox.getText() + ":  " + juce::String(most.bigger) + " and " + juce::String(most.others) + " songs from the same years";
-        report.note = !most.enough() ? "Too few songs from the same years yet (it needs at least 10 on each side)." : clear ? juce::String(clear) + (clear == 1 ? " measurement differs clearly." : " measurements differ clearly.") + " That is something to tune towards." : maybe ? "Nothing clear yet; a \"maybe\" is often luck. More songs will settle it." : "No difference found between the two groups with these songs.";
+        //the five grade rows need the newest Meter's data for each track; the headline must not speak for rows that could not be worked out
+        int unread = 0; for (size_t i : in) {const auto it = traces.find(tracks[i].id); unread += it == traces.end() || it->second.windows() == 0;}
+        const bool gradeMissing = report.lines[0].verdict == 0 && unread > 0;
+        report.warn = unread > 0 ? juce::String(unread) + " of these " + juce::String((int)in.size()) + " tracks have no Meter " + labVersionName() + " data yet: connect the drive they are on and restart the Analyser." : juce::String();
+        report.note = !most.enough() ? "Too few songs from the same years yet (it needs at least 10 on each side)." : clear ? juce::String(clear) + (clear == 1 ? " measurement differs clearly." : " measurements differ clearly.") + " That is something to tune towards." : maybe ? "Nothing clear yet; a \"maybe\" is often luck. More songs will settle it." : gradeMissing ? "The grade could not be compared yet. No difference in the other measurements." : "No difference found between the two groups with these songs.";
         report.tuned = false; report.shown = true; resized(); report.repaint();
         status.setText("Comparison done.", juce::dontSendNotification);
     }
@@ -830,11 +834,11 @@ private:
     //the results of steps 2 and 3, above the table
     struct Report : public juce::Component {
         struct Line { juce::String name, more; mdark::hits::Split s; int verdict; };
-        std::vector<Line> lines; juce::String title, note; bool shown = false, tuned = false, proven = false; mdark::hits::Split before, after; double seen = 0.5;
+        std::vector<Line> lines; juce::String title, note, warn; bool shown = false, tuned = false, proven = false; mdark::hits::Split before, after; double seen = 0.5;
         juce::TextButton use{"Use these settings"}, close{"Close"}; LabView* owner = nullptr;
         Report() { for (auto* b : {&use, &close}) {addAndMakeVisible(b); styleButton(*b);} close.onClick = [this] {hide();}; use.onClick = [this] {owner->useFound();}; }
         void hide() { shown = false; if (owner != nullptr) owner->resized(); }
-        int wanted() const { return tuned ? 190 : 82 + 21*(int)lines.size(); }
+        int wanted() const { return tuned ? 190 : 82 + (warn.isNotEmpty() ? 20 : 0) + 21*(int)lines.size(); }
         void resized() override { close.setBounds(getWidth() - 70, 6, 62, 24); use.setBounds(12, getHeight() - 36, 160, 28); use.setVisible(tuned); }
         void bar(juce::Graphics& g, juce::Rectangle<int> r, const mdark::hits::Split& s, juce::Colour c) { //the middle = 50%, no difference; the grey zone = what luck can do
             const float mid = (float)r.getCentreX(), half = (float)r.getWidth()*0.5f; auto X = [&](double v) {return mid + half*(float)juce::jlimit(-1.0, 1.0, (v - 0.5)/0.3);};
@@ -844,7 +848,9 @@ private:
         void paint(juce::Graphics& g) override {
             g.fillAll(kPanel.darker(0.2f)); auto r = getLocalBounds().reduced(12, 8);
             g.setColour(kText); g.setFont(juce::Font(15.0f, juce::Font::bold)); g.drawText(title, r.removeFromTop(22).withTrimmedRight(70), juce::Justification::centredLeft, true);
-            g.setFont(juce::Font(14.0f)); g.setColour(kAccent); g.drawFittedText(note, r.removeFromTop(tuned ? 36 : 22), juce::Justification::centredLeft, 2); r.removeFromTop(4);
+            g.setFont(juce::Font(14.0f)); g.setColour(kAccent); g.drawFittedText(note, r.removeFromTop(tuned ? 36 : 22), juce::Justification::centredLeft, 2);
+            if (!tuned && warn.isNotEmpty()) {g.setColour(kText); g.drawText(warn, r.removeFromTop(20), juce::Justification::centredLeft, true);}
+            r.removeFromTop(4);
             const int nameW = tuned ? 210 : 104, barW = juce::jlimit(80, 200, r.getWidth()/4);
             auto pct = [](double v) {return juce::String(juce::roundToInt(100*v)) + "%";};
             if (tuned) {
