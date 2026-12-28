@@ -684,24 +684,25 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             outputR += slewScore*(1.85-outputVol);
             outputG += bassScore*1.0879f;
             //our volume measurement gets kicked up towards 0 by peak or slew
-            peakBar = pow(peakScore, (float)P().gradeExp)*1.268f;
-            slewBar = pow(slewScore, (float)P().gradeExp)*(float)(1.85-outputVol);
-            bassBar = pow(bassScore, (float)P().gradeExp)*1.0879f;
+            peakBar = pow(peakScore, (float)P().gradeExp)*(float)P().gainPeak;
+            slewBar = pow(slewScore, (float)P().gradeExp)*(float)(P().gainSlew-outputVol);
+            bassBar = pow(bassScore, (float)P().gradeExp)*(float)P().gainBass;
             peakBarWidth = departureRMS;
             slewBarWidth = departureSlew;
             bassBarWidth = departureZero;
             durationPlus += (outputVol*0.5)+0.5; //helps stop punishing fades with score collapse
             blackLine = sqrt(departureZero * departureRMS * departureSlew)*(float)P().blackLine; //this produces the basis for our number score
             
+            if (P().trace != nullptr) {P().trace->insert(P().trace->end(), {peakScore, slewScore, bassScore, (float)outputVol, (float)blackLine});}
             double diffA = fabs(peakBar - slewBar)+1.0;
             double diffB = fabs(bassBar - slewBar)+1.0;
             double diffC = fabs(peakBar - bassBar)+1.0;
             double cumulativeAmount = sqrt(diffA*diffB*diffC);
             
             wideFlash = (5000.0f*outputVol)/cumulativeAmount;
-            cumulativePlus += blackLine/cumulativeAmount;
+            cumulativePlus += blackLine/pow(cumulativeAmount,P().matchPower);
             
-            backK[count] = (float)pow((blackLine*0.618033988749894)/cumulativeAmount,1.618033988749894); //opacity of dot on color bar
+            backK[count] = (float)pow((blackLine*0.618033988749894)/pow(cumulativeAmount,P().matchPower),1.618033988749894); //opacity of dot on color bar
             backP[count] = 19.0f-((peakBar+slewBar+bassBar)*0.3333f); //rough positioning of dot on color bar
             
             barBins[(unsigned long)fmax(fmin(backP[count],20.0),0.0)] += backK[count]; //add value of dot to array
@@ -724,7 +725,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             previousNub = scoreNub;
             //this is the ongoing 'how consistently is the energy rising' metric
             
-            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894) ,1.618033988749894)) /outputDivisor;
+            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower) ,1.618033988749894)) /pow(outputDivisor,P().spreadPower);
             //this is our big score maker, that incorporates 'slow build' quality and 'dot weight maximizing'
             //slow build means Meter likes it if the score is increasing as in Stairway to Heaven and many more
             //dot weight maximizing means if the hot moments are happening at all energy levels that's good
@@ -847,7 +848,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
     
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);

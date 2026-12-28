@@ -53,6 +53,16 @@ RULES = [
     ("clipWeight", "(180.0f-sustainedClip)*1.618033988749894f)", "(180.0f-sustainedClip)*(float)P().clipWeight)", "paint"),
     ("blackLine",  " * departureSlew)*0.3;", " * departureSlew)*P().blackLine;", "paint"),
     ("blackLine",  " * departureSlew)*0.3f;", " * departureSlew)*(float)P().blackLine;", "paint"),   # 0.6.4 on
+    # what the number rewards (0.6.4 on): the weight of each meter, how much the meters must match, the slow build, and the spread over energy levels
+    ("gainPeak",   "pow(peakScore, (float)P().gradeExp)*1.268f", "pow(peakScore, (float)P().gradeExp)*(float)P().gainPeak", "paint"),
+    ("gainSlew",   "pow(slewScore, (float)P().gradeExp)*(float)(1.85-outputVol)", "pow(slewScore, (float)P().gradeExp)*(float)(P().gainSlew-outputVol)", "paint"),
+    ("gainBass",   "pow(bassScore, (float)P().gradeExp)*1.0879f", "pow(bassScore, (float)P().gradeExp)*(float)P().gainBass", "paint"),
+    ("matchPower", "cumulativePlus += blackLine/cumulativeAmount;", "cumulativePlus += blackLine/pow(cumulativeAmount,P().matchPower);", "paint"),
+    ("matchPower", "(blackLine*0.618033988749894)/cumulativeAmount,", "(blackLine*0.618033988749894)/pow(cumulativeAmount,P().matchPower),", "paint"),
+    ("buildPower", "pow(cumulativeUp/durationUp,1.618033988749894)", "pow(cumulativeUp/durationUp,P().buildPower)", "paint"),
+    ("spreadPower", "/outputDivisor;", "/pow(outputDivisor,P().spreadPower);", "paint"),
+    # not a setting: hands each window's five raw numbers to gradeLAB (HitLab.h), so it can try thousands of settings without replaying the whole meter
+    ("",           "double diffA = fabs(peakBar - slewBar)+1.0;", "if (P().trace != nullptr) {P().trace->insert(P().trace->end(), {peakScore, slewScore, bassScore, (float)outputVol, (float)blackLine});}\n            double diffA = fabs(peakBar - slewBar)+1.0;", "paint"),
     ("toneDecay",  "*0.125f*meter.outputVol", "*(float)P().toneDecay*meter.outputVol", "editor"),
     # meterDARK's two Detail settings (0 = the original): the same maths as meterDARK's tuned copy (tools/make_chris_layer.py there)
     ("detailDecay", "slewTrack[binscale]-(float)P().decaySlew,", "slewTrack[binscale]-(float)P().decaySlew*(1.0f+(float)P().detailDecay*4.0f*((float)binscale/(float)totalBins)*((float)binscale/(float)totalBins)),", "paint"),
@@ -76,7 +86,7 @@ def apply_rules(body, sw):
             new, n = re.subn(find[3:], repl, src)
         else:
             n = src.count(find); new = src.replace(find, repl)
-        if n > 0 and key not in used: used.append(key)
+        if n > 0 and key and key not in used: used.append(key)
         if where == "paint": body = new
         else: sw = new
     return body, sw, used

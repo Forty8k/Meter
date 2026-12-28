@@ -171,6 +171,9 @@ jobs:
           # a Meter version that measures like an older one: grades from the stored windows == scanning the audio
           "$CLI" --twin-test | tee -a cli.txt
           grep -q "Twin checks: all passed" cli.txt
+          # gradeLAB: chart matching, the comparison, the fast score against the real replay, and that the search claims nothing in random data
+          "$CLI" --hit-test | tee -a cli.txt
+          grep -q "Hit checks: all passed" cli.txt
           "$CLI" --library testlib --fill-tags --folders-only | tee -a cli.txt
           trap 'echo "::error title=lean/pack check failed::$(tail -n 12 cli.txt | tr "\n" "|")"' ERR
           "$CLI" --library testlib --lean-check | tee -a cli.txt
@@ -187,10 +190,13 @@ jobs:
           "$CLI" --library testlib2 --import-pack pack-full.mdarkpack | tee -a cli.txt
           grep -q "Pack import: Pack (full): 0 new, 5 updated" cli.txt
           ls testlib2/lean-shared/*.lnr.gz
+          # unpacked to files first: "gzip | grep -q" stops reading at the first match, which with pipefail counts as a failure whenever gzip is still writing
+          # (it made good builds fail at random, and could have hidden a folder name in a pack)
           if command -v gzip >/dev/null; then
-            if gzip -dc pack-full.mdarkpack | grep -a -q "testlib"; then echo "A pack contains a folder or path"; exit 1; fi
-            if ! gzip -dc pack-full.mdarkpack | grep -a -q "sine50"; then echo "A pack made with names has no track names"; exit 1; fi
-            if gzip -dc pack-anon.mdarkpack | grep -a -q -e "testlib" -e "sine50"; then echo "An anonymous pack contains a name or path"; exit 1; fi
+            gzip -dc < pack-full.mdarkpack > pack-full.raw; gzip -dc < pack-anon.mdarkpack > pack-anon.raw
+            if grep -a -q "testlib" pack-full.raw; then echo "A pack contains a folder or path"; exit 1; fi
+            if ! grep -a -q "sine50" pack-full.raw; then echo "A pack made with names has no track names"; exit 1; fi
+            if grep -a -q -e "testlib" -e "sine50" pack-anon.raw; then echo "An anonymous pack contains a name or path"; exit 1; fi
           fi
           [ "$(wc -c < pack-display.mdarkpack)" -lt "$(wc -c < pack-full.mdarkpack)" ]
           trap - ERR

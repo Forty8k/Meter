@@ -10,6 +10,7 @@
 #include "GradeRank.h"
 #include "TagFill.h"
 #include "TrackStore.h"
+#include "HitLab.h"
 #include <thread>
 #include <set>
 #include <map>
@@ -1250,7 +1251,21 @@ public:
             setBounds(oldBounds);
         }
     }
+    //gradeLAB's steps on a library with chart tags, each finished step as a picture; then `done`
+    void snapshotHits(const juce::File& outDir, int step, std::function<void()> done) {
+        tabs.setCurrentTabIndex(3);
+        if (hitsStarted == 0) hitsStarted = juce::Time::getMillisecondCounter();
+        if (juce::Time::getMillisecondCounter() - hitsStarted > 8*60*1000) { done(); return; } //never hang a build
+        if (!gradeLabView.readyForStep()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
+        const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f);
+        juce::FileOutputStream os(outDir.getChildFile("gradelab-" + juce::String(step) + ".png")); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);}
+        if (step >= 6) { done(); return; }
+        const int next[] = {2, 3, 5, 6, 7, 0}; gradeLabView.runStep(next[step - 1]);
+        juce::Timer::callAfterDelay(400, [this, outDir, step, done] { snapshotHits(outDir, step + 1, done); });
+    }
+    void snapshotCheckList(const juce::File& charts, const juce::File& out) { const auto img = gradeLabView.checkListPicture(charts); juce::FileOutputStream os(out); if (img.isValid() && os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }
     std::shared_ptr<mdark::Library> getLibrary() const { return library; }
+    juce::uint32 hitsStarted = 0;
     void showLabSoon() { tabs.setCurrentTabIndex(2); } //so the Lab loads its data before the pictures
 private:
     void setFolder(const juce::File& f) {
@@ -1309,7 +1324,11 @@ public:
                 }
             }
             snap->showLabSoon();
-            juce::Timer::callAfterDelay(4000, [this, out] { snap->snapshot(out); snap.reset(); quit(); });
+            const juce::File charts = si + 3 < args.size() ? juce::File(args[si+3].unquoted()) : juce::File(); //a chart list too: the check window as well
+            juce::Timer::callAfterDelay(4000, [this, out, charts] {
+                snap->snapshot(out); if (charts.existsAsFile()) snap->snapshotCheckList(charts, out.getChildFile("gradelab-check.png"));
+                snap->snapshotHits(out, 1, [this] { juce::MessageManager::callAsync([this] {snap.reset(); quit();}); });
+            });
             return;
         }
         window = std::make_unique<Window>();

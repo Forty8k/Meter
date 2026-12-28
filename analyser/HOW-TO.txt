@@ -125,9 +125,22 @@ The Library tab (overview)
     (the list shows "Shared track" + a short id): export them again.
   Command line: --lean (build records), --lean-check (rebuild all and prove each replay block regrades to the same grade), --export-pack [--full] [--no-names], --import-pack.
 
-The gradeLAB tab
-  The original-scoring experiment (it used to be inside the Lab). "Use replay blocks" regrades from each track's lean record (and from shared
-  records that carry a replay block) instead of the stored window data. Nothing here changes the Library's real grades.
+The gradeLAB tab  (find out what hit records have in common, and tune the grade to it)
+  Work from top to bottom. Nothing here changes the Library's own grades, and nothing reaches meterDARK until you press step 4.
+  1. Tag chart songs: choose the chart list (analyser_tracks.csv). It finds those songs in your library by artist and title: your own values first, then the file's tags,
+     then the file name. Certain matches are tagged; the ones it is unsure about (no artist in the name, live, remix, a stem ...) are shown to you to tick. The tags go into your
+     own columns: Chart year, Chart best, Chart world, Chart US, Chart UK, Chart group. You can correct them in the Full table like any other value. Run it again whenever you
+     have added songs. chart-missing.csv in the library folder lists the songs you don't have yet, starter songs first.
+     This is separate from "Fill missing tags" (MusicBrainz / Discogs), and it never touches the audio files. Don't use "Import values" for the chart list: that expects your track ids.
+  2. Compare the hits: shows which measurements differ between the bigger hits and the others. Songs are only compared with songs of the same five years, so sound changing over
+     the decades does not count. The box beside it picks the two groups. A "near miss" charted but never reached the top 40.
+     The bar goes right when the bigger hits have more of it; the grey zone is what luck alone can do. "Clear" means unlikely to be luck even with twelve measurements looked at.
+  3. Find better grade settings: tries hundreds of settings and tests the best ones on years the search did not see. Only that second number counts: any search looks good on the
+     songs it learned from. It needs at least 20 songs on each side. "Use these settings" puts them on the sliders; nothing else changes.
+  4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
+  The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
+  score helps; spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, the Meter
+  version, and the tracks shared with you. Steps 2 and 3 work with Meter 0.6.8.
 
 The hintLAB tab  (this was called the Lab; its "Original scoring" part will move to a gradeLAB tab later)
   An experiment space. Nothing in it changes the Library's real grades.
@@ -207,15 +220,17 @@ Full table additions
 
 gradeLAB scoring
   Moving a setting scores nothing. Press "Re-score selected" (click tracks in the list first; Ctrl/Shift-click for several) or "Re-score library" to see the result.
-  Press the same button again while it runs ("Cancel") to stop it; the earlier results stay. The Preview button is gone.
+  Press the same button again while it runs ("Cancel") to stop it; the earlier results stay.
+  Taken out on 28 December 2026 because they could not reach meterDARK's grade or did nothing you could see: Save settings, redraws per window, meter width, detail decay,
+  fill gate, tone colour pull and the two clip allowances. All of them stay at Chris's values.
 
 gradeLAB -> meterDARK
-  "Export to meterDARK" (gradeLAB tab) writes the scoring settings to meterDARK's settings folder (grade-tuning.xml). Every meterDARK built on the same original
+  "4. Send to meterDARK" (gradeLAB tab) writes the scoring settings to meterDARK's settings folder (grade-tuning.xml). Every meterDARK built on the same original
     Meter version picks them up within a second, even while open: its grade and tone colours then come from its own tuned copy of Chris's meter with these settings
     (Chris's code itself is never changed), "gradeLAB" shows in yellow on its bottom row and the grade gets a *.
   In meterDARK: click "gradeLAB" to switch it off for that meter ("gradeLAB off", click again to switch back). "hintLAB" works the same way for the hint settings.
-  "meterDARK back to stock" (gradeLAB tab) removes the file, so every meterDARK scores exactly as Chris's Meter again.
-  Not sent: Detail decay and fill gate (meterDARK has its own, in its tune panel with "grade" ticked) and the width (meterDARK uses its window width).
+  "meterDARK back to Chris's grade" (gradeLAB tab) removes the file, so every meterDARK scores exactly as Chris's Meter again.
+  The weights, match, build and spread need a meterDARK from 28 December 2026 or later.
 
 
 21 Oct 2026 additions
@@ -224,7 +239,7 @@ gradeLAB -> meterDARK
     year, genre, BPM, key, source or any column of yours, on top of the Library's filters); the count then reads "N of M tracks".
   Full table: the count text is no longer hidden by the "Back to overview" button.
   hintLAB: under ADVANCED > CHECKS, "Level test" shows the readings do not change when a track is played quieter.
-  gradeLAB: a Meter version box at the top (0.5.5 to 0.6.8). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
+  gradeLAB: a Meter version box under ADVANCED (0.5.5 to 0.6.8). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
     Export to meterDARK writes that version's id; a meterDARK built on another version ignores the file. "Use replay blocks" scores from each track's compact replay copy (the packed window data
     inside its lean record) instead of the full stored data; needed for tracks shared with you in packs, the same grades for your own.
 

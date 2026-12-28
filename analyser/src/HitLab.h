@@ -1,0 +1,66 @@
+// gradeLAB's chart work: tags library tracks with their chart position, compares the measurements of big hits with songs that did less well in the same
+// years, and searches for the grade settings that tell them apart. Nothing here changes Chris's code or the Library's own grades.
+#pragma once
+#include <juce_core/juce_core.h>
+#include <functional>
+#include <vector>
+#include "Engine.h"
+#include "OriginalScorer.h"
+
+namespace mdark { namespace hits {
+
+//---------------------------------------------------------------- 1. chart tags
+struct ChartRow {
+    int batch = 0, year = 0, best = 0, world = 0, us = 0, uk = 0;   // 0 = not in that chart. best: the best yearly position, or a near miss's best weekly position
+    bool nearMiss = false;                                          // it charted, but never made the top of any of the lists
+    juce::String artist, title;
+    juce::String name() const { return artist + " - " + title; }
+};
+// The chart list (analyser_tracks.csv). Returns "" or what is wrong with the file.
+juce::String loadCharts(const juce::File& csv, std::vector<ChartRow>& rows);
+
+struct Match { juce::String id, track; int row = -1; juce::String why; };   // why: the reason it needs checking (unsure ones only)
+struct Matches { std::vector<Match> sure, unsure; std::vector<int> missing; int alreadyTagged = 0; };
+// Finds each library track's song in the list by artist and title (your values, then the file's tags, then the file name). Changes nothing.
+// A track is only "sure" when both agree and nothing in its name says it is another version (live, remix, a stem ...).
+Matches matchCharts(Library& lib, const std::vector<ChartRow>& rows);
+// Writes the tags into your own columns "Chart year", "Chart best", "Chart world", "Chart US", "Chart UK" and "Chart group". Returns how many tracks.
+int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vector<Match>& matches);
+struct Tag { int year = 0, best = 0; bool nearMiss = false; };
+struct TagKeys { juce::String year, best, group; };                  // the keys of those columns ("" = not there yet)
+TagKeys tagKeys(const std::vector<CustomColumn>& columns);
+Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& values);
+
+//---------------------------------------------------------------- 2. the comparison
+enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3 };
+int sideOf(const Tag& t, Versus v);                                  // 1 = the bigger hits, 0 = the others, -1 = not in this comparison
+struct Sample { int block = 0, side = -1; double value = 0; };       // block: only songs of the same block (five years) are compared with each other
+struct Split { double share = 0.5, error = 0; int bigger = 0, others = 0; long pairs = 0; bool enough() const { return bigger >= 10 && others >= 10; }
+               double z() const { return error > 0 ? (share - 0.5)/error : 0; } };
+// Of all pairs (a bigger hit, another song, same block): the share where the bigger hit has the HIGHER value. 0.5 = no difference. Ties count half; values that are not finite are left out.
+Split compare(const std::vector<Sample>& samples);
+inline int blockOf(int year) { return year/5; }
+
+//---------------------------------------------------------------- 3. fast scoring and the search
+// One track's five numbers per window, taken from a real run of the tunable meter (ScoreParams::trace).
+struct Trace { std::vector<float> v; size_t windows() const { return v.size()/5; } };
+Trace traceOf(const std::string& versionId, double sampleRate, const std::vector<std::string>& names, const std::vector<float>& values, const ScoreParams& settings);
+struct Parts { double number = 0, energy = 0, match = 0, build = 0, spread = 0; };   // number: 1 = best, no upper limit; match: 1 = the meters always agree
+// The last stage of Meter 0.6.8's scoring worked out from a trace: the seven settings shown first in gradeLAB, some thousand times faster than a replay.
+Parts fastScore(const Trace& t, const ScoreParams& s, double traceBlackLine = 0.3);
+bool fastScoreKnows(const std::string& versionId);                   // the Meter versions whose last stage this is
+
+struct TuneTrack { int year = 0, side = -1; const Trace* trace = nullptr; };
+struct TuneResult {
+    juce::String problem;            // not empty = could not run
+    ScoreParams best;                // the settings found with every year in use
+    Split before, after;             // on years the search had NOT seen (each year held back once)
+    double seenAfter = 0.5;          // on the years it was tuned on: flattering, for comparison only
+    bool proven() const { return problem.isEmpty() && after.share - before.share > after.error && after.share - 0.5 > 2*after.error; }
+};
+TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& start, double traceBlackLine, int tries,
+                std::function<void(double)> progress = {}, std::function<bool()> shouldStop = {});
+
+int selfTest();   // --hit-test: returns how many checks failed
+
+}} // namespace

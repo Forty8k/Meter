@@ -3,13 +3,14 @@
 #include "LabHints.h"
 #include "TagFill.h"
 #include "TrackStore.h"
+#include "HitLab.h"
 #include <iostream>
 
 int main(int argc, char* argv[])
 {
     juce::File library = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("meterDARK Library");
     juce::Array<juce::File> inputs;
-    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
+    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false, hitTest = false; juce::File charts; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
     for (int i = 1; i < argc; ++i) {
         const juce::String a(argv[i]);
         if ((a == "--library" || a == "-l") && i + 1 < argc) {library = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
@@ -28,6 +29,8 @@ int main(int argc, char* argv[])
         if (a == "--tagfill-test") {tagTest = true; continue;}
         if (a == "--store-test") {storeTest = true; continue;}
         if (a == "--twin-test") {twinTest = true; continue;}
+        if (a == "--hit-test") {hitTest = true; continue;}
+        if (a == "--tag-charts" && i + 1 < argc) {charts = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
         if (a == "--help" || a == "-h") {
             std::cout << "Usage: meterDARKAnalyserCLI [--library <folder>] [--rescan] <audio files or folders...>\n"
                          "--rescan scans every track captured by an older analyser again from its stored file path.\n"
@@ -35,6 +38,7 @@ int main(int argc, char* argv[])
                          "--export-pack <file> [--full] [--no-names] writes a share pack of every lean record (display only, or with the replay blocks; with track names unless --no-names); --import-pack <file> adds a pack to lean-shared.\n"
                          "--fill-tags [--folders-only] [--discogs-token <token>] fills EMPTY artist / album / year / genre from the folder names, then from MusicBrainz (and Discogs with a token). Your own edits only; tagfill-log.csv in the library lists every fill.\n"
                          "--fit-hints prints the swing bar settings hintLAB's \"Set from my library\" would give (15% each side).\n"
+                         "--tag-charts <analyser_tracks.csv> tags the library's tracks with their chart positions (sure matches only) and lists the ones to check; --hit-test checks gradeLAB's chart work.\n"
                          "--levels prints every track's grade as the file is and level-matched (the same however loud the file is).\n"
                          "Adds each track to the library (default: Documents/meterDARK Library). WAV, AIFF, FLAC, Ogg and MP3.\n";
             return 0;
@@ -64,6 +68,7 @@ int main(int argc, char* argv[])
         std::cout << (bad == 0 ? "Tag-fill checks: all passed\n" : "Tag-fill checks: FAILED\n");
         return bad == 0 ? 0 : 1;
     }
+    if (hitTest) { const int bad = mdark::hits::selfTest(); std::cout << (bad ? "Hit checks: " + juce::String(bad) + " FAILED" : juce::String("Hit checks: all passed")) << "\n"; return bad ? 1 : 0; }
     if (twinTest) { //a Meter version that measures exactly like an older one: grades from the older one's stored windows must equal scanning the audio
         int bad = 0;
         auto check = [&](bool ok, const juce::String& what) { if (!ok) { ++bad; std::cout << "FAIL: " << what << "\n"; } };
@@ -280,7 +285,7 @@ int main(int argc, char* argv[])
         std::cout << "Tag fill: " << sum.genres << " genres, " << sum.years << " years, " << sum.artists << " artists, " << sum.albums << " albums filled (" << sum.lookups << " lookups, " << sum.failures << " failed). Nothing was overwritten.\n";
         return 0;
     }
-    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !fitHints && !lean && exportPack.isEmpty() && importPack.isEmpty()) {std::cout << "No audio files given. Try --help\n"; return 1;}
+    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !fitHints && !lean && exportPack.isEmpty() && importPack.isEmpty() && charts == juce::File()) {std::cout << "No audio files given. Try --help\n"; return 1;}
     mdark::Library lib(library);
     std::cout << "Library: " << library.getFullPathName() << "\n";
     if (const int up = lib.upgradeOldRows()) std::cout << "Filled in newer values for " << up << " tracks already in the library\n";
@@ -303,6 +308,13 @@ int main(int argc, char* argv[])
         const juce::File out = juce::File::getCurrentWorkingDirectory().getChildFile(exportPack);
         const int n = lib.exportPack(out, fullPack, ids, !packNoNames);
         std::cout << "Pack: " << n << " records written to " << out.getFullPathName() << " (" << (fullPack ? "full" : "display") << (packNoNames ? ", no names" : ", with names") << ", " << juce::String((double)out.getSize()/1024.0, 1) << " KB)\n";
+    }
+    if (charts != juce::File()) {
+        std::vector<mdark::hits::ChartRow> rows; const auto wrong = mdark::hits::loadCharts(charts, rows);
+        if (wrong.isNotEmpty()) {std::cout << wrong << "\n"; return 1;}
+        const auto m = mdark::hits::matchCharts(lib, rows);
+        std::cout << "Chart tags: " << mdark::hits::applyCharts(lib, rows, m.sure) << " tracks tagged, " << m.unsure.size() << " to check, " << m.missing.size() << " of " << rows.size() << " songs not in the library\n";
+        for (auto& u : m.unsure) std::cout << "  check: " << u.track << "  ->  " << rows[(size_t)u.row].name() << "  (" << u.why << ")\n";
     }
     if (importPack.isNotEmpty()) std::cout << "Pack import: " << lib.importPack(juce::File::getCurrentWorkingDirectory().getChildFile(importPack)) << "\n";
     if (levels) { //every track's grade as the file is, and level-matched

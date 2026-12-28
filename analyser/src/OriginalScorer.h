@@ -63,6 +63,12 @@ struct ScoreParams {
     double clipWeight = 1.618033988749894;  // how much clip length moves the peak bins
     double blackLine = 0.3;                 // the black line's weight in the bonus number
     double toneDecay = 0.125;               // how much the scores decay towards each other with the tone colour each window
+    // from Meter 0.6.4 on, what the number rewards:
+    double gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879; // the weight of each meter before they are compared (slew: less the loudness)
+    double matchPower = 1.0;                // how strongly a mismatch between the three meters pulls the score down (0 = not at all)
+    double buildPower = 1.618033988749894;  // how much a steadily rising score counts (0 = not at all)
+    double spreadPower = 1.0;               // how much it counts that the strong moments come at many energy levels (0 = not at all)
+    std::vector<float>* trace = nullptr;    // not a setting: when set, every window adds its peak, slew and bass scores, loudness and black line here (HitLab.h)
     double width = 1058;                    // the meter's width in pixels = how many windows it holds on screen
     double detailDecay = 0.0, fillGate = 0.0; // meterDARK's Detail settings (0 = the original): hot slew bins empty faster / lone hot hits count less
 };

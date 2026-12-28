@@ -664,15 +664,16 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             outputR += slewScore*(1.85-outputVol);
             outputG += bassScore*1.0879f;
             //our volume measurement gets kicked up towards 0 by peak or slew
-            peakBar = pow(peakScore, (float)P().gradeExp)*1.268f;
-            slewBar = pow(slewScore, (float)P().gradeExp)*(float)(1.85-outputVol);
-            bassBar = pow(bassScore, (float)P().gradeExp)*1.0879f;
+            peakBar = pow(peakScore, (float)P().gradeExp)*(float)P().gainPeak;
+            slewBar = pow(slewScore, (float)P().gradeExp)*(float)(P().gainSlew-outputVol);
+            bassBar = pow(bassScore, (float)P().gradeExp)*(float)P().gainBass;
             peakBarWidth = departureRMS;
             slewBarWidth = departureSlew;
             bassBarWidth = departureZero;
             durationPlus += (outputVol*outputVol*0.618033988749894)+0.381966011250106;
             blackLine = sqrt(departureZero * departureRMS * departureSlew)*(float)P().blackLine; //this produces the basis for our number score
             
+            if (P().trace != nullptr) {P().trace->insert(P().trace->end(), {peakScore, slewScore, bassScore, (float)outputVol, (float)blackLine});}
             double diffA = fabs(peakBar - slewBar)+1.0;
             double diffB = fabs(bassBar - slewBar)+1.0;
             double diffC = fabs(peakBar - bassBar)+1.0;
@@ -681,11 +682,11 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             wideFlash = (5000.0f*outputVol)/cumulativeAmount;
             cumulativePlus += fmin(blackLine/cumulativeAmount,outputVol*outputVol);
             
-            backK[count] = (float)pow((blackLine*0.618033988749894)/cumulativeAmount,1.618033988749894); //opacity of dot on color bar
+            backK[count] = (float)pow((blackLine*0.618033988749894)/pow(cumulativeAmount,P().matchPower),1.618033988749894); //opacity of dot on color bar
             backP[count] = 19.0f-((peakBar+slewBar+bassBar)*0.3333f); //rough positioning of dot on color bar
             
             if (cumulativePlus > durationPlus) cumulativePlus = durationPlus;
-            numberScore = (1.0/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894),1.618033988749894));
+            numberScore = (1.0/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894));
             if (numberScore < 1000.0) bonusScore = juce::String((int)numberScore);
             else bonusScore = juce::String(" ");
             scoreNub = fmax(fmin(cumulativePlus/durationPlus,1.0),0.0); //only for uppies indication
@@ -799,7 +800,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
 
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);

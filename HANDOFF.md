@@ -1,6 +1,21 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
+## LATEST: 28 Dec 2026, gradeLAB rebuilt around the chart project (Opus 5.6). analyser + meterdark.
+- His aim: what popular songs of 70 years have in common whatever the mix quality (a possible hidden "hit record" score), and tuning the grade to it. His chart list is analyser_tracks.csv
+  (made in chat, NOT in this repo: the data is from tsort.info, chart2000.com, Billboard and the Official Charts Company; the repo is public). 5232 songs, batch 1 = 60 starters, 2 = 224, 3 = the rest.
+- `src/HitLab.h/.cpp` (engine, no GUI): loadCharts / matchCharts / applyCharts (tags = six custom columns, found by NAME), compare() (share of pairs, within five-year blocks), traceOf / fastScore, tune().
+  CLI: --tag-charts <csv>, --hit-test (CI).
+- fastScore = the last stage of 0.6.8's paint() from five numbers per window (ScoreParams::trace, filled by the tunable copy). Same number as the replay at every tested setting. It covers ONLY the seven
+  level-0 settings; the ADVANCED ones are in the trace, so changing one measures again (traceKey). A NEW METER VERSION needs a look at fastScore() and fastScoreKnows(): --hit-test fails until then, on purpose.
+- tune(): 4 folds of five-year blocks. Each fold only learns from its own years (sharing steps between folds leaks the held-back years). proven() = better than the error on unseen years.
+- New settings in RULES (and GRADE_RULES on meterdark, same keys): gainPeak, gainSlew, gainBass, matchPower, buildPower, spreadPower. Defaults = Chris exactly.
+- LabView: kind is 0 or 1 only (the "both" layout and its mode buttons are gone). ScoreParamInfo::level 0 = shown, 1 = ADVANCED, 2 = hidden (not sent either).
+- Bugs fixed: "meterDARK back to stock" was never added to the window, so it could not be seen; Import values rewrote user.csv once per value (now once); closing the app during a re-score waited for all of it.
+- CI: a good build could fail at random ("A pack made with names has no track names", 27 Dec, Linux only): gzip | grep -q with pipefail. Now unpacked to files first.
+- Snapshot mode also writes gradelab-1..6.png (each step; a library with chart tags shows real results) and, with a chart list as 4th argument, gradelab-check.png.
+- Not tried yet: his real library and real chart songs. The Windows version of the check window has not been seen on a real screen.
+
+## 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
 - His hintLAB showed detail at exactly .50 for nearly every track: the reading needed the RMS line stored since Meter 0.5.6 and most of his library is older. "Set from my library" then gave detail distances of .02 and pinned the plugin at dull.
 - Detail (both apps, identical) = the average of the dots: 40 log(slew / .9454 peak), louder windows counting more, same speed and gate as foundation. Needs only PEAK and SLEW, so every stored track has it. 0 dB = blue dots.
   Settings renamed `toneCentre` 0 / `toneRange` 12, so the bad brightCentre / brightRange exports are ignored. Preset / project version 16 restarts tune4/5/18. He must press "Set from my library" once more.

@@ -958,6 +958,7 @@ juce::String Library::importCsv(const juce::File& csv)
         target[(size_t)i] = k;
     }
     int matched = 0, unmatched = 0, values = 0;
+    std::vector<UserEdit> edits; //written in one go at the end (one value at a time rewrote the whole file for every value: minutes for a big list)
     juce::StringArray missing;
     for (size_t r = 1; r < all.size(); ++r) {
         juce::String id;
@@ -966,8 +967,9 @@ juce::String Library::importCsv(const juce::File& csv)
         if (id.isEmpty() || idx.findRow("id", id) < 0) {++unmatched; if (fileCol >= 0 && fileCol < all[r].size() && missing.size() < 8) missing.add(all[r][fileCol]); continue;}
         ++matched;
         for (int i = 0; i < head.size() && i < all[r].size(); ++i)
-            if (target[(size_t)i].isNotEmpty() && all[r][i].trim().isNotEmpty()) {setUserValue(id, target[(size_t)i], all[r][i].trim()); ++values;}
+            if (target[(size_t)i].isNotEmpty() && all[r][i].trim().isNotEmpty()) {edits.push_back({id, target[(size_t)i], all[r][i].trim()}); ++values;}
     }
+    setUserValues(edits);
     juce::String report = "Imported " + juce::String(values) + " values for " + juce::String(matched) + " tracks.";
     if (unmatched > 0) report << " " << unmatched << " rows did not match a track" << (missing.size() ? ": " + missing.joinIntoString(", ") + (unmatched > missing.size() ? " ..." : "") : juce::String()) << ".";
     return report;
