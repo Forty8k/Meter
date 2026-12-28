@@ -119,7 +119,7 @@ private:
     juce::File userFile() const { return folder.getChildFile("user.csv"); }
     juce::File columnsFile() const { return folder.getChildFile("columns.json"); }
     // what is already in the library, kept in memory so a batch does not re-read the CSV files for every file
-    struct DoneCache { int change = -1; std::map<juce::String, bool> extrasCurrent; std::map<juce::String, std::set<juce::String>> gradeIds; } doneCache;
+    struct DoneCache { int change = -1; std::map<juce::String, juce::String> places; std::map<juce::String, bool> extrasCurrent; std::map<juce::String, std::set<juce::String>> gradeIds; } doneCache;
     struct KnownFile { juce::int64 size = 0, mtime = 0; juce::String id; };
     std::map<juce::String, KnownFile> known; bool knownLoaded = false;
     juce::File knownFile() const { return folder.getChildFile("known-files.csv"); }

@@ -474,10 +474,10 @@ bool Library::scanAudio(const juce::File& audio, Capture* cap, std::vector<Lane>
 void Library::refreshDoneCache()
 {
     if (doneCache.change == changes.load()) return;
-    doneCache.extrasCurrent.clear(); doneCache.gradeIds.clear();
+    doneCache.extrasCurrent.clear(); doneCache.gradeIds.clear(); doneCache.places.clear();
     const Table t = index();
     const double cur = juce::String(kCaptureVersion).getDoubleValue();
-    for (size_t r = 0; r < t.rows.size(); ++r) doneCache.extrasCurrent[t.get(r, "id")] = t.get(r, "capture_version").getDoubleValue() >= cur;
+    for (size_t r = 0; r < t.rows.size(); ++r) { doneCache.extrasCurrent[t.get(r, "id")] = t.get(r, "capture_version").getDoubleValue() >= cur; doneCache.places[t.get(r, "id")] = t.get(r, "source_path"); }
     for (auto& v : versionIds()) {
         const Table g = grades(v);
         auto& ids = doneCache.gradeIds[v];
@@ -529,6 +529,7 @@ AnalyseOutcome Library::analyse(const juce::File& audio, std::function<void(doub
         if (it != known.end() && it->second.size == audio.getSize() && it->second.mtime == audio.getLastModificationTime().toMilliseconds()) {
             refreshDoneCache();
             if (isComplete(it->second.id)) {
+                noteLocation(audio, it->second.id);
                 AnalyseOutcome out; out.id = it->second.id; out.status = AnalyseOutcome::AlreadyThere; out.message = "already in the library"; return out;
             }
         }
@@ -542,6 +543,8 @@ AnalyseOutcome Library::analyse(const juce::File& audio, std::function<void(doub
 void Library::noteLocation(const juce::File& audio, const juce::String& id)
 {
     const juce::ScopedLock sl(lock);
+    refreshDoneCache(); //kept in memory, so skipping thousands of known files does not read the index for each one
+    if (doneCache.places[id] == audio.getFullPathName()) return;
     Table t; t.load(indexFile());
     const int r = t.findRow("id", id); if (r < 0) return;
     const juce::String old = t.get((size_t)r, "source_path");
@@ -550,7 +553,8 @@ void Library::noteLocation(const juce::File& audio, const juce::String& id)
     const juce::File mf = folder.getChildFile("tracks").getChildFile(id + ".meta.json");
     juce::var meta = juce::JSON::parse(mf);
     if (auto* o = meta.getDynamicObject()) { o->setProperty("source_path", audio.getFullPathName()); mf.replaceWithText(juce::JSON::toString(meta), false, false, "\n"); }
-    ChangeNote n; n.kind = ChangeNote::IndexRow; n.id = id; n.header = t.header; n.cells = t.rows[(size_t)r]; notify(n);
+    ChangeNote n; n.kind = ChangeNote::IndexRow; n.id = id; n.header = t.header; n.cells = t.rows[(size_t)r];
+    doneCache.places[id] = audio.getFullPathName(); const bool fresh = doneCache.change == changes.load(); notify(n); if (fresh) doneCache.change = changes.load(); //only this one line changed
 }
 
 AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<void(double)> progress, std::function<bool()> shouldStop)
