@@ -870,6 +870,10 @@ private:
     juce::Component settingsPanel;
     juce::Viewport settingsView;
 
+    void toggleAdvanced() { //the click comes from a label that buildSettings() deletes, so the list is rebuilt just afterwards
+        advancedOpen = !advancedOpen; juce::Component::SafePointer<LabView> sp(this);
+        juce::MessageManager::callAsync([sp] { if (sp != nullptr) sp->buildSettings(); });
+    }
     void buildSettings() {
         versionBox.setVisible(false); blocksToggle.setVisible(false); //they live under gradeLAB's ADVANCED
         levelTestButton.setVisible(false); //it lives under ADVANCED > CHECKS (hintLAB) and is put back there below
@@ -909,7 +913,7 @@ private:
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED  (fixed inside meterDARK, no controls there)");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
             rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, detail range and detail centre; the rest stay as they are. Send passes them all to meterDARK.");
-            rows.getLast()->name.onClick = [this] { advancedOpen = !advancedOpen; juce::MessageManager::callAsync([sp = juce::Component::SafePointer<LabView>(this)] { if (sp != nullptr) sp->buildSettings(); }); };
+            rows.getLast()->name.onClick = [this] { toggleAdvanced(); };
             if (advancedOpen) for (auto& g : groups) {
                 bool any = false;
                 for (size_t i = 0; i < mdark::hintParams().size(); ++i) {
@@ -943,7 +947,7 @@ private:
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
             rows.getLast()->name.setTooltip("Click to show or hide. How each meter listens, plus the Meter version to experiment on. You don't need these to begin with.");
-            rows.getLast()->name.onClick = [this] { advancedOpen = !advancedOpen; juce::MessageManager::callAsync([sp = juce::Component::SafePointer<LabView>(this)] { if (sp != nullptr) sp->buildSettings(); }); };
+            rows.getLast()->name.onClick = [this] { toggleAdvanced(); };
             if (advancedOpen) {
                 addLevel(1);
                 auto addControl = [&](juce::Component& c, const juce::String& caption) {
