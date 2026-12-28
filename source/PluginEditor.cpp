@@ -205,7 +205,8 @@ void PluginEditor::applyGradeLab()
     if (gradeLab.fromFile && sameVersion && !meter.gradeLabDisabled) {
         std::map<juce::String, double*> field = {{"decayPeak", &p.decayPeak}, {"decaySlew", &p.decaySlew}, {"decayBass", &p.decayBass}, {"binCap", &p.binCap}, {"curvePS", &p.curvePS},
             {"curveBass", &p.curveBass}, {"gradeExp", &p.gradeExp}, {"gradeRise", &p.gradeRise}, {"balanceExp", &p.balanceExp}, {"letterExp", &p.letterExp}, {"clipLevel", &p.clipLevel},
-            {"clipDecay", &p.clipDecay}, {"clipDecayBoth", &p.clipDecayBoth}, {"clipWeight", &p.clipWeight}, {"blackLine", &p.blackLine}, {"toneDecay", &p.toneDecay}};
+            {"clipDecay", &p.clipDecay}, {"clipDecayBoth", &p.clipDecayBoth}, {"clipWeight", &p.clipWeight}, {"blackLine", &p.blackLine}, {"toneDecay", &p.toneDecay},
+            {"gainPeak", &p.gainPeak}, {"gainSlew", &p.gainSlew}, {"gainBass", &p.gainBass}, {"matchPower", &p.matchPower}, {"buildPower", &p.buildPower}, {"spreadPower", &p.spreadPower}};
         for (const char* k : chrisTuned::kGradeLabKeys) { //only the constants this version's code has
             auto v = gradeLab.values.find(k); auto f = field.find(k);
             if (v == gradeLab.values.end() || f == field.end() || !std::isfinite(v->second)) continue;

@@ -1207,7 +1207,8 @@ struct AirwindowsMeter : public juce::Component
     struct MdParams { double decayPeak = 0.1618033988749894, decaySlew = 0.1618033988749894, decayBass = 0.1618033988749894, binCap = 1.618033988749894,
                       curvePS = 1.57079632679489661923, curveBass = 3.14159265358979323846, gradeExp = 1.618033988749894, gradeRise = 0.1,
                       balanceExp = 1.618033988749894, letterExp = 1.618033988749894, clipLevel = 197.0, clipDecay = 0.99, clipDecayBoth = 0.975,
-                      clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125; } mdP;
+                      clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125,
+                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0; } mdP;
     //(tuned) DETAIL DECAY: hot slew bins (high up the meter) empty faster, so a brief overslew fades quickly and a sustained one keeps refilling.
     //FILL GATE: a hot slew bin fills at full strength only if it was also hit in the window before; a lone hit counts for less, more so the hotter the bin.
     float mdDecay = 0.0f, mdGate = 0.0f;
@@ -1400,9 +1401,9 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
             outputR += slewScore*(1.85-outputVol);
             outputG += bassScore*1.0879f;
             //our volume measurement gets kicked up towards 0 by peak or slew
-            peakBar = pow(peakScore, (float)mdP.gradeExp)*1.268f;
-            slewBar = pow(slewScore, (float)mdP.gradeExp)*(float)(1.85-outputVol);
-            bassBar = pow(bassScore, (float)mdP.gradeExp)*1.0879f;
+            peakBar = pow(peakScore, (float)mdP.gradeExp)*(float)mdP.gainPeak;
+            slewBar = pow(slewScore, (float)mdP.gradeExp)*(float)(mdP.gainSlew-outputVol);
+            bassBar = pow(bassScore, (float)mdP.gradeExp)*(float)mdP.gainBass;
             peakBarWidth = departureRMS;
             slewBarWidth = departureSlew;
             bassBarWidth = departureZero;
@@ -1417,11 +1418,11 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
             wideFlash = (5000.0f*outputVol)/cumulativeAmount;
             cumulativePlus += fmin(blackLine/cumulativeAmount,outputVol*outputVol);
             
-            backK[count] = (float)pow((blackLine*0.618033988749894)/cumulativeAmount,1.618033988749894); //opacity of dot on color bar
+            backK[count] = (float)pow((blackLine*0.618033988749894)/pow(cumulativeAmount,mdP.matchPower),1.618033988749894); //opacity of dot on color bar
             backP[count] = 19.0f-((peakBar+slewBar+bassBar)*0.3333f); //rough positioning of dot on color bar
             
             if (cumulativePlus > durationPlus) cumulativePlus = durationPlus;
-            numberScore = (1.0/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894),1.618033988749894));
+            numberScore = (1.0/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,mdP.buildPower),1.618033988749894));
             if (numberScore < 1000.0) bonusScore = juce::String((int)numberScore);
             else bonusScore = juce::String(" ");
             scoreNub = fmax(fmin(cumulativePlus/durationPlus,1.0),0.0); //only for uppies indication
@@ -1535,7 +1536,7 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
 
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,1.618033988749894),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,mdP.buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);
@@ -1558,7 +1559,7 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
 }
 
 
-static constexpr const char* kGradeLabKeys[] = {"decaySlew", "binCap", "decayPeak", "decayBass", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "toneDecay"}; //the gradeLAB settings this version's tuned copy takes
+static constexpr const char* kGradeLabKeys[] = {"decaySlew", "binCap", "decayPeak", "decayBass", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "gainPeak", "gainSlew", "gainBass", "matchPower", "buildPower", "toneDecay"}; //the gradeLAB settings this version's tuned copy takes
 inline void dispatch(AirwindowsMeter& meter, const PluginProcessor::AudioToUIMessage& msg, bool& repaintTS) {
     switch (msg.what) {
             case PluginProcessor::AudioToUIMessage::NEW_VALUE: break; //no knobs on this plugin

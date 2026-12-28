@@ -4,7 +4,11 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## LATEST: 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
+## LATEST: 28 Dec 2026, gradeLAB's new settings reach the plugin (Opus 5.6)
+- GRADE_RULES + MdParams + applyGradeLab: gainPeak, gainSlew, gainBass, matchPower, buildPower, spreadPower (0.6.4 on). Defaults = Chris exactly; a grade-tuning.xml without them leaves them there.
+- The tuning itself lives in the Analyser (HitLab, see HANDOFF.md on the analyser branch).
+
+## 27 Dec 2026 (afternoon), detail reads its own dots; the detail map stands still (Opus 5.6)
 - His hintLAB showed detail at exactly .50 for nearly every track: the reading needed the RMS line stored since Meter 0.5.6 and most of his library is older. "Set from my library" then gave detail distances of .02 and pinned the plugin at dull.
 - Detail (both apps, identical) = the average of the dots: 40 log(slew / .9454 peak), louder windows counting more, same speed and gate as foundation. Needs only PEAK and SLEW, so every stored track has it. 0 dB = blue dots.
   Settings renamed `toneCentre` 0 / `toneRange` 12, so the bad brightCentre / brightRange exports are ignored. Preset / project version 16 restarts tune4/5/18. He must press "Set from my library" once more.

@@ -1518,7 +1518,8 @@ struct AirwindowsMeter : public juce::Component
     struct MdParams { double decayPeak = 0.1618033988749894, decaySlew = 0.1618033988749894, decayBass = 0.1618033988749894, binCap = 1.618033988749894,
                       curvePS = 1.57079632679489661923, curveBass = 3.14159265358979323846, gradeExp = 1.618033988749894, gradeRise = 0.1,
                       balanceExp = 1.618033988749894, letterExp = 1.618033988749894, clipLevel = 197.0, clipDecay = 0.99, clipDecayBoth = 0.975,
-                      clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125; } mdP;
+                      clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125,
+                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0; } mdP;
     //(tuned) DETAIL DECAY: hot slew bins (high up the meter) empty faster, so a brief overslew fades quickly and a sustained one keeps refilling.
     //FILL GATE: a hot slew bin fills at full strength only if it was also hit in the window before; a lone hit counts for less, more so the hotter the bin.
     float mdDecay = 0.0f, mdGate = 0.0f;
