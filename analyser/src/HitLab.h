@@ -56,7 +56,8 @@ struct TuneResult {
     ScoreParams best;                // the settings found with every year in use
     Split before, after;             // on years the search had NOT seen (each year held back once)
     double seenAfter = 0.5;          // on the years it was tuned on: flattering, for comparison only
-    bool proven() const { return problem.isEmpty() && after.share - before.share > after.error && after.share - 0.5 > 2*after.error; }
+    //three errors above guessing, not two: over 1500 searches in random data two let 3% through, three let 0.3% through (the folds are not independent, and the button gets pressed often)
+    bool proven() const { return problem.isEmpty() && after.share - before.share > after.error && after.share - 0.5 > 3*after.error; }
 };
 TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& start, double traceBlackLine, int tries,
                 std::function<void(double)> progress = {}, std::function<bool()> shouldStop = {});

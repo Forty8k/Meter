@@ -7,7 +7,8 @@
   CLI: --tag-charts <csv>, --hit-test (CI).
 - fastScore = the last stage of 0.6.8's paint() from five numbers per window (ScoreParams::trace, filled by the tunable copy). Same number as the replay at every tested setting. It covers ONLY the seven
   level-0 settings; the ADVANCED ones are in the trace, so changing one measures again (traceKey). A NEW METER VERSION needs a look at fastScore() and fastScoreKnows(): --hit-test fails until then, on purpose.
-- tune(): 4 folds of five-year blocks. Each fold only learns from its own years (sharing steps between folds leaks the held-back years). proven() = better than the error on unseen years.
+- tune(): 4 folds of five-year blocks. Each fold only learns from its own years (sharing steps between folds leaks the held-back years). proven() = three errors above guessing on unseen years
+  (measured: 0.3% false claims in 1500 searches of random data; with two errors it was 3%).
 - New settings in RULES (and GRADE_RULES on meterdark, same keys): gainPeak, gainSlew, gainBass, matchPower, buildPower, spreadPower. Defaults = Chris exactly.
 - LabView: kind is 0 or 1 only (the "both" layout and its mode buttons are gone). ScoreParamInfo::level 0 = shown, 1 = ADVANCED, 2 = hidden (not sent either).
 - Bugs fixed: "meterDARK back to stock" was never added to the window, so it could not be seen; Import values rewrote user.csv once per value (now once); closing the app during a re-score waited for all of it.
