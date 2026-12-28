@@ -2,8 +2,8 @@ METER MDark ANALYSER - HOW TO
 ===========================
 
 What it does
-  Runs every version of the ORIGINAL Airwindows Meter it knows (0.5.5 ... 0.6.2, 0.6.5, 0.6.6, 0.6.8 ...) over a track, once, much faster than
-  real time and with no DAW, and keeps what each one sees and grades in a library folder. Your own Meter tweaks play no
+  Runs the newest ORIGINAL Airwindows Meter (0.6.8) over a track, once, much faster than
+  real time and with no DAW, and keeps what it sees and grades in a library folder. Your own Meter tweaks play no
   part in it, so the data never goes out of date: any gauge, grade or hint can be worked out again later from the library.
   When Chris publishes a new Meter, a new analyser build with it appears automatically (see "Updates" below).
 
@@ -20,7 +20,7 @@ Using it
   remembers this; the first time you add files from an older library they are read once to fill it). The log counts the skipped
   files in one line instead of listing each.
   A file scanned by an older version of the analyser is scanned again and updated in place; your own values are kept.
-  You can keep adding tracks whenever you like; the library just grows.
+  You can keep adding tracks whenever you like; the library just grows. Several songs are worked on at once (one per processor core, up to 8), and the status line says how long is left.
 
 The Library tab
   Every track in the library, one row each.
@@ -42,19 +42,15 @@ The Library tab
   - "Remove..." deletes a track's captured data and your values for it (the audio file itself is not touched).
 
 HOW TO READ A GRADE  (also behind the "How to read a grade" button)
-  A grade like 30-Abbd reads left to right:
-  30-   the number: Chris's "double top 40". Only tracks inside the top 80 get one; 1 is best. No number = outside it.
-  A     the letter: how well BALANCED the three meters are with each other. A is best, Z is worst.
-  bbd   authority, power, detail: HOW MUCH of each (lows, peaks, highs). Lowercase s ... a = little to plenty, then capitals
-        A, B, C ... = exceptionally strong (up to J, or K for detail). Capitals are not a warning.
-  What pulls the letter down is one of the three lagging behind the other two. Best possible: 1-AJJK. Worst: Zssv.
-  Sorting by Grade follows the grade text, like Finder: numbered tracks first (1 to 80), then the rest, letters left to right, A first.
+  One number: 1 is best, blank = 1000 or worse. It is good when the three meters stay balanced while their black lines are strong, when the score keeps climbing, and when the
+  strong moments come at many different energy levels.
+  My grade: the same with your own gradeLAB settings. The column appears in the Full table after "Re-score library" there (my-grades.csv); tracks added later are blank until you
+  press it again. Re-scoring with Chris's settings takes the column away.
 
 Filters  (Library tab, "Filters...")
   A list of conditions; a track stays in the list only if it passes every line. The grade is filtered part by part, each as its own ranked field:
-  - Letter: A is best, Z is worst.      - Authority, Power, Detail: one scale each, ... c, b, a (plenty), then A, B, C ... (exceptionally strong).
-    "at least b" means b or better. Capitals count: A is above a. "between" takes two ends, typed like  b to A.
-  - Bonus: the number 1-80, 1 is best; tracks outside it have none. "up to 40" means 1 to 40, "between" is typed like  1 to 40.
+  - Grade number: 1 is best; "up to 40" means 1 to 40, "between" is typed like  1 to 40. A track graded 1000 or worse has none.
+  - Lines saved earlier for a letter, authority, power or detail are ignored: the Meter no longer gives them.
   Filters saved earlier are converted automatically.
 
 Sample rate
@@ -73,25 +69,24 @@ Rescan library...  (Add tracks tab)
   the log and left exactly as it is. Your own values are never touched.
   From the command line: meterDARKAnalyserCLI --library <folder> --rescan
 
-Meter versions
-  "level-matched / as the file is" (next to "compare with"): level-matched is the default. Every track is graded as if its own
+Grades and the Meter version
+  "level-matched / as the file is" (top of the Full table): level-matched is the default. Every track is graded as if its own
     recent peaks sat at -1 dBFS, so turning a file up or down does not change its grade. Losing dynamics still does. "As the file is"
     shows what Chris's Meter gives the file at its own volume. Every tab follows this choice, and meterDARK works the same way.
     Limits: files whose peaks sit below about -40 dBFS are not lifted all the way, and Chris's extra penalty for clipping at full scale
     does not apply when matched (what clipping did to the sound still counts). After updating, press "Build records" once so the tone bars match too.
-  "Grades from" chooses which original Meter's grades the Library shows (the newest by default). "compare with" adds a
-  second Grade column from another version, so you can see what a new version changed.
+  The Library shows the newest Meter's grades only (its version is beside that box), and yours next to them once you have re-scored in gradeLAB.
   When the analyser gains a new Meter version, every track is updated for it automatically when you open the app. If that
   version measures the audio differently, the track's audio file is read again from where it was when you added it; a
   track whose file has moved or been deleted says so in the log (add it again to update it).
 
 Directions
   What the original meter's direction line said most of the time during the loud parts of the track, with its share,
-  e.g. "allow detail (62%)". The details window also shows what it said at the very end.
+  e.g. "slew +, peak - (62%)". The details window also shows what it said at the very end.
 
 Possible duplicates
   Tracks with the same name (ignoring case, the extension and bracketed bits like "(2012 Remaster)") and within 2 s of
-  the same length, or with near-identical length, loudness and peaks whatever the name, are shaded red. The red button
+  the same length are shaded red, unless their artists are clearly different. The red button
   shows only those. Right-click a track (or open its details) and choose "Not a duplicate" to stop it being flagged.
 
 The Library tab (overview)
@@ -109,7 +104,7 @@ The Library tab (overview)
     Play / Stop plays the file from where it was when you added it. Click anywhere on the bars to start playing from that point (or drag to seek while playing); the playhead shows on the big bar.
     The yellow time + who-leads readout sits in the top row between the name and the grade (large; it follows playback live, or your mouse when nothing plays).
     When the window is tall (maximised) everything scales up and a details block appears under the legend: artist, album, year, genre, BPM / key (with confidence),
-    format, added date, and each Meter version's grade, values and directions (what the Full table's double-click shows).
+    format, added date, and the Meter's grade and directions (what the Full table's double-click shows).
   Bottom: the list. Default columns: track name, a small tone strip, grade. Right-click the column header to add more columns (artist, album, year,
     BPM, key, LUFS, peak, true peak, length, sample rate, bits, source, format); your choice is remembered. Click a header to sort.
   "Build / update records" makes the small lean record of every track from the window data already stored (no audio is read) and keeps tags and
@@ -136,13 +131,18 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      Analyser's own track ids. A song that only reached 41 or lower in the weekly charts counts as a near miss.
   2. Compare the hits: shows which measurements differ between the bigger hits and the others. Songs are only compared with songs of the same five years, so sound changing over
      the decades does not count. The box beside it picks the two groups. A "near miss" charted but never reached the top 40.
+     "Long chart run against short" goes by the longest run on the US or UK chart (columns US weeks, UK weeks), "Popular today against forgotten" by the column Tidal popularity; both
+     compare the top third with the bottom third of the charted songs of the same five years. Careful with the last one: popular old songs are often on Tidal as louder remasters.
      The bar goes right when the bigger hits have more of it; the grey zone is what luck alone can do. "Clear" means unlikely to be luck even with twelve measurements looked at.
   3. Find better grade settings: tries hundreds of settings and tests the best ones on years the search did not see. Only that second number counts: any search looks good on the
      songs it learned from. It needs at least 20 songs on each side. "Use these settings" puts them on the sliders; nothing else changes.
   4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
-  score helps; spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, the Meter
-  version, and the tracks shared with you. Steps 2 and 3 work with Meter 0.6.8.
+  score helps; spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
+  tracks shared with you.
+  gradeLAB always uses ONE COPY of each song, whatever the filters say, so nothing counts twice: the one with a chart position, then the higher sample rate, then the plainer name. The line
+  above the list says how many tracks are used and why the others are not. Copies go by name and artist (brackets like "(2015 Remaster)" are ignored, "(Live)" or "(Remix)" is another
+  song), never by measurements alone. If two different songs are taken for one, right-click a red row in the Full table: "Not a duplicate".
 
 The hintLAB tab  (this was called the Lab; its "Original scoring" part will move to a gradeLAB tab later)
   An experiment space. Nothing in it changes the Library's real grades.
@@ -178,9 +178,9 @@ BPM and key
 What is in the library
   index.csv                one row per track: tags, format, levels, loudness, and the original meter's grade
                            (opens in Excel)
-  tracks\<id>.core-<version>.csv.gz  (.csv in tracks scanned before 24 Dec 2026) each original Meter version's own data: one row per 42.7 ms window, exactly the
-                           values that version sends to its display (0.5.6 sends twenty)
-  grades-<version>.csv     each original Meter version's grade for every track, audio as the file has it
+  tracks\<id>.core-<version>.csv.gz  (.csv in tracks scanned before 24 Dec 2026) the original Meter's own data: one row per 42.7 ms window, exactly the
+                           values it sends to its display. Filed under the oldest version that measures the same (0.6.5 for 0.6.8)
+  grades-<version>.csv     the Meter's grade for every track, audio as the file has it
   grades-<version>@44100.csv, @96000.csv   the same after the audio was converted to 44.1 / 96 kHz
   tracks\<id>.core-<newest version>@44100.f32.gz, @96000.f32.gz   the newest version's window data for the converted audio
   tracks\<id>.fine.f32.gz  ~5.8 ms blocks with enough detail to rebuild any longer window, plus extras
@@ -241,10 +241,6 @@ gradeLAB -> meterDARK
     year, genre, BPM, key, source or any column of yours, on top of the Library's filters); the count then reads "N of M tracks".
   Full table: the count text is no longer hidden by the "Back to overview" button.
   hintLAB: under ADVANCED > CHECKS, "Level test" shows the readings do not change when a track is played quieter.
-  gradeLAB: a Meter version box under ADVANCED (0.5.5 to 0.6.8). Every version has its own window data, original grades and settings, and starts from its own original values when you switch.
-    Export to meterDARK writes that version's id; a meterDARK built on another version ignores the file. "Use replay blocks" scores from each track's compact replay copy (the packed window data
-    inside its lean record) instead of the full stored data; needed for tracks shared with you in packs, the same grades for your own.
-
   hintLAB and gradeLAB: the results table lists only the tracks the LAB works from (the Library's filters, when "Lab uses filtered tracks" is on). Both have the same search box as the
     Full table (top right): every word must appear. It only narrows the list you see; it never changes which tracks set the triggers, get scored or ranked. The count shows "N of M tracks".
   Overview: "Overlay lines" is on by default now (the lines sit inside the small foundation / punch / detail bars); the button turns them off.
@@ -254,45 +250,8 @@ gradeLAB -> meterDARK
     Changing one track (a name, a genre, a fill from tags) or adding tracks updates only those tracks everywhere; nothing is rebuilt. The LABs no longer show "still loading" after the first load:
     new tracks are put in a few at a time, and the Library's real grades are never touched. After the first load the LAB status line shows "Loaded N tracks in X s".
     The library FOLDER stays the only real record; the store is just its working copy in memory.
-  Meter 0.5.7 (22 Oct 2026): Chris's newest. It measures exactly like 0.5.6 (same audio code; only the scoring changed: the detail black line counts less on
-    ear-splitting highs, and the directions only show when there is no bonus number). So every track's 0.5.7 grades are worked out from the 0.5.6 data already stored:
-    no audio is read again. This happens by itself when the library opens ("updating the library for the newest Meter"). 0.5.7 is now the newest version: the default
-    in the version boxes and the LABs. Press "Build / update records" once afterwards: records built with 0.5.6 are built again with 0.5.7's grade.
-    gradeLAB settings exported for 0.5.6 do not apply to a meterDARK built on 0.5.7: tune on 0.5.7 and export again.
-  Meter 0.5.8 (23 Oct 2026): also measures exactly like 0.5.6, so its grades come from the stored data too (automatic when the library opens, no audio read).
-    Its one change: the bonus number now runs 1 to 99 (before: 1 to 80), and a track ONLY gets one when its balance letter is A. So expect fewer numbered tracks,
-    and numbers above 80. The Analyser now reads "has a number" from the grade itself (the 95 in 95-Abbd), so sorting, the Overview and the Filters' bonus
-    box (1-99) follow whichever version you look at. 0.5.8 is now the newest (default in the version boxes and the LABs); press "Build / update records" once.
-  Fill missing tags (24 Oct): new "File names" tick: "03 - Artist - Title.flac" fills an empty artist and title (track numbers, vinyl sides like A1 and
-    underscores are handled; a name without " - " gives only a title, the artist then comes from the folders if it can). The online lookups also search with
-    these names, so tracks without tags are no longer skipped: before, only tracks whose files carried BOTH an artist and a title tag were looked up.
-    The result line says how many tracks still lacked a year or genre and how many of those had no usable name at all.
-  Overview grades (24 Oct): the Overview shows the grades of the Meter version chosen in the Full table (its column header says which, e.g. "Grade 0.5.8")
-    and follows when you change it there. The bars are from the version the records were built with (0.5.6 to 0.5.8 draw the same tone bars).
-  Meter 0.5.9 (12 Dec 2026): measures exactly like 0.5.6 again, so its grades come from the stored data (automatic when the library opens, no audio read).
-    Its scoring change undoes 0.5.8's gate: nearly every track now gets a number (1 to 99) whatever its balance letter, and the directions always show.
-    So numbers are back for B/C-balanced tracks, and the number alone now ranks the whole library. 0.5.9 is the newest (default in the version boxes and LABs);
-    pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.
-  Meter 0.6.0 and 0.6.2 (17 Dec 2026): both measure exactly like 0.5.6 (grades come from the stored data, no audio read).
-    0.6.0: every track gets a number (now 1 to 100), and a "+" in front (+30-Abbd) when the score kept building steadily through the track.
-    0.6.1 / 0.6.2: the score is harder to keep at the very top (Chris: "harder to stay stuck at 1"), so expect numbers to drop a little. 0.6.2 only changes how the
-    nub on the moving line is drawn, so 0.6.1 grades are identical to 0.6.2 and are not listed separately. Sorting puts +30 just before 30.
-    0.6.2 is the newest (default in the version boxes and LABs); pick it in the Full table's version box if it remembers an older one, and press "Build / update records" once.
-  Meter 0.6.3 (21 Dec 2026): only changes how the nub on the moving line is drawn; its grades are identical to 0.6.2, so 0.6.2 stays the newest version here.
-  Meter 0.6.5 (24 Dec 2026): the first version since 0.5.6 that MEASURES differently, so every track's audio has to be read once more.
-    This starts by itself when the library opens (the Add tracks page shows the progress and the time left). You can keep working, and close the app at any time:
-    it carries on with the tracks not done yet. Files that were moved or deleted keep their older grades; the log says how many. Expect a few hours for thousands of tracks.
-    The grade is now ONE NUMBER: 1 is best, blank = 1000 or worse. There are no letters any more, so the Letter / Authority / Power / Detail columns only show for older
-    versions, and filters on those letters are ignored while 0.6.5 is selected (everything else in the filter still counts). "Directions" now says which meter is
-    furthest behind (+) and furthest ahead (-), for example "slew +, peak -". Numbers from 0.6.5 and from older versions can not be compared with each other.
-    Pick 0.6.5 in the Full table's version box, and once the update has finished press "Build / update records" once. Replay blocks made with an older Meter are not
-    used to score 0.6.5 (gradeLAB, "Use replay blocks"): records shared with you need a new full pack made with 0.6.5.
-    0.6.4 came out the same morning and was replaced by 0.6.5, so it is not listed.
-  Meter 0.6.6 (25 Dec 2026): measures like 0.6.5, so its grades come from the data stored for 0.6.5 (no extra reading of the audio). New in the score: it also
-    looks at how evenly the black score marks are spread over the colour bar. The numbers run higher than 0.6.5's; do not compare the two versions with each other.
-    Pick 0.6.6 in the Full table's version box if it is not chosen already, and press "Build / update records" once when the update has finished.
-  Meter 0.6.8 (26 Dec 2026): measures like 0.6.5 and 0.6.6, so its grades come from the stored data (no extra reading of the audio). New in the score: drops count at once, rises
-    count slowly, and 1 is reached a little later. Most tracks score better (lower) than in 0.6.6; do not compare the two versions with each other.
-    Your library is graded again in the background when you open it. hintLAB does not need those grades, so "Set from my library" works right away.
-    When it has finished, pick 0.6.8 in the Full table's version box if it is not chosen already, and press "Build / update records" once. 0.6.7 only changed the looks, so it is not listed.
+  Only the newest Meter (28 Dec 2026): older versions are no longer worked out, which took most of the time (a song now takes about an eighth of it). Grades you already have for 0.6.8 stay.
+    What older versions stored can go: Add tracks > "Delete old Meter versions' data...". It shows how much there is first, and keeps the data of tracks the newest Meter has not measured yet.
+  When Chris changes the Meter: a version that MEASURES the same is graded from the stored data by itself when the library opens; one that measures differently reads every track's audio once
+    more (connect the drives they are on). Numbers of different versions can not be compared with each other. Press "Build / update records" once afterwards.
   Smaller library (24 Dec 2026): window data is now stored compressed, and versions that measure alike share one file. Identical second copies are removed automatically.

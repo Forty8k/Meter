@@ -70,6 +70,14 @@ Facts fromPath(const juce::String& fullPath)
     return f;
 }
 
+//the first " - " that is not inside brackets: "Paranoid (2012 - Remaster)" is one title, not an artist and a title
+static int dashOutside(const juce::String& s)
+{
+    int depth = 0;
+    for (int i = 0; i + 2 < s.length(); ++i) { const auto c = s[i]; if (c == '(' || c == '[') ++depth; else if ((c == ')' || c == ']') && depth > 0) --depth; else if (depth == 0 && c == ' ' && s[i+1] == '-' && s[i+2] == ' ') return i; }
+    return -1;
+}
+
 NameGuess fromFileName(const juce::String& fileOrPath)
 {
     NameGuess g;
@@ -90,7 +98,7 @@ NameGuess fromFileName(const juce::String& fileOrPath)
     };
     n = stripNumber(n);
     juce::StringArray parts; //split on " - " by hand (addTokens would split on each of those characters)
-    for (juce::String rest = n;;) { const int d = rest.indexOf(" - "); if (d < 0) { parts.add(rest.trim()); break; } parts.add(rest.substring(0, d).trim()); rest = rest.substring(d + 3); }
+    for (juce::String rest = n;;) { const int d = dashOutside(rest); if (d < 0) { parts.add(rest.trim()); break; } parts.add(rest.substring(0, d).trim()); rest = rest.substring(d + 3); }
     for (int i = parts.size() - 1; i >= 0; --i) if (parts[i].isEmpty() || (parts.size() > 1 && parts[i].containsOnly("0123456789"))) parts.remove(i); //"Artist - 03 - Title"
     if (parts.size() >= 2) { g.artist = parts[0]; parts.remove(0); g.title = parts.joinIntoString(" - "); }
     else if (parts.size() == 1) g.title = parts[0];

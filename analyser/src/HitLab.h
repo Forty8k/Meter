@@ -26,14 +26,18 @@ struct Matches { std::vector<Match> sure, unsure; std::vector<int> missing; int 
 Matches matchCharts(Library& lib, const std::vector<ChartRow>& rows);
 // Writes the tags into your own columns "Chart year", "Chart best", "Chart world", "Chart US", "Chart UK" and "Chart group". Returns how many tracks.
 int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vector<Match>& matches);
-struct Tag { int year = 0, best = 0; bool nearMiss = false; };
-struct TagKeys { juce::String year, best, group; };                  // the keys of those columns ("" = not there yet)
+struct Tag { int year = 0, best = 0; bool nearMiss = false; int weeks = 0, popularity = -1; };   // weeks: the longest run on the US or UK chart; popularity: Tidal's 0-100 today (0 / -1 = not known)
+struct TagKeys { juce::String year, best, group, usWeeks, ukWeeks, popularity; };                // the keys of those columns ("" = not there yet)
 TagKeys tagKeys(const std::vector<CustomColumn>& columns);
 Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& values);
 
 //---------------------------------------------------------------- 2. the comparison
-enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3 };
-int sideOf(const Tag& t, Versus v);                                  // 1 = the bigger hits, 0 = the others, -1 = not in this comparison
+enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3, LongRun = 4, StillPopular = 5 };
+// Which side each song is on: 1 = the bigger hits (or the longer runs, or the ones still popular today), 0 = the others, -1 = not in this comparison.
+// The last two compare the top third with the bottom third of the charted songs of the same five years (at least 9 of them).
+std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v);
+struct Words { const char *one, *many, *other; };                    // "bigger hit", "bigger hits", "other song"
+Words wordsFor(Versus v);
 struct Sample { int block = 0, side = -1; double value = 0; };       // block: only songs of the same block (five years) are compared with each other
 struct Split { double share = 0.5, error = 0; int bigger = 0, others = 0; long pairs = 0; bool enough() const { return bigger >= 10 && others >= 10; }
                double z() const { return error > 0 ? (share - 0.5)/error : 0; } };

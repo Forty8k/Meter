@@ -91,7 +91,12 @@ public:
     int matchLevels(std::function<bool()> shouldStop = {}, std::function<void(int done, int total, const juce::String& file)> progress = {}, const std::vector<juce::String>& only = {});
     static juce::String versionIdOf(const juce::String& version); // "0.6.5" -> "0.6.5-e006fcd" ("" if unknown)
     static const std::vector<int>& anchorRates();       // the converted rates every track is also scanned at: 44100, 96000
-    static std::vector<juce::String> versionIds();      // every Meter version the analyser has, oldest first
+    static std::vector<juce::String> versionIds();      // the Meter versions tracks are graded with: only the newest (older ones cost most of the scanning time)
+    static std::vector<juce::String> knownIds();        // every Meter version in the code, oldest first: for reading and clearing out what older analysers stored
+    static inline bool everyVersion = false;            // for the self-tests only: grade with all of them, to act out an update from an old version to a new one
+    // What versions no longer used have stored (grade files, and window files of versions that measured differently). remove = delete it.
+    struct OldData { int files = 0, kept = 0; juce::int64 bytes = 0; };   // kept: files left because the newest version has not measured that track yet
+    OldData oldVersionData(bool remove, std::function<bool()> shouldStop = {});
     static juce::String windowSource(const juce::String& vid); // the version whose stored windows this one uses: itself, or the older one it measures exactly like
     std::map<juce::String, std::map<juce::String, juce::String>> userValues(); // id -> key -> value
     std::vector<CustomColumn> customColumns();
@@ -113,6 +118,7 @@ public:
 private:
     juce::AudioFormatManager formats;
     juce::CriticalSection lock;
+    std::set<juce::String> inHand;                 // tracks being scanned at this moment
     std::atomic<int> changes{0};
     void notify(const ChangeNote& n) { ++changes; if (onChange) onChange(n); }
     juce::File indexFile() const { return folder.getChildFile("index.csv"); }

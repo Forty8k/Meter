@@ -11,6 +11,7 @@
 #include "TagFill.h"
 #include "TrackStore.h"
 #include "HitLab.h"
+#include "SameSong.h"
 #include <thread>
 #include <set>
 #include <map>
@@ -42,6 +43,7 @@ public:
     explicit Worker(juce::Component& ownerComp) : juce::Thread("analyser"), owner(&ownerComp) {}
     ~Worker() override { stopThread(6000); }
     void setLibrary(std::shared_ptr<mdark::Library> l) { const juce::ScopedLock sl(lock); library = std::move(l); needUpgrade = true; notify(); }
+    bool busy() const { return done < total; }
     void startRescan() { { const juce::ScopedLock sl(lock); needRescan = true; } notify(); }
     void add(const juce::Array<juce::File>& files) {
         { const juce::ScopedLock sl(lock); for (auto& f : files) queue.add(f); total += files.size(); }
@@ -80,28 +82,49 @@ public:
                         post(d, t, 0.0, "updating the library: " + f + (d >= 20 && left >= 60 ? "   about " + (left >= 5400 ? juce::String(left/3600.0, 1) + " hours" : juce::String(juce::roundToInt(left/60.0)) + " min") + " left" : juce::String()));
                     });
                 if (const int dup = lib->removeDuplicateWindows([this] { return threadShouldExit(); })) postLog("Removed " + juce::String(dup) + " duplicate data files (identical copies kept for older Meter versions)");
-                if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades from every Meter version, level-matched grades, BPM)");
+                if (n > 0) postLog("Updated " + juce::String(n) + " tracks already in the library (grades, level-matched grades, BPM)");
                 if (lib->lastNoAudio > 0) postLog(juce::String(lib->lastNoAudio) + " tracks could not get the newest Meter's grades because their audio file was not found. If they are on a drive that is not connected, connect it and restart the Analyser: they then update by themselves. If the files have moved, drop their folder here.");
                 post(0, 0, 0.0, {});
                 continue;
             }
             if (next == juce::File()) {
-                if (skippedRun > 0) {postLog("skipped " + juce::String(skippedRun) + " files already in the library"); skippedRun = 0;}
+                if (skippedRun > 0) {postLog("skipped " + juce::String(skippedRun.load()) + " files already in the library"); skippedRun = 0;}
                 post(done, total, 0.0, {}); wait(-1); continue;
             }
-            const juce::String name = next.getFileName();
-            post(done, total, 0.0, name);
-            const auto r = lib->analyse(next, [this, name](double p) { post(done, total, p, name); }, [this] { return threadShouldExit(); });
-            ++done;
-            if (r.status == mdark::AnalyseOutcome::AlreadyThere) { //skipped files are counted, not listed one by one (thousands of log lines are slow)
-                ++skippedRun; if (skippedRun % 250 == 0) post(done, total, 0.0, "skipping files already in the library");
-                continue;
-            }
-            postLog((r.status == mdark::AnalyseOutcome::Added ? "added      " : r.status == mdark::AnalyseOutcome::Updated ? "updated    "
-                     : r.status == mdark::AnalyseOutcome::AlreadyThere ? "skipped    " : "NOT ADDED  ") + name + "   (" + r.message + ")");
+            addSeveral(lib, next);
         }
     }
 private:
+    //Works through the queue on several cores at once, one song per core. An update or a rescan, or closing the app, stops it after the songs in hand; the rest stays queued.
+    void addSeveral(std::shared_ptr<mdark::Library> lib, const juce::File& first) {
+        const int asked = juce::SystemStats::getEnvironmentVariable("MDARK_SCANS", "0").getIntValue(); //for tests on small machines
+        const int most = juce::jlimit(1, 8, asked > 0 ? asked : (int)std::thread::hardware_concurrency() - 1);
+        std::vector<std::atomic<double>> part((size_t)most); for (auto& p : part) p = 0.0;
+        std::atomic<int> scanned{0}, working{0}; const double t0 = juce::Time::getMillisecondCounterHiRes();
+        auto show = [&](const juce::String& name) {
+            double sum = 0; for (auto& p : part) sum += p.load();
+            const double secs = (juce::Time::getMillisecondCounterHiRes() - t0)/1000.0; const int left = total - done; juce::String eta;
+            if (scanned >= 3 && left > 0) { const double s = secs/scanned*left; if (s >= 60) eta = "   about " + (s >= 5400 ? juce::String(s/3600.0, 1) + " hours" : juce::String(juce::roundToInt(s/60.0)) + " min") + " left"; }
+            post(done, total, sum, (working > 1 ? juce::String(working.load()) + " songs at once, " : juce::String()) + name + eta);
+        };
+        auto work = [&](int k, juce::File f) {
+            for (;;) {
+                if (f == juce::File()) { const juce::ScopedLock sl(lock); if (threadShouldExit() || needUpgrade || needRescan || queue.isEmpty()) return; f = queue.removeAndReturn(0); }
+                const juce::String name = f.getFileName(); ++working; show(name);
+                const auto r = lib->analyse(f, [&](double p) { part[(size_t)k] = p; show(name); }, [this] { return threadShouldExit(); });
+                f = juce::File(); part[(size_t)k] = 0.0; --working; ++done;
+                if (r.status == mdark::AnalyseOutcome::AlreadyThere) { //skipped files are counted, not listed one by one (thousands of log lines are slow)
+                    if (++skippedRun % 250 == 0) post(done, total, 0.0, "skipping files already in the library");
+                    continue;
+                }
+                ++scanned; show(name);
+                postLog((r.status == mdark::AnalyseOutcome::Added ? "added      " : r.status == mdark::AnalyseOutcome::Updated ? "updated    " : "NOT ADDED  ") + name + "   (" + r.message + ")");
+            }
+        };
+        int more; { const juce::ScopedLock sl(lock); more = juce::jmin(most - 1, queue.size()); }
+        std::vector<std::thread> others; for (int k = 1; k <= more; ++k) others.emplace_back(work, k, juce::File());
+        work(0, first); for (auto& t : others) t.join();
+    }
     void post(int d, int t, double p, const juce::String& n) {
         juce::MessageManager::callAsync([this, sp = owner, d, t, p, n] { if (sp != nullptr && status) status(d, t, p, n); });
     }
@@ -112,7 +135,7 @@ private:
     juce::Array<juce::File> queue;
     std::shared_ptr<mdark::Library> library;
     bool needUpgrade = false, needRescan = false;
-    int skippedRun = 0; //files skipped since the queue last ran empty (worker thread only)
+    std::atomic<int> skippedRun{0}; //files skipped since the queue last ran empty
     std::atomic<int> done{0}, total{0};
     juce::Component::SafePointer<juce::Component> owner; //the worker lives inside its owner, so a live owner means a live worker
 };
@@ -121,10 +144,12 @@ private:
 class AddPanel : public juce::Component, public juce::FileDragAndDropTarget {
 public:
     std::function<void(const juce::Array<juce::File>&)> onFiles;
-    std::function<void()> onOpenFolder, onChangeFolder, onRescan;
+    std::function<void()> onOpenFolder, onChangeFolder, onRescan, onCleanUp;
     AddPanel() {
-        for (auto* b : {&addButton, &openButton, &changeButton, &rescanButton}) {addAndMakeVisible(b); styleButton(*b);}
+        for (auto* b : {&addButton, &openButton, &changeButton, &rescanButton, &cleanButton}) {addAndMakeVisible(b); styleButton(*b);}
         rescanButton.onClick = [this] { if (onRescan) onRescan(); };
+        cleanButton.onClick = [this] { if (onCleanUp) onCleanUp(); };
+        cleanButton.setTooltip("Removes what Meter versions no longer used have stored in the library folder. It shows you how much first.");
         addChildComponent(updateButton); styleButton(updateButton);
         updateButton.setColour(juce::TextButton::buttonColourId, kAccent.withAlpha(0.25f));
         addButton.onClick = [this] { chooseFiles(); };
@@ -149,7 +174,7 @@ public:
         resized();
     }
     void setStatus(int d, int t, double p, const juce::String& n) {
-        done = d; total = t; progress = t > 0 ? juce::jlimit(0.0, 1.0, (d + p) / (double)t) : 0.0; current = n; repaint();
+        done = d; total = t; progress = t > 0 ? juce::jlimit(0.0, 1.0, (d + p) / (double)t) : 0.0; current = n; repaint(); //p: the songs in hand, added up
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(kBg);
@@ -181,7 +206,8 @@ public:
         addButton.setBounds(buttons.removeFromLeft(140)); buttons.removeFromLeft(8);
         openButton.setBounds(buttons.removeFromLeft(160)); buttons.removeFromLeft(8);
         changeButton.setBounds(buttons.removeFromLeft(170)); buttons.removeFromLeft(8);
-        rescanButton.setBounds(buttons.removeFromLeft(150)); buttons.removeFromLeft(8);
+        rescanButton.setBounds(buttons.removeFromLeft(140)); buttons.removeFromLeft(8);
+        cleanButton.setBounds(buttons.removeFromLeft(230)); buttons.removeFromLeft(8);
         if (updateButton.isVisible()) updateButton.setBounds(buttons);
         r.removeFromTop(10);
         r.removeFromTop(22);
@@ -214,7 +240,7 @@ private:
                 if (fc.getResults().size()) queue(list, fc.getResults().size());
             });
     }
-    juce::TextButton addButton{"Add files..."}, openButton{"Open library folder"}, changeButton{"Change library folder..."}, rescanButton{"Rescan library..."}, updateButton;
+    juce::TextButton addButton{"Add files..."}, openButton{"Open library folder"}, changeButton{"Change library folder..."}, rescanButton{"Rescan library..."}, cleanButton{"Delete old Meter versions' data..."}, updateButton;
     double progress = 0.0;
     juce::ProgressBar progressBar{progress};
     juce::TextEditor logBox;
@@ -315,8 +341,19 @@ public:
 
     //For the Lab: the ids of the tracks the Lab should use (null = all of them).
     std::shared_ptr<const std::set<juce::String>> labIds() const {
-        if (!filters.labUses) return nullptr;
+        if (!filters.labUses || all.empty()) return nullptr;
         return std::make_shared<const std::set<juce::String>>(labSet());
+    }
+    int tracksGeneration() const { return tracksGen; } //goes up every time this list is read again
+    //gradeLAB's tracks: one copy of each song, whatever the filters say (null = this list has not been read yet)
+    std::shared_ptr<const std::set<juce::String>> gradeIds() const { if (all.empty()) return nullptr; return std::make_shared<const std::set<juce::String>>(labSet(true)); }
+    juce::String leftOutText() const {
+        if (all.empty()) return {};
+        LeftOut n; const int used = (int)labSet(true, &n).size(); juce::StringArray why;
+        auto add = [&](int k, const juce::String& what) { if (k > 0) why.add(juce::String(k) + " " + what); };
+        add(n.copies, n.copies == 1 ? "extra copy of a song" : "extra copies of songs"); add(n.filtered, "by your filters"); add(n.length, "too short or too long"); add(n.quiet, "very quiet");
+        add(n.unmeasured, "not measured by this Meter yet (connect their drive and restart)");
+        return juce::String(used) + " of your " + juce::String(n.total) + " tracks are used here." + (why.isEmpty() ? juce::String() : "  Left out: " + why.joinIntoString(", ") + ".");
     }
     juce::String gradeVersionId() const { return gradeVersion; } //the Meter version the table's grades are from (the Overview follows it)
     bool levelMatched() const { return matched; } //the level choice every tab follows: true = the same music gets the same grade however loud the file is
@@ -347,13 +384,11 @@ public:
         importButton.onClick = [this] { importDialog(); };
         showButton.onClick = [this] { if (auto* r = selectedRow()) revealTrack(*r); };
         removeButton.onClick = [this] { removeSelected(); };
-        for (auto* l : {&gradeLabel, &compareLabel}) {addAndMakeVisible(l); l->setColour(juce::Label::textColourId, kDim); l->setJustificationType(juce::Justification::centredRight);}
-        for (auto* b : {&gradeBox, &compareBox, &levelBox}) {
+        addAndMakeVisible(gradeLabel); gradeLabel.setColour(juce::Label::textColourId, kDim); gradeLabel.setJustificationType(juce::Justification::centredRight);
+        for (auto* b : {&levelBox}) {
             addAndMakeVisible(b);
             b->setColour(juce::ComboBox::backgroundColourId, kPanel); b->setColour(juce::ComboBox::textColourId, kText); b->setColour(juce::ComboBox::outlineColourId, kPanel);
         }
-        gradeBox.onChange = [this] { const int i = gradeBox.getSelectedId() - 1; const auto v = mdark::Library::versionIds(); if (i >= 0 && i < (int)v.size() && v[(size_t)i] != gradeVersion) {gradeVersion = v[(size_t)i]; saveVersions(); rebuildColumns(); applyFilter();} };
-        compareBox.onChange = [this] { const int i = compareBox.getSelectedId() - 2; const auto v = mdark::Library::versionIds(); const juce::String nv = (i >= 0 && i < (int)v.size()) ? v[(size_t)i] : juce::String(); if (nv != compareVersion) {compareVersion = nv; saveVersions(); rebuildColumns(); applyFilter();} };
         levelBox.addItem("level-matched", 1); levelBox.addItem("as the file is", 2);
         levelBox.setTooltip("Level-matched: every track is graded as if its own peaks sat at -1 dBFS, so turning a file up or down does not change its grade (real loss of dynamics still does). As the file is: what Chris's Meter shows for the file at its own volume. Every tab follows this.");
         levelBox.onChange = [this] { const bool m = levelBox.getSelectedId() != 2; if (m != matched) {matched = m; saveVersions(); ++filterGen; reload();} };
@@ -401,7 +436,7 @@ public:
             const auto tf = lib->folder.getChildFile("fulltable-filters.txt");
             tableUsesFilters = !tf.existsAsFile() || tf.loadFileAsString().trim() != "0";
         }
-        refreshVersionBoxes();
+        refreshVersionBoxes(); readMine(*lib);
         grades.clear(); gradeRow.clear();
         for (auto& v : mdark::Library::versionIds()) {
             grades[v] = store->readings(v, matched);
@@ -413,6 +448,7 @@ public:
         rebuildColumns();
         all.clear();
         for (size_t r = 0; r < idx.rows.size(); ++r) all.push_back({idx.get(r, "id"), r});
+        ++tracksGen;
         applyFilter();
         if (selectedId.isNotEmpty())
             for (int i = 0; i < (int)shown.size(); ++i) if (shown[(size_t)i].id == selectedId) table.selectRow(i);
@@ -502,8 +538,7 @@ public:
         countLabel.setBounds(top.withTrimmedRight(reserveRight)); //the Library tab's "Back to overview" button sits over the top-right corner
         r.removeFromTop(6);
         auto row2 = r.removeFromTop(26);
-        gradeLabel.setBounds(row2.removeFromLeft(84)); gradeBox.setBounds(row2.removeFromLeft(170)); row2.removeFromLeft(4);
-        compareLabel.setBounds(row2.removeFromLeft(96)); compareBox.setBounds(row2.removeFromLeft(170)); row2.removeFromLeft(6);
+        gradeLabel.setBounds(row2.removeFromLeft(150)); row2.removeFromLeft(4);
         levelBox.setBounds(row2.removeFromLeft(130)); row2.removeFromLeft(6);
         dupButton.setBounds(row2.removeFromLeft(190)); row2.removeFromLeft(6);
         howButton.setBounds(row2.removeFromLeft(150));
@@ -555,6 +590,7 @@ private:
         auto store = getStore ? getStore() : nullptr;
         if (store == nullptr) return;
         if (store.get() != lastStore) { reload(); return; }
+        if (auto lib = getLibrary()) if (lib->folder.getChildFile("my-grades.csv").getLastModificationTime() != mineRead) { reload(); return; } //re-scored in gradeLAB
         if (store->seq() == lastSeq) return;
         if (juce::Time::getMillisecondCounter() - lastReloadMs < 450) return;
         std::vector<mdark::StoreChange> ch; uint64_t now = 0;
@@ -563,8 +599,10 @@ private:
         for (auto& c : ch) { if (c.kind != mdark::StoreChange::Values || c.id.isEmpty()) onlyValues = false; if (c.kind != mdark::StoreChange::Lean && c.kind != mdark::StoreChange::Shared) onlyLean = false; }
         if (onlyLean) { lastSeq = now; return; } //the Full table does not show lean records
         if (!onlyValues) { reload(); return; }
-        lastSeq = now; lastReloadMs = juce::Time::getMillisecondCounter();
-        for (auto& c : ch) { auto u = store->userValuesOf(c.id); if (u.empty()) user.erase(c.id); else user[c.id] = std::move(u); }
+        lastSeq = now; lastReloadMs = juce::Time::getMillisecondCounter(); ++tracksGen;
+        bool copies = false; //an artist decides which songs are the same one
+        for (auto& c : ch) { const juce::String was = userValue(c.id, "artist"); auto u = store->userValuesOf(c.id); if (u.empty()) user.erase(c.id); else user[c.id] = std::move(u); copies = copies || userValue(c.id, "artist") != was; }
+        if (copies) findDuplicates();
         applyFilter();   //a changed value can move a row (sorting) or in / out of a search; nothing else is touched
     }
 
@@ -578,7 +616,7 @@ private:
         add("artist", "artist", "Artist", Kind::Text, true, 130);
         add("title", "title", "Title", Kind::Text, true, 150);
         add("grade", "g:grade", "Grade", Kind::Grade, false, 80);
-        if (compareVersion.isNotEmpty()) add("cgrade", "c:grade", "Grade " + shortName(compareVersion), Kind::Grade, false, 90);
+        if (!mine.empty()) add("mygrade", "m:grade", "My grade", Kind::Grade, false, 80); //what gradeLAB's last "Re-score library" gave
         if (versionHasLetters(gradeVersion)) { //from Meter 0.6.4 the grade is one number: no parts to show
         add("letter", "g:letter", "Letter", Kind::Letter, false, 52, "g:letter_value");
         add("bonus", "g:bonus", "Bonus", Kind::Bonus, false, 52, "g:bonus_value");
@@ -628,10 +666,11 @@ private:
         restoringLayout = false;
     }
 
-    //a value for a row: "g:x" = column x of the chosen Meter version's grades, "c:x" = of the compared version, else index.csv
+    //a value for a row: "g:x" = column x of the Meter's grades, "m:grade" = your own version's grade from gradeLAB, else index.csv
     juce::String field(const RowRef& r, const juce::String& name) const {
-        if (name.startsWith("g:") || name.startsWith("c:")) {
-            const juce::String vid = name.startsWith("g:") ? gradeVersion : compareVersion;
+        if (name.startsWith("m:")) { auto it = mine.find(r.id); return it == mine.end() ? juce::String() : it->second; }
+        if (name.startsWith("g:")) {
+            const juce::String& vid = gradeVersion;
             auto gt = grades.find(vid); auto rt = gradeRow.find(vid);
             if (gt == grades.end() || rt == gradeRow.end()) return {};
             auto it = rt->second.find(r.id);
@@ -754,28 +793,12 @@ private:
         return vid;
     }
     void refreshVersionBoxes() {
-        const auto v = mdark::Library::versionIds();
-        if (gradeVersion.isEmpty() || std::find(v.begin(), v.end(), gradeVersion) == v.end()) { //the newest version, unless you chose another for this library
-            gradeVersion = v.empty() ? juce::String() : v.back(); compareVersion = {};
-            if (auto lib = getLibrary ? getLibrary() : nullptr) {
-                const juce::var j = juce::JSON::parse(lib->folder.getChildFile("view.json"));
-                matched = j.getProperty("level", "matched").toString() != "file";
-                const juce::String gv = j.getProperty("grades", "").toString(), cv = j.getProperty("compare", "").toString();
-                if (std::find(v.begin(), v.end(), gv) != v.end()) gradeVersion = gv;
-                if (std::find(v.begin(), v.end(), cv) != v.end()) compareVersion = cv;
-            }
+        if (gradeVersion.isEmpty()) {
+            gradeVersion = mdark::Library::versionIds().back();
+            if (auto lib = getLibrary ? getLibrary() : nullptr) matched = juce::JSON::parse(lib->folder.getChildFile("view.json")).getProperty("level", "matched").toString() != "file";
         }
         levelBox.setSelectedId(matched ? 1 : 2, juce::dontSendNotification);
-        gradeBox.clear(juce::dontSendNotification); compareBox.clear(juce::dontSendNotification);
-        compareBox.addItem("nothing", 1);
-        for (size_t i = 0; i < v.size(); ++i) {
-            const auto* mv = mdark::findMeterVersion(v[i].toStdString());
-            const juce::String label = "Meter " + juce::String(mv->version) + "  (" + juce::String(mv->date) + ")";
-            gradeBox.addItem(label, (int)i + 1); compareBox.addItem(label, (int)i + 2);
-            if (v[i] == gradeVersion) gradeBox.setSelectedId((int)i + 1, juce::dontSendNotification);
-            if (v[i] == compareVersion) compareBox.setSelectedId((int)i + 2, juce::dontSendNotification);
-        }
-        if (compareVersion.isEmpty()) compareBox.setSelectedId(1, juce::dontSendNotification);
+        gradeLabel.setText("Meter " + shortName(gradeVersion) + " grades,", juce::dontSendNotification);
     }
     void saveVersions() {
         auto lib = getLibrary ? getLibrary() : nullptr;
@@ -783,40 +806,26 @@ private:
         const juce::File f = lib->folder.getChildFile("view.json");
         juce::var j = juce::JSON::parse(f);
         if (!j.isObject()) j = juce::var(new juce::DynamicObject());
-        j.getDynamicObject()->setProperty("grades", gradeVersion); j.getDynamicObject()->setProperty("compare", compareVersion);
         j.getDynamicObject()->setProperty("level", matched ? "matched" : "file");
         f.replaceWithText(juce::JSON::toString(j));
     }
 
-    //POSSIBLE DUPLICATES: the same name (ignoring case, the extension and bracketed bits like "(2012 Remaster)") and within 2 s
-    //of the same length, or near-identical measurements (length, loudness and peaks) whatever the name.
+    void readMine(mdark::Library& lib) {
+        const juce::File f = lib.folder.getChildFile("my-grades.csv"); mineRead = f.getLastModificationTime(); mine.clear();
+        mdark::Table t; if (t.load(f)) for (size_t r = 0; r < t.rows.size(); ++r) mine[t.get(r, "id")] = t.get(r, "grade");
+    }
+
+    //POSSIBLE DUPLICATES (red rows): the same name, ignoring brackets like "(2012 Remaster)", within 2 s of the same length and not by clearly different artists.
+    //The LABs' "one copy of each song" also takes a single edit and an album version as one song. See SameSong.h.
     void findDuplicates() {
-        dupOf.clear(); dupPairs.clear();
-        auto key = [](juce::String f) {
-            f = juce::File::createFileWithoutCheckingPath("/" + f).getFileNameWithoutExtension().toLowerCase();
-            juce::String o; int depth = 0;
-            for (auto ch : f) {if (ch == '(' || ch == '[') ++depth; else if ((ch == ')' || ch == ']') && depth > 0) --depth; else if (depth == 0 && juce::CharacterFunctions::isLetterOrDigit(ch)) o << juce::String::charToString(ch);}
-            return o;
-        };
-        const size_t n = idx.rows.size();
-        std::vector<juce::String> keys(n), ids(n), files(n);
-        std::vector<double> dur(n), lufs(n), pk(n), tp(n);
-        std::vector<bool> skip(n);
-        for (size_t r = 0; r < n; ++r) {
-            ids[r] = idx.get(r, "id"); files[r] = idx.get(r, "file"); keys[r] = key(files[r]);
-            dur[r] = idx.get(r, "duration_s").getDoubleValue(); lufs[r] = idx.get(r, "lufs_integrated").getDoubleValue();
-            pk[r] = idx.get(r, "peak_dbfs").getDoubleValue(); tp[r] = idx.get(r, "true_peak_dbtp").getDoubleValue();
-            skip[r] = userValue(ids[r], "not_duplicate") == "1";
+        dupOf.clear(); songPairs.clear();
+        std::vector<mdark::SongInfo> songs(idx.rows.size());
+        for (size_t r = 0; r < songs.size(); ++r) { const juce::String id = idx.get(r, "id"); juce::String a = userValue(id, "artist"); if (a.isEmpty()) a = idx.get(r, "artist"); songs[r] = {idx.get(r, "file"), a, idx.get(r, "duration_s").getDoubleValue(), userValue(id, "not_duplicate") == "1"}; }
+        for (auto& p : mdark::findCopies(songs, false)) {
+            auto addTo = [&](size_t x, size_t y) {juce::String& s2 = dupOf[idx.get(x, "id")]; if (s2.isNotEmpty()) s2 << ", "; s2 << songs[y].file;};
+            addTo(p.first, p.second); addTo(p.second, p.first);
         }
-        for (size_t a = 0; a < n; ++a) for (size_t b = a + 1; b < n; ++b) {
-            if (skip[a] || skip[b]) continue;
-            const bool sameName = keys[a].isNotEmpty() && keys[a] == keys[b] && std::fabs(dur[a] - dur[b]) <= 2.0;
-            const bool sameSound = std::fabs(dur[a] - dur[b]) <= 1.0 && std::fabs(lufs[a] - lufs[b]) <= 0.1 && std::fabs(pk[a] - pk[b]) <= 0.1 && std::fabs(tp[a] - tp[b]) <= 0.1;
-            if (!sameName && !sameSound) continue;
-            dupPairs.push_back({a, b});
-            auto addTo = [&](size_t x, size_t y) {juce::String& s2 = dupOf[ids[x]]; if (s2.isNotEmpty()) s2 << ", "; s2 << files[y];};
-            addTo(a, b); addTo(b, a);
-        }
+        songPairs = mdark::findCopies(songs, true);
     }
 
     //---- filters
@@ -837,8 +846,8 @@ private:
         }
         if (!versionHasLetters(gradeVersion)) { //the grade is one number: it filters like the old bonus number. The letter fields stay listed (a saved filter may use them) but are not applied
             f.push_back({"bonus", "Grade number", 5});
-            for (auto& p : {std::pair<const char*, const char*>{"letter", "Letter"}, {"authority", "Authority"}, {"power", "Power"}, {"detail", "Detail"}})
-                f.push_back({p.first, juce::String(p.second) + " (Meter 0.6.3 and older only)", juce::String(p.first) == "letter" ? 4 : 3});
+            for (auto& c : filters.current.conditions) for (auto& p : {std::pair<const char*, const char*>{"letter", "Letter"}, {"authority", "Authority"}, {"power", "Power"}, {"detail", "Detail"}})
+                if (c.field == p.first && std::none_of(f.begin(), f.end(), [&](const FilterField& x) { return x.key == p.first; })) f.push_back({p.first, juce::String(p.second) + " (not used any more)", juce::String(p.first) == "letter" ? 4 : 3});
         }
         return f;
     }
@@ -874,46 +883,58 @@ private:
     }
     mutable std::vector<FilterField> fieldCache; mutable size_t fieldCacheCols = 0;
 
-    //the tracks the Lab uses: the filter, the default exclusions, one copy of each song
-    std::set<juce::String> labSet() const {
+    //The tracks a LAB uses. forGrade = gradeLAB: always one copy of each song, so nothing counts twice; the filter and the exclusions only when you switched them on.
+    //left (optional) is told how many were left out and why.
+    struct LeftOut { int filtered = 0, length = 0, quiet = 0, copies = 0, unmeasured = 0, total = 0; };
+    std::set<juce::String> labSet(bool forGrade = false, LeftOut* left = nullptr) const {
+        const bool filterOn = !forGrade || filters.labUses; const auto& f = filters.current; LeftOut n; n.total = (int)all.size();
+        const auto gr = gradeRow.find(gradeVersion);
+        auto measured = [&](const RowRef& r) { return gr != gradeRow.end() && gr->second.count(r.id) > 0; }; //a grade of 1000 or worse is shown as nothing, but the track IS measured
         std::vector<size_t> keep; //indexes into `all`
         for (size_t i = 0; i < all.size(); ++i) {
-            const RowRef& r = all[i];
-            if (!passesFilters(r)) continue;
-            const double dur = idx.get(r.row, "duration_s").getDoubleValue();
-            const juce::String lufs = idx.get(r.row, "lufs_integrated");
-            if (filters.current.excShort && dur < 60.0) continue;
-            if (filters.current.excLong && dur > 600.0) continue;
-            if (filters.current.excQuiet && lufs.isNotEmpty() && lufs.getDoubleValue() < -25.0) continue;
-            if (filters.current.excNoGrade && field(r, "g:grade").isEmpty()) continue;
+            const RowRef& r = all[i]; const bool has = measured(r); n.unmeasured += !has;
+            if (forGrade && !has) continue;
+            if (filterOn) {
+                if (!passesFilters(r)) {++n.filtered; continue;}
+                const double dur = idx.get(r.row, "duration_s").getDoubleValue();
+                const juce::String lufs = idx.get(r.row, "lufs_integrated");
+                if ((f.excShort && dur < 60.0) || (f.excLong && dur > 600.0)) {++n.length; continue;}
+                if (f.excQuiet && lufs.isNotEmpty() && lufs.getDoubleValue() < -25.0) {++n.quiet; continue;}
+                if (f.excNoGrade && !has) continue;
+            }
             keep.push_back(i);
         }
         std::set<juce::String> out;
         std::vector<char> drop(all.size(), 0);
-        if (filters.current.oneCopy) {
-            //groups of the same song (rows linked by dupPairs), keep the best of each group
+        if (forGrade || f.oneCopy) {
+            //groups of the same song (rows linked by songPairs), keep the best of each group
             std::vector<size_t> parent(idx.rows.size()); for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-            std::function<size_t(size_t)> find = [&](size_t x) {while (parent[x] != x) {parent[x] = parent[parent[x]]; x = parent[x];} return x;};
-            for (auto& p : dupPairs) parent[find(p.first)] = find(p.second);
+            auto find = [&](size_t x) {while (parent[x] != x) {parent[x] = parent[parent[x]]; x = parent[x];} return x;};
+            for (auto& p : songPairs) if (p.first < parent.size() && p.second < parent.size()) parent[find(p.first)] = find(p.second);
+            juce::String chartKey; for (auto& c : custom) if (c.name == "Chart best") chartKey = c.key;
             std::map<size_t, size_t> best; //group -> index into `all` of the copy to keep
-            auto better = [&](size_t a, size_t b) { //is `a` a better copy than `b`?
+            auto better = [&](size_t a, size_t b) { //is `a` a better copy than `b`? measured first, then the one with a chart position, then the higher sample rate
+                const bool ma = measured(all[a]), mb = measured(all[b]); if (ma != mb) return ma;
+                const bool ca = chartKey.isNotEmpty() && userValue(all[a].id, chartKey).isNotEmpty(), cb = chartKey.isNotEmpty() && userValue(all[b].id, chartKey).isNotEmpty(); if (ca != cb) return ca;
                 const double ra = idx.get(all[a].row, "sample_rate").getDoubleValue(), rb = idx.get(all[b].row, "sample_rate").getDoubleValue();
                 if (ra != rb) return ra > rb;
-                return idx.get(all[a].row, "file").compareIgnoreCase(idx.get(all[b].row, "file")) < 0;
+                const juce::String fa = idx.get(all[a].row, "file"), fb = idx.get(all[b].row, "file"); if (fa.length() != fb.length()) return fa.length() < fb.length(); //the plain name before "(2015 Remaster)"
+                return fa.compareIgnoreCase(fb) < 0;
             };
             for (size_t i : keep) {
                 const size_t g = find(all[i].row);
                 auto it = best.find(g);
                 if (it == best.end()) best[g] = i; else if (better(i, it->second)) it->second = i;
             }
-            for (size_t i : keep) if (best[find(all[i].row)] != i) drop[i] = 1;
+            for (size_t i : keep) if (best[find(all[i].row)] != i) {drop[i] = 1; ++n.copies;}
         }
         for (size_t i : keep) if (!drop[i]) out.insert(all[i].id);
+        if (left != nullptr) *left = n;
         return out;
     }
     juce::String filterCounts() const {
         return juce::String((int)shown.size()) + " of " + juce::String((int)all.size()) + " tracks in the list.   hintLAB would use " + juce::String((int)labSet().size()) + " tracks"
-               + (filters.labUses ? "." : " (switched off: it uses every track).");
+               + (filters.labUses ? "." : " (switched off: hintLAB uses every track, gradeLAB one copy of each song).");
     }
     void filtersChanged() {
         if (auto lib = getLibrary ? getLibrary() : nullptr) filters.save(lib->folder);
@@ -941,29 +962,14 @@ private:
 
     void showHowToRead() {
         const juce::String t =
-            "LEVEL-MATCHED (the box next to the Meter versions): every track is graded as if its own recent peaks sat at -1 dBFS, so the same music gets the\n"
-            "same grade however loud the file is. \"As the file is\" shows what Chris's Meter gives the file at its own volume; those grades move with the level.\n\n"
-            "METER 0.6.4 AND NEWER: the grade is ONE NUMBER, 1 is best (blank = 1000 or worse). It is good when the three meters stay balanced\n"
-            "while their black lines are strong, and when the score keeps climbing. These numbers can not be compared with the older ones.\n"
-            "Directions says which meter is furthest behind (+) and furthest ahead (-), e.g.  slew +, peak -.\n\n"
-            "UP TO METER 0.6.3: a grade like  30-Abbd  reads left to right:\n\n"
-            "30-   THE NUMBER: 1 is best. Meter 0.5.9 to 0.6.3: nearly every track gets one (1 to 100), whatever the balance; the directions always show too.\n"
-            "+30-  Meter 0.6.0 to 0.6.3: a + in front = the score kept building steadily through the track (Chris: 'a plus for successful slow score builds').\n"
-            "      (0.5.8: 1 to 99, only with balance A. Up to 0.5.7: Chris's 'double top 40', 1 to 80, whatever the balance.)\n"
-            "      No number means the track is outside it: compare those by their letter.\n\n"
-            "A     THE LETTER: how well BALANCED the three meters are with each other. A is best, Z is worst.\n\n"
-            "bbd   AUTHORITY, POWER, DETAIL: HOW MUCH of each the track has (lows, peaks, highs), each on its own scale:\n"
-            "      lowercase s, r, q ... b, a  =  little to plenty      then  capitals A, B, C ...  =  exceptionally strong\n"
-            "      (authority and power go up to J, detail up to K; detail starts lower, at v). Capitals are not a warning.\n\n"
-            "How they fit together: big capitals are fine if all three are big together. What pulls the LETTER down is one of\n"
-            "the three lagging behind the others, so that is the one to look at.\n\n"
-            "Examples from a real library:\n"
-            "  AbAA   strong across the board and in proportion: letter A\n"
-            "  DBdB   huge authority and detail, but power lags at d: letter drops to D\n"
-            "  76-Aghi   modest everywhere, but evenly matched: still an A, and it gets a number\n\n"
-            "Best possible: 1-AJJK.   Worst: Zssv.\n\n"
-            "Directions shows what the meter's own direction line said most of the time during the loud parts of the track.\n"
-            "Sorting by Grade follows Chris's order: numbered tracks first (1, 2 ... 99), then the rest by letter, A first.";
+            "THE GRADE is one number: 1 is best, blank = 1000 or worse. It is good when the three meters (foundation, punch, detail) stay balanced\n"
+            "while their black lines are strong, when the score keeps climbing, and when the strong moments come at many different energy levels.\n\n"
+            "MY GRADE: the same with your own settings from gradeLAB. The column appears after you press \"Re-score library\" there; tracks added since then are\n"
+            "blank until you press it again. Re-scoring with Chris's settings takes the column away.\n\n"
+            "LEVEL-MATCHED (the box at the top): every track is graded as if its own recent peaks sat at -1 dBFS, so the same music gets the same grade\n"
+            "however loud the file is. \"As the file is\" shows what Chris's Meter gives the file at its own volume; those grades move with the level.\n\n"
+            "DIRECTIONS says which meter is furthest behind (+) and furthest ahead (-), e.g.  slew +, peak -,  most of the time during the loud parts.\n\n"
+            "RED ROWS may be the same song twice: the same name (ignoring brackets like \"(2012 Remaster)\") and length, and not by different artists.";
         auto* w = new juce::AlertWindow("How to read a grade", {}, juce::MessageBoxIconType::NoIcon, this);
         auto* ed = new juce::TextEditor();
         ed->setMultiLine(true); ed->setReadOnly(true); ed->setText(t); ed->setSize(720, 420);
@@ -1106,20 +1112,21 @@ private:
     mdark::Table idx;
     std::map<juce::String, mdark::Table> grades;                       //Meter version -> its grades
     std::map<juce::String, std::map<juce::String, size_t>> gradeRow; //Meter version -> track id -> row in its grades
-    juce::String gradeVersion, compareVersion;
+    juce::String gradeVersion;                                       //the newest Meter version
+    std::map<juce::String, juce::String> mine; juce::Time mineRead;  //track id -> its grade with your own settings (my-grades.csv, written by gradeLAB)
     std::map<juce::String, juce::String> dupOf;                      //track id -> the file names it may duplicate
     bool dupOnly = false;
-    juce::ComboBox gradeBox, compareBox, levelBox;
+    juce::ComboBox levelBox;
     juce::TextButton filterButton{"Filters..."}, applyButton{"Apply filters"}, tagFillButton{"Fill missing tags..."};
     bool tableUsesFilters = true; //the Full table shows the same tracks as the Overview and the LABs (the filters, the exclusions, one copy of each song)
     bool matched = true;                                                 //level-matched grades (the default) or as the file is
     FilterStore filters;
-    int filterGen = 0;
-    std::vector<std::pair<size_t, size_t>> dupPairs;                   //rows of index.csv that may be the same song
+    int filterGen = 0, tracksGen = 0;
+    std::vector<std::pair<size_t, size_t>> songPairs;                  //rows of index.csv that are the same song
     juce::Component::SafePointer<juce::DialogWindow> filterWindow;
     static constexpr int gradeRate = 96000; //every track is shown as read after conversion to 96 kHz (the meterDARK plugin's default anchor rate); a track not rescanned yet shows its own readings
     const void* rateLoadedFor = nullptr;
-    juce::Label gradeLabel{{}, "Grades from"}, compareLabel{{}, "compare with"};
+    juce::Label gradeLabel;
     juce::TextButton dupButton, howButton{"How to read a grade"};
     std::map<juce::String, std::map<juce::String, juce::String>> user;
     std::vector<mdark::CustomColumn> custom;
@@ -1170,12 +1177,14 @@ public:
                 "It runs on several cores and keeps every finished track straight away, so you can close the app and carry on later. Start now?", "Rescan", "Cancel", this,
                 juce::ModalCallbackFunction::create([this](int r) { if (r == 1) worker.startRescan(); }));
         };
+        addPanel.onCleanUp = [this] { cleanUp(false); };
         libraryView.getLibrary = [this] { return library; };
         libraryView.getStore = [this] { return store; };
         labView.getLibrary = [this] { return library; };
         labView.getStore = [this] { return store; };
         labView.getMatched = [this] { return libraryView.levelMatched(); };
         labView.getAllowed = [this] { return libraryView.labIds(); };
+        labView.getTracksGen = [this] { return libraryView.tracksGeneration(); };
         labView.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("Add tracks", kBg, &addPanel, false);
         libraryTab.glance.getLibrary = [this] { return library; };
@@ -1189,7 +1198,9 @@ public:
         gradeLabView.getLibrary = [this] { return library; };
         gradeLabView.getStore = [this] { return store; };
         gradeLabView.getMatched = [this] { return libraryView.levelMatched(); };
-        gradeLabView.getAllowed = [this] { return libraryView.labIds(); };
+        gradeLabView.getAllowed = [this] { return libraryView.gradeIds(); };
+        gradeLabView.getLeftOut = [this] { return libraryView.leftOutText(); };
+        gradeLabView.getTracksGen = [this] { return libraryView.tracksGeneration(); };
         gradeLabView.getFilterGen = [this] { return libraryView.filterGeneration(); };
         tabs.addTab("gradeLAB", kBg, &gradeLabView, false);
         tabs.setColour(juce::TabbedComponent::outlineColourId, kBg);
@@ -1200,6 +1211,26 @@ public:
         addAndMakeVisible(tabs);
         setSize(1100, 680);
         checkForUpdate();
+    }
+    //What Meter versions no longer used have stored: counted first, deleted only after you say so. On its own thread, as the library folder can hold tens of thousands of files.
+    bool cleaning = false;
+    void cleanUp(bool remove) {
+        if (cleaning || library == nullptr) return;
+        cleaning = true; addPanel.log(remove ? "Deleting the old Meter versions' data ..." : "Looking for data of old Meter versions ...");
+        juce::Component::SafePointer<MainComponent> sp(this); auto lib = library;
+        juce::Thread::launch([sp, lib, remove] {
+            const auto d = lib->oldVersionData(remove, [sp] { return sp == nullptr; });
+            juce::MessageManager::callAsync([sp, lib, remove, d] {
+                if (sp == nullptr) return;
+                sp->cleaning = false; const juce::String size = juce::File::descriptionOfSizeInBytes(d.bytes), kept = d.kept > 0 ? "  (" + juce::String(d.kept) + " files stay: the newest Meter has not measured those tracks yet)" : juce::String();
+                if (remove) {sp->addPanel.log("Deleted " + juce::String(d.files) + " files, " + size + "." + kept); return;}
+                sp->addPanel.log(d.files == 0 ? "Nothing to delete." + kept : juce::String(d.files) + " files of old Meter versions, " + size + "." + kept);
+                if (d.files == 0 || sp->library != lib) return;
+                juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::QuestionIcon, "Delete old Meter versions' data",
+                    juce::String(d.files) + " files (" + size + ") hold grades and measurements of Meter versions the Analyser no longer uses.\n\nYour current grades, your own values and your audio files are not touched. This can not be undone; "
+                    "getting that data back would mean scanning the tracks again with an older Analyser.", "Delete", "Cancel", sp, juce::ModalCallbackFunction::create([sp](int r) { if (r == 1 && sp != nullptr) sp->cleanUp(true); }));
+            });
+        });
     }
     //Each analyser build on GitHub is published as a release "analyser-b<build>". If a newer one exists (for example one that
     //adds a new original Meter version), say so on the Add tracks tab. Nothing is downloaded without you clicking.
@@ -1259,13 +1290,20 @@ public:
         if (!gradeLabView.readyForStep()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
         const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f);
         juce::FileOutputStream os(outDir.getChildFile("gradelab-" + juce::String(step) + ".png")); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);}
-        if (step >= 6) { done(); return; }
-        const int next[] = {2, 3, 5, 6, 7, 0}; gradeLabView.runStep(next[step - 1]);
+        if (step >= 8) { //the Library again: re-scoring with found settings gave it the "My grade" column
+            tabs.setCurrentTabIndex(1); libraryView.reload(); libraryTab.showFull(true); const auto t = createComponentSnapshot(getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream o2(outDir.getChildFile("tab-table-mine.png")); if (o2.openedOk()) {o2.setPosition(0); o2.truncate(); juce::PNGImageFormat().writeImageToStream(t, o2);}
+            done(); return;
+        }
+        const int next[] = {2, 3, 5, 6, 7, 8, 9}; gradeLabView.runStep(next[step - 1]);
         juce::Timer::callAfterDelay(400, [this, outDir, step, done] { snapshotHits(outDir, step + 1, done); });
     }
     void snapshotCheckList(const juce::File& charts, const juce::File& out) { const auto img = gradeLabView.checkListPicture(charts); juce::FileOutputStream os(out); if (img.isValid() && os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }
     std::shared_ptr<mdark::Library> getLibrary() const { return library; }
     juce::uint32 hitsStarted = 0;
+    void addFolder(const juce::File& f) { juce::Array<juce::File> l; mdark::Library::collectAudioFiles(f, l); worker.add(l); } //as dropping it on the window does
+    bool adding() const { return worker.busy(); }
+    void addPicture(const juce::File& out) { tabs.setCurrentTabIndex(0); const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f); juce::FileOutputStream os(out); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }
     void showLabSoon() { tabs.setCurrentTabIndex(2); } //so the Lab loads its data before the pictures
 private:
     void setFolder(const juce::File& f) {
@@ -1325,10 +1363,13 @@ public:
             }
             snap->showLabSoon();
             const juce::File charts = si + 3 < args.size() ? juce::File(args[si+3].unquoted()) : juce::File(); //a chart list too: the check window as well
-            juce::Timer::callAfterDelay(4000, [this, out, charts] {
+            const int ai = args.indexOf("--add"); if (ai >= 0 && ai + 1 < args.size()) snap->addFolder(juce::File(args[ai+1].unquoted())); //and add these files first, several at once
+            const auto pictures = [this, out, charts] {
                 snap->snapshot(out); if (charts.existsAsFile()) snap->snapshotCheckList(charts, out.getChildFile("gradelab-check.png"));
                 snap->snapshotHits(out, 1, [this] { juce::MessageManager::callAsync([this] {snap.reset(); quit();}); });
-            });
+            };
+            waitThen = [this, out, pictures] { if (snap->adding()) {snap->addPicture(out.getChildFile("tab-adding.png")); snap->showLabSoon(); juce::Timer::callAfterDelay(1500, waitThen);} else juce::Timer::callAfterDelay(4000, pictures); };
+            out.createDirectory(); juce::Timer::callAfterDelay(1500, waitThen);
             return;
         }
         window = std::make_unique<Window>();
@@ -1348,6 +1389,7 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
     std::unique_ptr<Window> window;
+    std::function<void()> waitThen;
     std::unique_ptr<MainComponent> snap;
 };
 

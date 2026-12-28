@@ -1,4 +1,5 @@
 #include "HitLab.h"
+#include "SameSong.h"
 #include "LabScore.h"
 #include "TagFill.h"
 #include <algorithm>
@@ -123,14 +124,17 @@ juce::String loadCharts(const juce::File& csv, std::vector<ChartRow>& rows)
 static const char* const kTagColumns[6] = {"Chart year", "Chart best", "Chart world", "Chart US", "Chart UK", "Chart group"};
 TagKeys tagKeys(const std::vector<CustomColumn>& cols)
 {
-    TagKeys k; for (auto& c : cols) { if (c.name == kTagColumns[0]) k.year = c.key; if (c.name == kTagColumns[1]) k.best = c.key; if (c.name == kTagColumns[5]) k.group = c.key; }
+    TagKeys k; for (auto& c : cols) { if (c.name == kTagColumns[0]) k.year = c.key; if (c.name == kTagColumns[1]) k.best = c.key; if (c.name == kTagColumns[5]) k.group = c.key;
+                        if (c.name == "US weeks") k.usWeeks = c.key; if (c.name == "UK weeks") k.ukWeeks = c.key; if (c.name == "Tidal popularity") k.popularity = c.key; }
     return k;
 }
 Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& v)
 {
     Tag t; auto get = [&](const juce::String& key) { auto it = v.find(key); return key.isEmpty() || it == v.end() ? juce::String() : it->second.trim(); };
     t.year = get(k.year).getIntValue(); t.best = get(k.best).getIntValue(); t.nearMiss = get(k.group).equalsIgnoreCase("near miss");
-    if (t.year < 1900 || t.best <= 0) t = {};
+    if (t.year < 1900 || t.best <= 0) return {};
+    t.weeks = std::max(get(k.usWeeks).getIntValue(), get(k.ukWeeks).getIntValue());
+    const auto p = get(k.popularity); t.popularity = p.isNotEmpty() && p.containsOnly("0123456789.") ? juce::roundToInt(p.getDoubleValue()) : -1;
     return t;
 }
 
@@ -193,24 +197,50 @@ int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vect
     for (int k = 0; k < 6; ++k) if (key[k].isEmpty()) key[k] = lib.addCustomColumn(kTagColumns[k], k < 5);
     std::vector<Library::UserEdit> edits;
     auto n = [](int v) { return v > 0 ? juce::String(v) : juce::String(); };
+    const auto mine = lib.userValues(); const TagKeys tk{key[0], key[1], key[5], {}, {}, {}};
+    int tagged = 0;
     for (auto& m : matches) {
         if (m.row < 0 || m.row >= (int)rows.size()) continue;
         const auto& c = rows[(size_t)m.row];
         const juce::String v[6] = {n(c.year), n(c.best), n(c.world), n(c.us), n(c.uk), c.nearMiss ? "near miss" : c.best <= 10 ? "top 10" : c.best <= 20 ? "11-20" : c.best <= 30 ? "21-30" : "31-40"};
-        for (int k = 0; k < 6; ++k) edits.push_back({m.id, key[k], v[k]});
+        //a higher position you already have for the same song and year stays (an imported list can know a better week than this one)
+        ++tagged; const auto u = mine.find(m.id); const Tag had = u == mine.end() ? Tag() : readTag(tk, u->second); const bool keep = had.year == c.year && had.best > 0 && had.best < c.best;
+        for (int k = 0; k < 6; ++k) if (!(keep && (k == 1 || k == 5)) && !(had.year == c.year && v[k].isEmpty() && k >= 2 && k <= 4)) edits.push_back({m.id, key[k], v[k]});
     }
     lib.setUserValues(edits);
-    return (int)(edits.size()/6);
+    return tagged;
 }
 
 //================================================================ the comparison
-int sideOf(const Tag& t, Versus v)
+static int sideOf(const Tag& t, Versus v)
 {
     if (t.year <= 0) return -1;
     if (v == Versus::AllNearMiss) return t.nearMiss ? 0 : 1;
     if (!t.nearMiss && t.best <= 10) return 1;
     if (v == Versus::Top10NearMiss) return t.nearMiss ? 0 : -1;
     return !t.nearMiss && t.best > 20 ? 0 : -1;
+}
+
+std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v)
+{
+    std::vector<int> out(tags.size(), -1);
+    if (v != Versus::LongRun && v != Versus::StillPopular) { for (size_t i = 0; i < tags.size(); ++i) out[i] = sideOf(tags[i], v); return out; }
+    auto value = [v](const Tag& t) { return t.year <= 0 ? -1 : v == Versus::LongRun ? (t.weeks > 0 ? t.weeks : -1) : t.popularity; };
+    std::map<int, std::vector<int>> blocks; for (auto& t : tags) if (value(t) >= 0) blocks[blockOf(t.year)].push_back(value(t));
+    for (auto& b : blocks) std::sort(b.second.begin(), b.second.end());
+    for (size_t i = 0; i < tags.size(); ++i) {
+        const int x = value(tags[i]); if (x < 0) continue;
+        const auto& b = blocks[blockOf(tags[i].year)]; if (b.size() < 9) continue;
+        const int low = b[(b.size() - 1)/3], high = b[b.size() - 1 - (b.size() - 1)/3]; if (low >= high) continue; //all much the same: nothing to tell apart
+        out[i] = x <= low ? 0 : x >= high ? 1 : -1;
+    }
+    return out;
+}
+Words wordsFor(Versus v)
+{
+    if (v == Versus::LongRun) return {"long runner", "long runners", "short runner"};
+    if (v == Versus::StillPopular) return {"popular song", "popular songs", "forgotten song"};
+    return {"bigger hit", "bigger hits", "other song"};
 }
 
 Split compare(const std::vector<Sample>& samples)
@@ -387,9 +417,28 @@ int selfTest()
         check(a.year == 1985 && a.best == 2 && !a.nearMiss && n.year == 1978 && n.best == 48 && n.nearMiss, "the tags read back");
         const int cols = (int)lib.customColumns().size(); std::vector<Match> yes{m.unsure.front()}; applyCharts(lib, rows, yes);
         const auto again = matchCharts(lib, rows); check(again.unsure.size() + 1 == m.unsure.size() && again.alreadyTagged == 1 && (int)lib.customColumns().size() == cols, "a match you confirmed is not asked again, and no column is made twice");
+        //a better position that came from somewhere else stays when the list is read again; for another year the list wins
+        lib.setUserValue("t2", tk.best, "4"); lib.setUserValue("t2", tk.group, "top 10"); applyCharts(lib, rows, m.sure);
+        { const auto x = readTag(tk, lib.userValues()["t2"]); check(x.best == 4 && !x.nearMiss, "a higher position you already had is kept"); }
+        lib.setUserValue("t2", tk.year, "1999"); applyCharts(lib, rows, m.sure);
+        { const auto x = readTag(tk, lib.userValues()["t2"]); check(x.best == 30 && x.year == 1981, "another year's position is not kept"); }
+        lib.addCustomColumn("UK weeks", true); lib.addCustomColumn("Tidal popularity", true); lib.setUserValue("t0", "c_uk_weeks", "12"); lib.setUserValue("t0", "c_tidal_popularity", "71");
+        { const auto x = readTag(tagKeys(lib.customColumns()), lib.userValues()["t0"]); check(x.weeks == 12 && x.popularity == 71, "weeks on the chart and popularity read back"); }
     }
     dir.deleteRecursively();
     //2. the comparison
+    { std::vector<Tag> t; for (int i = 0; i < 12; ++i) {Tag x; x.year = 1980 + i % 5; x.best = 1 + i; x.weeks = i + 1; x.popularity = 50; t.push_back(x);} for (int i = 0; i < 6; ++i) {Tag x; x.year = 1990; x.best = 5; x.weeks = 1 + i; t.push_back(x);} t.push_back({});
+      const auto run = sidesOf(t, Versus::LongRun), pop = sidesOf(t, Versus::StillPopular); int hi = 0, lo = 0, late = 0; for (size_t i = 0; i < run.size(); ++i) {hi += run[i] == 1; lo += run[i] == 0; late += i >= 12 && run[i] >= 0;}
+      check(hi == 4 && lo == 4 && run[0] == 0 && run[11] == 1 && run[5] == -1 && late == 0, "long and short runs: the outer thirds of five years with enough songs");
+      check(std::all_of(pop.begin(), pop.end(), [](int s) {return s == -1;}), "all equally popular: nothing to compare");
+      const auto top = sidesOf(t, Versus::Top10Lower); check(top[0] == 1 && top[11] == -1 && top.back() == -1, "the chart comparisons go by position"); }
+    //copies of the same song (what "one copy of each song" goes by)
+    { check(songKey("03 - Alright (2015 - Remaster).wav") == "alright" && songKey("99 Problems.flac") == "99problems" && songKey("(Everything).wav") == "everything" && songKey("Feel Good Inc..wav") == "feelgoodinc", "song names");
+      const std::vector<SongInfo> s{{"Loser.wav", "3 Doors Down", 200}, {"Pop.wav", "NSYNC", 200}, {"Loser.wav", "Beck", 200.5}, {"loser (Remastered).flac", "Beck", 201}, {"Loser (Live).wav", "Beck", 200}, {"Loser (Single Version).wav", "Beck", 180}, {"Loser.wav", "", 200}, {"Loser.wav", "Beck", 200, true}};
+      auto has = [](const std::vector<std::pair<size_t, size_t>>& p, size_t a, size_t b) {return std::find(p.begin(), p.end(), std::pair<size_t, size_t>{a, b}) != p.end();};
+      const auto near = findCopies(s, false), any = findCopies(s, true);
+      check(has(near, 2, 3) && !has(near, 0, 2) && !has(near, 0, 1) && !has(near, 2, 4) && !has(near, 2, 5) && has(near, 2, 6), "copies: the same name, length and artist");
+      check(has(any, 2, 5) && !has(any, 0, 5) && !has(any, 2, 4) && !has(any, 2, 7), "a single edit counts as the same song, a live version or one you ticked off does not"); }
     { std::vector<Sample> s; for (int b = 0; b < 4; ++b) for (int i = 0; i < 5; ++i) {s.push_back({b, 1, 100.0*b + 1}); s.push_back({b, 0, 100.0*b});} const auto r = compare(s); check(r.share == 1.0 && r.pairs == 100 && r.z() > 3, "always higher = 100%"); }
     { std::vector<Sample> s; for (int i = 0; i < 20; ++i) s.push_back({i < 10 ? 0 : 1, i < 10 ? (i < 9) : (i < 11), i < 10 ? 100.0 : 1.0}); check(compare(s).share == 0.5, "a difference between eras alone reads as no difference"); }
     //3. the fast score against the real replay, on made-up windows, at the original settings and at random ones

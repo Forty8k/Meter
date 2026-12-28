@@ -1,6 +1,21 @@
 # meterDARK + meterDARK Analyser: handoff
 
-## LATEST: 28 Dec 2026 (midday), after his first try with the real library (Opus 5.6)
+## LATEST: 28 Dec 2026 (evening): newest Meter only, several songs at once, hidden songs back (Opus 5.6). Branch analyser only.
+- `Library::versionIds()` = ONLY THE NEWEST Meter (he does not want older grades). `knownIds()` = every version still in the code, used to read / remove old files and for windowSource families. The old
+  versions stay compiled on purpose: --twin-test switches `Library::everyVersion` on and acts out an update from an old version to a new one. Ten versions took 170 s for a 200 s song, one takes 20 s.
+- Windows are filed under windowSource(newest) (0.6.5 for 0.6.8). `oldVersionData(remove)`: Add tracks > "Delete old Meter versions' data..." (keeps the files of tracks the newest version has not measured).
+- Worker::addSeveral: up to 8 songs at once (env MDARK_SCANS overrides, for tests). `inHand` stops the same audio being scanned twice at the same moment.
+- Table::parse / save were character by character and cost ~5 s per added song on his 5700-track library; now about 20 ms. Cells with a tab are quoted.
+- BUG: "copies" were also judged by near-equal length, loudness and peaks whatever the name. With thousands of loud tracks that chained unrelated songs: ~460 songs were hidden from the LABs. Now src/SameSong.h:
+  name + version marks (live, remix ...) + artists that agree. On his real library even a very tight measurement rule only ever paired DIFFERENT songs: do not bring it back.
+- gradeLAB always uses one copy per song (LibraryView::gradeIds / labSet(true)), shows an Artist column and a line with what is left out and why. "No grade" (1000 or worse) no longer counts as "not measured".
+- Versus::LongRun and StillPopular: top against bottom third inside each five-year block (sidesOf). Columns found by name: "US weeks", "UK weeks", "Tidal popularity".
+- "My grade" column: my-grades.csv, written after "Re-score library" with settings that are not Chris's; removed when they are.
+- applyCharts keeps a higher position already there for the same year. Chart best / group now mean the highest position on any chart, weekly peaks included (his choice); the data files are made in chat, not here.
+- TagFill: " - " inside brackets no longer splits a file name ("Paranoid (2012 - Remaster)" had become the title "Remaster)").
+- CLI: --import-csv <file>. --snapshot ... --add <folder> adds files first.
+
+## 28 Dec 2026 (midday), after his first try with the real library (Opus 5.6)
 - His library: 5606 tracks, all WAV. 4784 are on drive E: (E:/Media/Reference Mixes/<playlist or album name>/<file>), which was not connected: none of them has 0.6.5+ windows, so the grade rows of the comparison
   were empty while the headline said "No difference found". The headline no longer speaks for rows without data, and a line says how many tracks need their drive (Report::warn).
 - The FOLDERS ARE PLAYLIST OR ALBUM NAMES, never artists: do not try to read an artist from them. 2040 tracks have no artist. A script made in chat (read_tidal_info.py, not in the repo) asks Tidal by

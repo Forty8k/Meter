@@ -12,6 +12,8 @@ public:
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;                  //the library in memory: window data is read once and kept there, shared by both LABs
     std::function<bool()> getMatched;                                                //the Library tab's level choice: true = level-matched, false = as the file is
     std::function<std::shared_ptr<const std::set<juce::String>>()> getAllowed;      //the tracks to use (null = all of them)
+    std::function<juce::String()> getLeftOut;                                       //gradeLAB: how many tracks are used, how many are not and why
+    std::function<int()> getTracksGen;                                             //goes up when the Library's own list was read again: which tracks are used can have changed
     std::function<int()> getFilterGen;                                             //goes up when the filters or the level choice change
 
     //kind: 0 = hintLAB, 1 = gradeLAB
@@ -39,7 +41,7 @@ public:
         rescoreButton.onClick = [this] { rescore(false); };
         selectedButton.onClick = [this] { rescore(true); };
         selectedButton.setTooltip("Re-scores only the tracks you have selected in the list (click one, Ctrl/Shift-click for several), so you can see in a moment what the settings do to them. Press it again while it runs to cancel.");
-        rescoreButton.setTooltip("Re-scores every track the LAB works from (the Library's filters). Takes a minute or so on a big library. Press it again while it runs to cancel.");
+        rescoreButton.setTooltip("Grades every track in the list with the settings on the left, and shows them as \"My grade\" in the Library's Full table. Takes a few minutes on a big library. Press it again while it runs to cancel.");
         tagButton.onClick = [this] { chooseCharts(); };
         tagButton.setTooltip("Reads the chart list (analyser_tracks.csv), finds those songs in your library by artist and title, and writes their chart year and positions into your own columns. Unsure ones are shown to you first. Separate from Fill missing tags, and it never touches the audio files.");
         compareButton.onClick = [this] { compareHits(); };
@@ -48,13 +50,15 @@ public:
         tuneButton.setTooltip("Tries hundreds of settings, keeps the ones whose grade best picks out the bigger hits, and tests them on years the search did not see. You decide afterwards whether to use them. Press it again while it runs to cancel.");
         addAndMakeVisible(versusBox);
         versusBox.addItem("Top 10 against near misses", 1); versusBox.addItem("Top 10 against 21-40", 2); versusBox.addItem("All hits against near misses", 3);
+        versusBox.addItem("Long chart run against short", 4); versusBox.addItem("Popular today against forgotten", 5);
         versusBox.setSelectedId(1, juce::dontSendNotification);
         versusBox.setColour(juce::ComboBox::backgroundColourId, kPanel); versusBox.setColour(juce::ComboBox::textColourId, kText); versusBox.setColour(juce::ComboBox::outlineColourId, kPanel);
-        versusBox.setTooltip("Which songs are compared. Songs are only ever compared with others of the same five years, so changing sound over the decades does not count as a difference. A near miss charted but never reached the top 40.");
+        versusBox.setTooltip("Which songs are compared. Songs are only ever compared with others of the same five years, so changing sound over the decades does not count as a difference. A near miss charted but never reached the top 40. The last two compare the top third with the bottom third of the charted songs: by their longest run on the US or UK chart, or by Tidal's popularity today (careful there: popular old songs are often on Tidal as louder remasters).");
         versusBox.onChange = [this] { if (report.shown && !busy()) compareHits(); };
         addChildComponent(report);
         addAndMakeVisible(status);
         status.setColour(juce::Label::textColourId, kDim);
+        addAndMakeVisible(leftOut); leftOut.setColour(juce::Label::textColourId, kDim); leftOut.setFont(juce::Font(13.0f)); leftOut.setMinimumHorizontalScale(0.8f);
         addAndMakeVisible(countLabel); countLabel.setColour(juce::Label::textColourId, kDim); countLabel.setJustificationType(juce::Justification::centredRight);
         addAndMakeVisible(search);
         search.setTextToShowWhenEmpty("Search name, artist, genre, key ...", kDim);
@@ -75,13 +79,6 @@ public:
         blocksToggle.setClickingTogglesState(true); blocksToggle.setColour(juce::TextButton::buttonOnColourId, kSelect);
         blocksToggle.setTooltip("Works from each track's compact copy instead of the full window data, and adds the tracks shared with you in full packs. For your own tracks the grades are the same.");
         blocksToggle.onClick = [this] { useBlocks = blocksToggle.getToggleState(); loaded = false; };
-        addAndMakeVisible(versionBox);
-        {   int k = 1; for (auto& mv : mdark::meterVersions()) versionBox.addItem("Meter " + juce::String(mv.version), k++);
-            versionBox.setSelectedId(versionIdIndex(labVersion), juce::dontSendNotification);
-            versionBox.setColour(juce::ComboBox::backgroundColourId, kPanel); versionBox.setColour(juce::ComboBox::textColourId, kText); versionBox.setColour(juce::ComboBox::outlineColourId, kPanel);
-            versionBox.setTooltip("Which of Chris's Meter versions to experiment on. Each has its own window data, original grades and settings (0.5.5 gives fewer #1 grades than 0.5.6). Switching reloads the tracks and puts the sliders back to that version's original values.");
-            versionBox.onChange = [this] { const int i = versionBox.getSelectedId() - 1; const auto& v = mdark::meterVersions(); if (i >= 0 && i < (int)v.size()) chooseVersion(juce::String(v[(size_t)i].id)); };
-            }
         buildSettings();
         setMode(kind == 1 ? 1 : 0);
         startTimer(200);
@@ -121,6 +118,7 @@ public:
         r.removeFromLeft(12);
         dist.setVisible(mode == 0); if (mode == 0) {dist.setBounds(r.removeFromTop(150)); r.removeFromTop(8);}
         report.setVisible(mode == 1 && report.shown); if (report.isVisible()) {report.setBounds(r.removeFromTop(juce::jmin(report.wanted(), r.getHeight()*2/3))); r.removeFromTop(8);}
+        leftOut.setVisible(mode == 1); if (mode == 1) {leftOut.setBounds(r.removeFromTop(20)); r.removeFromTop(4);}
         table.setBounds(r);
     }
     void paint(juce::Graphics& g) override { g.fillAll(kBg); }
@@ -129,7 +127,7 @@ private:
     //---------------------------------------------------------------- data
     //the window data belongs to the track store (shared, never copied): w = what the hints read, w2 = what the scoring reads (usually the same)
     struct Track {
-        juce::String id, file, grade, gradeBonus; double letterValue = 0; std::shared_ptr<const mdark::WindowData> w, w2; double sr = 44100; juce::String hay;
+        juce::String id, file, artist, grade, gradeBonus; double letterValue = 0; std::shared_ptr<const mdark::WindowData> w, w2; double sr = 44100; juce::String hay;
         mdark::hits::Tag chart; double lufs = std::nan(""), peakDb = std::nan(""), bpm = std::nan(""), length = std::nan(""); //what the comparison reads besides the windows
         static const mdark::WindowData& none() { static const mdark::WindowData d; return d; }
         const std::vector<std::string>& names() const { return (w ? *w : none()).names; }
@@ -154,30 +152,21 @@ private:
     std::atomic<int> generation{0};
     std::atomic<int> scoreDone{0}; int scoreTotal = 0; bool scoring = false;
     std::vector<char> use;                       //1 = the track is used (the Library's filters), same order as tracks
-    bool loadedMatched = true; int seenGen = -1;
+    bool loadedMatched = true; int seenGen = -1, seenTracks = -1;
     std::atomic<int> loadDone{0}, loadTotal{0};
     bool inUse(size_t i) const { return i >= use.size() || use[i]; }
     void refreshUse() {
         use.assign(tracks.size(), 1);
         const auto allowed = getAllowed ? getAllowed() : nullptr;
         if (allowed) for (size_t i = 0; i < tracks.size(); ++i) use[i] = allowed->count(tracks[i].id) ? 1 : 0;
+        if (kind == 1 && getLeftOut) leftOut.setText(getLeftOut(), juce::dontSendNotification);
     }
     int usedCount() const {int n = 0; for (size_t i = 0; i < tracks.size(); ++i) n += inUse(i); return n;}
 
     mdark::HintSettings hints;
     mdark::ScoreParams score;
-    //gradeLAB: which original Meter version is being experimented on (its own window data, original grades and settings)
-    juce::String labVersion = juce::String(mdark::tunableVersionId());
+    const juce::String labVersion = juce::String(mdark::tunableVersionId());
     juce::String labVersionName() const { const auto* mv = mdark::findMeterVersion(labVersion.toStdString()); return mv ? juce::String(mv->version) : labVersion; }
-    juce::ComboBox versionBox;
-    void chooseVersion(const juce::String& id) {
-        if (id == labVersion || scoring || loading || busy()) {versionBox.setSelectedId(versionIdIndex(labVersion), juce::dontSendNotification); return;}
-        labVersion = id; score = mdark::ScoreParams(); traces.clear(); report.hide(); //each version starts from its own original values
-        loaded = false; scoreResults.clear(); labRanks.clear(); origRanks.clear();
-        buildSettings(); model.refresh();
-        status.setText("Loading Meter " + labVersionName() + " ...", juce::dontSendNotification);
-    }
-    static int versionIdIndex(const juce::String& id) { int k = 1; for (auto& mv : mdark::meterVersions()) {if (juce::String(mv.id) == id) return k; ++k;} return 1; }
     int mode = 0;
 
     void timerCallback() override {
@@ -191,6 +180,10 @@ private:
             seenGen = getFilterGen();
             refreshUse(); origRanks = ranks(false); labRanks.clear(); scoreResults.assign(tracks.size(), {});
             recompute(); model.refresh();
+        }
+        else if (loaded && !loading && !scoring && !measuring && !tuning && isShowing() && pendingIds.empty() && getTracksGen && getTracksGen() != seenTracks) { //new tracks, tags or copies: the results so far stay
+            seenTracks = getTracksGen(); const auto before = use; refreshUse();
+            if (use != before) { origRanks = ranks(false); if (!labRanks.empty()) labRanks = ranks(true); recompute(); model.refresh(); }
         }
         if (loading && loadPhase.load() == 1) status.setText("Loading tracks: " + juce::String(loadDone.load()) + " of " + juce::String(loadTotal.load()) + " ...", juce::dontSendNotification);
         else if (loading && loadTotal.load() > 0)
@@ -207,7 +200,7 @@ private:
     }
 
     //---------------------------------------------------------------- tracks come from the track store
-    juce::String labNewest() const { return kind == 1 ? labVersion : juce::String(mdark::tunableVersionId()); } //hintLAB reads the newest version; gradeLAB the one picked in its version box
+    juce::String labNewest() const { return labVersion; }
     bool matchedChosen() const { return getMatched ? getMatched() : true; }
     //the windows a grade was made from: the matched grades use the 96 kHz ones wherever they are stored; "as the file is" does so for the newest version only
     int labRate() const { return loadedMatched || labNewest() == juce::String(mdark::tunableVersionId()) ? 96000 : 0; }
@@ -218,7 +211,7 @@ private:
     static std::vector<Track> makeTracks(mdark::TrackStore& store, const mdark::TrackStore::WindowKey& key, const mdark::Table& g, const std::vector<juce::String>& ids, bool matched) {
         const auto tk = mdark::hits::tagKeys(store.customColumns());
         std::map<juce::String, size_t> gRow; for (size_t r = 0; r < g.rows.size(); ++r) gRow[g.get(r, "id")] = r;
-        const mdark::TrackStore::WindowKey hintKey{mdark::Library::versionIds().front(), 0, false};   //the hints fall back to the oldest version's windows
+        const mdark::TrackStore::WindowKey hintKey{mdark::Library::knownIds().front(), 0, false};   //a track the newest Meter has not measured yet: the hints can read the oldest version's windows, if they are still there
         std::vector<Track> out;
         for (auto& id : ids) {
             Track tr; tr.id = id;
@@ -235,6 +228,7 @@ private:
                     tr.chart = mdark::hits::readTag(tk, mine);
                     auto num = [&](const char* k) { const juce::String v = f(k); return v.containsAnyOf("0123456789") ? v.getDoubleValue() : std::nan(""); };
                     tr.lufs = num("lufs_integrated"); tr.peakDb = num("peak_dbfs"); tr.length = num("duration_s");
+                    const auto a = mine.find("artist"); tr.artist = a != mine.end() && a->second.isNotEmpty() ? a->second : f("artist");
                     const auto b = mine.find("bpm"); tr.bpm = b != mine.end() && b->second.isNotEmpty() ? b->second.getDoubleValue() : num("bpm_est");
                 }
                 auto gr = gRow.find(id);
@@ -247,7 +241,7 @@ private:
                 if (rec == nullptr || rec->replay.empty()) continue;
                 const auto& lr = *rec;
                 tr.w2 = tr.w = store.windows(key, id); if (!tr.w) continue;
-                tr.file = sharedRecordName(lr, id) + " (shared)";
+                tr.file = sharedRecordName(lr, id) + " (shared)"; tr.artist = juce::String(lr.get("artist"));
                 tr.grade = juce::String(lr.get("grade")); tr.letterValue = juce::String(lr.get("letter_value")).getDoubleValue();
                 tr.sr = tr.w->sr;
                 const auto* mv = mdark::findMeterVersion(key.version.toStdString());
@@ -333,6 +327,7 @@ private:
             }
         }
         for (auto& id : batch) pendingRegrade.erase(id);
+        if (pendingIds.empty()) refreshUse(); //a new track, an artist or a chart tag can change which copy of a song is used
         origRanks = ranks(false);
         if (!labRanks.empty()) labRanks = ranks(true);
         if (pendingIds.empty()) recompute(); //the hints are worked out once the last batch is in (not after every batch of a big change)
@@ -556,7 +551,7 @@ private:
     void rescore(bool selection = false) {
         if (scoring) { cancelScoring = true; return; }
         if (measuring || tuning) { status.setText("Wait until the step above has finished, or press it again to cancel it.", juce::dontSendNotification); return; }
-        if (loading || !loaded) { //the track data is being (re)loaded (after switching replay blocks or the Meter version): scoring now would read data that is about to be replaced
+        if (loading || !loaded) { //the track data is being (re)loaded (after switching replay blocks): scoring now would read data that is about to be replaced
             status.setText("The tracks are still loading; press it again when the loading has finished.", juce::dontSendNotification);
             return;
         }
@@ -577,7 +572,7 @@ private:
         scoreWork.assign(tracks.size(), {});
         if (scoreTotal == 0) {scoring = false; status.setText("No track passes the Library's filters.", juce::dontSendNotification); return;}
         setScoringButtons(true);
-        const mdark::ScoreParams s = score; const std::string ver = labVersion.toStdString();
+        const mdark::ScoreParams s = score; const std::string ver = labVersion.toStdString(); scoredWith = s;
         const bool matched = loadedMatched;
         for (size_t i = 0; i < tracks.size(); ++i) {
             if (!inUse(i) || !sampleMask[i]) continue;
@@ -604,6 +599,17 @@ private:
             });
         }
     }
+    //your own version's grades for the Library's "My grade" column. With Chris's own settings there is no version of yours, so the column goes.
+    void saveMine() {
+        auto lib = getLibrary ? getLibrary() : nullptr; if (lib == nullptr) return;
+        const juce::File f = lib->folder.getChildFile("my-grades.csv"); const mdark::ScoreParams chris; bool same = true;
+        for (auto& p : mdark::scoreParamInfo()) if (p.level < 2 && std::fabs(scoredWith.*(p.member) - chris.*(p.member)) > 1.0e-9) same = false;
+        if (same) {f.deleteFile(); return;}
+        mdark::Table t; t.header = juce::StringArray{"id", "grade"};
+        for (size_t i = 0; i < tracks.size(); ++i) if (i < scoreResults.size() && scoreResults[i].done && !tracks[i].file.endsWith(" (shared)")) t.rows.push_back({tracks[i].id, scoreResults[i].grade});
+        t.save(f);
+    }
+    mdark::ScoreParams scoredWith;
     void finishRescore() {
         if (lastWasSelection) { //just the tracks you picked: what happened to each (the rank columns stay empty)
             labRanks.clear();
@@ -614,6 +620,7 @@ private:
             for (size_t i = 0; i < tracks.size() && shown < 3; ++i) if (inUse(i) && sampleMask[i] && scoreResults[i].done) { msg << "   " << tracks[i].file.upToLastOccurrenceOf(".", false, false).substring(0, 28) << ": " << tracks[i].grade << " -> " << scoreResults[i].grade; ++shown; }
             status.setText(msg, juce::dontSendNotification); model.refresh(); return;
         }
+        saveMine();
         labRanks = ranks(true);
         int changed = 0, moved = 0;
         for (size_t i = 0; i < tracks.size(); ++i) if (inUse(i)) {changed += scoreResults[i].grade != tracks[i].grade; moved += labRanks[i] != origRanks[i];}
@@ -755,18 +762,21 @@ private:
         if (measuring || tuning) {cancelHits = true; return false;}
         if (busy()) {status.setText("Wait until the re-scoring has finished.", juce::dontSendNotification); return false;}
         if (loading || !loaded) {status.setText("The tracks are still loading; press it again in a moment.", juce::dontSendNotification); return false;}
-        if (!mdark::hits::fastScoreKnows(labVersion.toStdString())) {status.setText("Steps 2 and 3 work with Meter 0.6.8 only. Choose it under ADVANCED.", juce::dontSendNotification); return false;}
-        int n = 0; for (size_t i = 0; i < tracks.size(); ++i) n += inUse(i) && mdark::hits::sideOf(tracks[i].chart, versus()) >= 0;
-        if (n == 0) {status.setText("No track in this comparison has a chart position yet. Do step 1 first.", juce::dontSendNotification); return false;}
+        if (!mdark::hits::fastScoreKnows(labVersion.toStdString())) {status.setText("Steps 2 and 3 do not know Meter " + labVersionName() + " yet.", juce::dontSendNotification); return false;}
+        findSides(); const int n = (int)std::count_if(sides.begin(), sides.end(), [](int s) {return s >= 0;});
+        if (n == 0) {status.setText((int)versus() == 4 ? "This one needs the columns \"US weeks\" or \"UK weeks\" (Library > Import CSV)." : (int)versus() == 5 ? "This one needs the column \"Tidal popularity\" (Library > Import CSV)." : "No track in this comparison has a chart position yet. Do step 1 first.", juce::dontSendNotification); return false;}
         return true;
     }
+    //which side of the chosen comparison each track is on (-1 = not in it); worked out over the tracks in use, because the last two comparisons look at a song's rank among the others
+    std::vector<int> sides;
+    void findSides() { std::vector<mdark::hits::Tag> t(tracks.size()); for (size_t i = 0; i < tracks.size(); ++i) if (inUse(i)) t[i] = tracks[i].chart; sides = mdark::hits::sidesOf(t, versus()); }
     void compareHits() { if (hitsReady()) measure(false); }
     void autoTune() { if (hitsReady()) measure(true); }
     //one real replay of the meter per tagged track, on several cores; tracks measured before are skipped
     void measure(bool tuneAfter) {
         const auto key = traceKey(); if (key != tracesFor) {traces.clear(); tracesFor = key; traceLine = score.blackLine;} //"size of the numbers" is worked out from the trace too, so moving it measures nothing again
         thenTune = tuneAfter; cancelHits = false; hitsDone = 0; hitsTotal = 0;
-        std::vector<size_t> todo; for (size_t i = 0; i < tracks.size(); ++i) if (inUse(i) && mdark::hits::sideOf(tracks[i].chart, versus()) >= 0 && !tracks[i].core2().empty() && !traces.count(tracks[i].id)) todo.push_back(i);
+        std::vector<size_t> todo; for (size_t i = 0; i < tracks.size(); ++i) if (sides[i] >= 0 && !tracks[i].core2().empty() && !traces.count(tracks[i].id)) todo.push_back(i);
         hitsTotal = (int)todo.size(); measuring = true; (tuneAfter ? tuneButton : compareButton).setButtonText("Cancel");
         auto s = score; s.blackLine = traceLine; const bool matched = loadedMatched; const auto ver = labVersion.toStdString();
         for (size_t i : todo) pool.addJob([this, s, matched, ver, w = tracks[i].w2, sr = tracks[i].sr, id = tracks[i].id] {
@@ -784,14 +794,14 @@ private:
         static const M m[] = {{"Grade", "grades better"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Spread", "uses more energy levels"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
                               {"Detail", "is brighter"}, {"Loudness", "is louder"}, {"Dynamic range", "is more dynamic"}, {"Tempo", "is faster"}, {"Length", "is longer"}};
         constexpr int kinds = 12;
-        std::vector<size_t> in; for (size_t i = 0; i < tracks.size(); ++i) if (inUse(i) && sideOf(tracks[i].chart, versus()) >= 0) in.push_back(i);
+        findSides(); const auto say = wordsFor(versus()); std::vector<size_t> in; for (size_t i = 0; i < tracks.size(); ++i) if (sides[i] >= 0) in.push_back(i);
         std::vector<mdark::HintTrack> ht(in.size()); for (size_t k = 0; k < in.size(); ++k) if (!tracks[in[k]].core().empty()) ht[k] = {&tracks[in[k]].names(), &tracks[in[k]].core()};
         const auto readings = mdark::simulateMany(ht, mdark::HintSettings());
         std::vector<Sample> smp[kinds]; const double none = std::nan("");
         for (size_t k = 0; k < in.size(); ++k) {
             const auto& t = tracks[in[k]]; const auto it = traces.find(t.id); const bool has = it != traces.end() && it->second.windows() > 0; const Parts p = has ? fastScore(it->second, score, traceLine) : Parts(); const auto& h = readings[k]; const bool heard = h.audible > 0;
             const double v[kinds] = {has ? -p.number : none, has ? p.energy : none, has ? p.match : none, has ? p.build : none, has ? p.spread : none, heard ? h.reading[0] : none, heard ? h.reading[1] : none, heard ? h.reading[2] : none, t.lufs, t.peakDb - t.lufs, t.bpm > 0 ? t.bpm : none, t.length};
-            for (int q = 0; q < kinds; ++q) smp[q].push_back({blockOf(t.chart.year), sideOf(t.chart, versus()), v[q]});
+            for (int q = 0; q < kinds; ++q) smp[q].push_back({blockOf(t.chart.year), sides[in[k]], v[q]});
         }
         report.lines.clear(); int clear = 0, maybe = 0; Split most;
         for (int q = 0; q < kinds; ++q) {
@@ -806,13 +816,14 @@ private:
         const bool gradeMissing = report.lines[0].verdict == 0 && unread > 0;
         report.warn = unread > 0 ? juce::String(unread) + " of these " + juce::String((int)in.size()) + " tracks have no Meter " + labVersionName() + " data yet: connect the drive they are on and restart the Analyser." : juce::String();
         report.note = !most.enough() ? "Too few songs from the same years yet (it needs at least 10 on each side)." : clear ? juce::String(clear) + (clear == 1 ? " measurement differs clearly." : " measurements differ clearly.") + " That is something to tune towards." : maybe ? "Nothing clear yet; a \"maybe\" is often luck. More songs will settle it." : gradeMissing ? "The grade could not be compared yet. No difference in the other measurements." : "No difference found between the two groups with these songs.";
+        report.one = say.one; report.many = say.many; report.other = say.other;
         report.tuned = false; report.shown = true; resized(); report.repaint();
         status.setText("Comparison done.", juce::dontSendNotification);
     }
     void startTuning() {
         using namespace mdark::hits;
-        auto keep = std::make_shared<std::map<juce::String, Trace>>(traces); auto tt = std::make_shared<std::vector<TuneTrack>>(); //its own copy: the search runs for a while
-        for (size_t i = 0; i < tracks.size(); ++i) if (inUse(i)) { const int side = sideOf(tracks[i].chart, versus()); const auto it = keep->find(tracks[i].id); if (side >= 0 && it != keep->end() && it->second.windows() > 0) tt->push_back({tracks[i].chart.year, side, &it->second}); }
+        findSides(); auto keep = std::make_shared<std::map<juce::String, Trace>>(traces); auto tt = std::make_shared<std::vector<TuneTrack>>(); //its own copy: the search runs for a while
+        for (size_t i = 0; i < tracks.size(); ++i) { const int side = sides[i]; const auto it = keep->find(tracks[i].id); if (side >= 0 && it != keep->end() && it->second.windows() > 0) tt->push_back({tracks[i].chart.year, side, &it->second}); }
         tuning = true; tuneDone = 0; cancelHits = false; tuneButton.setButtonText("Cancel");
         juce::Component::SafePointer<LabView> sp(this); const auto start = score; const double line = traceLine;
         pool.addJob([this, sp, keep, tt, start, line] {
@@ -823,7 +834,7 @@ private:
     void showTuned(const mdark::hits::TuneResult& r) {
         if (r.problem.isNotEmpty()) {status.setText(r.problem, juce::dontSendNotification); return;}
         found = r.best; report.lines.clear(); report.tuned = true; report.shown = true; report.proven = r.proven(); report.before = r.before; report.after = r.after; report.seen = r.seenAfter;
-        report.title = "Can the grade tell the bigger hit?   " + versusBox.getText() + ",  " + juce::String(r.before.bigger) + " and " + juce::String(r.before.others) + " songs";
+        report.title = "Can the grade tell the " + juce::String(mdark::hits::wordsFor(versus()).one) + "?   " + versusBox.getText() + ",  " + juce::String(r.before.bigger) + " and " + juce::String(r.before.others) + " songs";
         report.note = r.proven() ? "The new settings do better on years the search never saw, by more than luck explains. Worth trying."
                     : r.after.share > r.before.share ? "A little better on unseen years, but no more than luck could do. Add more songs before trusting it." : "No better on unseen years: the search only learned these songs by heart. Better to leave the settings alone.";
         resized(); report.repaint(); status.setText("Search done. Nothing has changed yet.", juce::dontSendNotification);
@@ -834,7 +845,7 @@ private:
     //the results of steps 2 and 3, above the table
     struct Report : public juce::Component {
         struct Line { juce::String name, more; mdark::hits::Split s; int verdict; };
-        std::vector<Line> lines; juce::String title, note, warn; bool shown = false, tuned = false, proven = false; mdark::hits::Split before, after; double seen = 0.5;
+        std::vector<Line> lines; juce::String title, note, warn, one, many, other; bool shown = false, tuned = false, proven = false; mdark::hits::Split before, after; double seen = 0.5;
         juce::TextButton use{"Use these settings"}, close{"Close"}; LabView* owner = nullptr;
         Report() { for (auto* b : {&use, &close}) {addAndMakeVisible(b); styleButton(*b);} close.onClick = [this] {hide();}; use.onClick = [this] {owner->useFound();}; }
         void hide() { shown = false; if (owner != nullptr) owner->resized(); }
@@ -863,9 +874,9 @@ private:
                 auto q = r.removeFromTop(21); const bool strong = l.verdict == 3; g.setFont(juce::Font(14.0f)); g.setColour(l.verdict >= 2 ? kText : kDim);
                 g.drawText(l.name, q.removeFromLeft(nameW), juce::Justification::centredLeft, true); bar(g, q.removeFromLeft(barW).reduced(0, 2), l.s, strong ? kAccent : kDim); q.removeFromLeft(10);
                 g.setColour(l.verdict >= 2 ? kText : kDim); const bool up = l.s.share >= 0.5; const double share = up ? l.s.share : 1 - l.s.share;
-                g.drawText(l.verdict == 0 ? juce::String("too few songs") : l.verdict == 1 ? juce::String("no clear difference") : (strong ? "clear: " : "maybe: ") + juce::String(up ? "bigger hit " : "other song ") + l.more + ", in " + pct(share) + " of pairs", q, juce::Justification::centredLeft, true);
+                g.drawText(l.verdict == 0 ? juce::String("too few songs") : l.verdict == 1 ? juce::String("no clear difference") : (strong ? "clear: " : "maybe: ") + (up ? one : other) + " " + l.more + ", in " + pct(share) + " of pairs", q, juce::Justification::centredLeft, true);
             }
-            g.setColour(kDim); g.setFont(juce::Font(12.0f)); g.drawText("Bar to the right = the bigger hits have more of it. Grey zone = what luck alone can do.", r.removeFromTop(18), juce::Justification::centredLeft, true);
+            g.setColour(kDim); g.setFont(juce::Font(12.0f)); g.drawText("Bar to the right = the " + many + " have more of it. Grey zone = what luck alone can do.", r.removeFromTop(18), juce::Justification::centredLeft, true);
         }
     } report;
     //---------------------------------------------------------------- settings panel
@@ -881,7 +892,7 @@ private:
         juce::MessageManager::callAsync([sp] { if (sp != nullptr) sp->buildSettings(); });
     }
     void buildSettings() {
-        versionBox.setVisible(false); blocksToggle.setVisible(false); //they live under gradeLAB's ADVANCED
+        blocksToggle.setVisible(false); //it lives under gradeLAB's ADVANCED
         levelTestButton.setVisible(false); //it lives under ADVANCED > CHECKS (hintLAB) and is put back there below
         rows.clear();
         auto addHeader = [&](const juce::String& t) {
@@ -952,7 +963,7 @@ private:
             addLevel(0);
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-            rows.getLast()->name.setTooltip("Click to show or hide. How each meter listens, plus the Meter version to experiment on. You don't need these to begin with.");
+            rows.getLast()->name.setTooltip("Click to show or hide. How each meter listens. You don't need these to begin with.");
             rows.getLast()->name.onClick = [this] { toggleAdvanced(); };
             if (advancedOpen) {
                 addLevel(1);
@@ -961,7 +972,6 @@ private:
                     r->name.setText(caption, juce::dontSendNotification); r->name.setFont(juce::Font(12.0f)); r->name.setColour(juce::Label::textColourId, kDim);
                     settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(c);
                 };
-                addControl(versionBox, "the original Meter to experiment on. The newest is the one meterDARK uses.");
                 addControl(blocksToggle, "also use tracks other people shared with you in full packs.");
             }
         }
@@ -1008,9 +1018,11 @@ private:
                 const char* c[] = {"Track", "Grade", "Lab grade", "Chart year", "Chart", "Moved"};
                 for (int i = 0; i < 6; ++i) h.addColumn(c[i], i + 1, i == 0 ? 236 : i == 2 || i == 3 ? 84 : 76, 30, 600, juce::TableHeaderComponent::defaultFlags);
             }
+            h.addColumn("Artist", kArtist, 150, 30, 600, juce::TableHeaderComponent::defaultFlags, 1); //second, whatever its number: the others keep theirs
             sortCol = 1; fwd = true;
             refresh();
         }
+        static constexpr int kArtist = 20;
         double num(int i, int col) const {
             const auto& o = *owner;
             if (mode == 0) {
@@ -1028,6 +1040,7 @@ private:
             if (i >= (int)o.tracks.size()) return {};
             const auto& t = o.tracks[(size_t)i];
             if (col == 1) return t.file;
+            if (col == kArtist) return t.artist;
             if (col == 2) return t.grade;
             if (mode == 0) {
                 if (i >= (int)o.hintResults.size() || o.hintResults[(size_t)i].audible == 0) return {};
@@ -1054,15 +1067,19 @@ private:
                 if (ok) order.push_back(i);
             }
             owner->countLabel.setText(words.isEmpty() ? juce::String((int)order.size()) + " tracks" : juce::String((int)order.size()) + " of " + juce::String(owner->usedCount()) + " tracks", juce::dontSendNotification);
-            const bool textCol = sortCol == 1 || sortCol == 2 || (mode == 1 && sortCol == 3);
+            const bool textCol = sortCol == 1 || sortCol == kArtist || sortCol == 2 || (mode == 1 && sortCol == 3);
             std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
                 if (sortCol == 2 || (mode == 1 && sortCol == 3)) { //grades by their TEXT (like Finder), ungraded / not yet scored last; ties by name
                     const int c = mdark::compareGradeTextDir(text(a, sortCol).toStdString(), text(b, sortCol).toStdString(), fwd);
                     if (c != 0) return c < 0;
                     return owner->tracks[(size_t)a].file.compareNatural(owner->tracks[(size_t)b].file) < 0;
                 }
+                if (sortCol == kArtist) { //blanks last, songs of one artist by name
+                    const auto &x = owner->tracks[(size_t)a], &y = owner->tracks[(size_t)b]; if (x.artist.isEmpty() != y.artist.isEmpty()) return y.artist.isEmpty();
+                    const int c = x.artist.compareNatural(y.artist); if (c != 0) return fwd ? c < 0 : c > 0; return x.file.compareNatural(y.file) < 0;
+                }
                 if (textCol) {const int c = text(a, sortCol).compareNatural(text(b, sortCol)); return fwd ? c < 0 : c > 0;}
-                if (mode == 1 && sortCol >= 4) { //blanks last, whichever way it is sorted; near misses after every hit
+                if (mode == 1 && sortCol >= 4 && sortCol != kArtist) { //blanks last, whichever way it is sorted; near misses after every hit
                     const bool ba = text(a, sortCol).isEmpty(), bb = text(b, sortCol).isEmpty(); if (ba != bb) return bb;
                     if (sortCol == 5) { const bool ma = owner->tracks[(size_t)a].chart.nearMiss, mb = owner->tracks[(size_t)b].chart.nearMiss; if (ma != mb) return fwd ? mb : ma; }
                 }
@@ -1082,10 +1099,10 @@ private:
             if (row < 0 || row >= (int)order.size()) return;
             const int i = order[(size_t)row];
             juce::Colour c = kText;
-            if (mode == 0 && col >= 4 && (col - 3)%3 != 0 && num(i, col) > 0.5) c = kAccent; //that hint shows most of the time
+            if (mode == 0 && col >= 4 && col <= 11 && (col - 3)%3 != 0 && num(i, col) > 0.5) c = kAccent; //that hint shows most of the time
             if (mode == 1 && col == 3 && i < (int)owner->scoreResults.size() && owner->scoreResults[(size_t)i].done && owner->scoreResults[(size_t)i].grade != owner->tracks[(size_t)i].grade) c = kYours;
             g.setColour(c); g.setFont(juce::Font(14.0f));
-            g.drawText(text(i, col), 6, 0, w - 12, h, col <= 2 || (mode == 1 && col == 3) ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
+            g.drawText(text(i, col), 6, 0, w - 12, h, col <= 2 || col == kArtist || (mode == 1 && col == 3) ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
         }
         void sortOrderChanged(int col, bool forwards) override { sortCol = col; fwd = forwards; refresh(); }
         void selectedRowsChanged(int) override { owner->dist.repaint(); }
@@ -1143,7 +1160,7 @@ private:
     juce::TextButton gradeExportButton{"4.  Send to meterDARK"}, stockGradeButton{"meterDARK back to Chris's grade"};
     juce::TextButton rescoreButton{"Re-score library"}, selectedButton{"Re-score selected"}, levelTestButton{"Level test"};
     juce::ComboBox percentBox;
-    juce::Label status, countLabel;
+    juce::Label status, countLabel, leftOut;
     juce::TextEditor search;
     juce::TableListBox table;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -1155,7 +1172,7 @@ public:
     void visibilityChanged() override { if (isVisible()) timerCallback(); }
     //for automated checks: runs a step as its button does
     bool readyForStep() const { return loaded && !loading && !busy(); }
-    void runStep(int n) { if (n == 2) compareHits(); else if (n == 3) autoTune(); else if (n == 5) useFound(); else if (n == 6) {rescore(false);} else if (n == 7) {advancedOpen = true; buildSettings();} }
+    void runStep(int n) { if (n == 2) compareHits(); else if (n == 3) autoTune(); else if (n == 5) useFound(); else if (n == 6) {if (std::fabs(score.buildPower - mdark::ScoreParams().buildPower) < 1.0e-9) score.buildPower = 0.5; rescore(false);} else if (n == 7) {advancedOpen = true; buildSettings();} else if (n == 8 || n == 9) {versusBox.setSelectedId(n - 4, juce::dontSendNotification); compareHits();} }
     juce::Image checkListPicture(const juce::File& charts) {
         auto r = std::make_shared<std::vector<mdark::hits::ChartRow>>(); auto lib = getLibrary(); if (lib == nullptr || mdark::hits::loadCharts(charts, *r).isNotEmpty()) return {};
         CheckList c(r, std::make_shared<mdark::hits::Matches>(mdark::hits::matchCharts(*lib, *r))); return c.createComponentSnapshot(c.getLocalBounds());

@@ -5,12 +5,14 @@
 #include "TrackStore.h"
 #include "HitLab.h"
 #include <iostream>
+#include <thread>
+#include <atomic>
 
 int main(int argc, char* argv[])
 {
     juce::File library = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("meterDARK Library");
     juce::Array<juce::File> inputs;
-    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false, hitTest = false; juce::File charts; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
+    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false, hitTest = false; juce::File charts, valuesCsv; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
     for (int i = 1; i < argc; ++i) {
         const juce::String a(argv[i]);
         if ((a == "--library" || a == "-l") && i + 1 < argc) {library = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
@@ -21,6 +23,7 @@ int main(int argc, char* argv[])
         if (a == "--export-pack" && i + 1 < argc) {exportPack = argv[++i]; continue;}
         if (a == "--full") {fullPack = true; continue;}
         if (a == "--no-names") {packNoNames = true; continue;}
+        if (a == "--import-csv" && i + 1 < argc) {valuesCsv = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
         if (a == "--import-pack" && i + 1 < argc) {importPack = argv[++i]; continue;}
         if (a == "--lean-check") {lean = 2; continue;}
         if (a == "--fill-tags") {fillTags = true; continue;}
@@ -59,6 +62,8 @@ int main(int argc, char* argv[])
         { const auto g = fromFileName("1999.wav"); check(g.artist.isEmpty() && g.title == "1999", "a number-only title stays"); }
         { const auto g = fromFileName("07 Monkey Wrench.wav"); check(g.artist.isEmpty() && g.title == "Monkey Wrench", "number + title, no artist"); }
         { const auto g = fromFileName("massive_attack_-_teardrop.wav"); check(g.artist == "massive attack" && g.title == "teardrop", "underscores"); }
+        { const auto g = fromFileName("Paranoid (2012 - Remaster).wav"); check(g.artist.isEmpty() && g.title == "Paranoid (2012 - Remaster)", "a dash inside brackets"); }
+        { const auto g = fromFileName("Garbage - Queer (2015 - Remaster).wav"); check(g.artist == "Garbage" && g.title == "Queer (2015 - Remaster)", "a dash outside and one inside brackets"); }
         { const auto g = fromFileName("1-05 Blur - Song 2.flac"); check(g.artist == "Blur" && g.title == "Song 2", "disc-track number"); }
         check(cleanTitle("Wired for Sound (2001 Remaster)") == "Wired for Sound" && cleanTitle("Rehab - 2015 Remaster") == "Rehab" && cleanTitle("Song (feat. X)") == "Song" && cleanTitle("Heroes") == "Heroes", "cleanTitle");
         { const auto m = parseMusicBrainz(R"({"recordings":[{"score":100,"first-release-date":"1997-05-20","releases":[{"date":"1998-01-01"},{"date":"1997-05-20"}],"tags":[{"count":3,"name":"rock"},{"count":9,"name":"alternative rock"}]},{"score":50,"first-release-date":"1960-01-01"}]})");
@@ -69,7 +74,7 @@ int main(int argc, char* argv[])
         return bad == 0 ? 0 : 1;
     }
     if (hitTest) { const int bad = mdark::hits::selfTest(); std::cout << (bad ? "Hit checks: " + juce::String(bad) + " FAILED" : juce::String("Hit checks: all passed")) << "\n"; return bad ? 1 : 0; }
-    if (twinTest) { //a Meter version that measures exactly like an older one: grades from the older one's stored windows must equal scanning the audio
+    if (twinTest) { mdark::Library::everyVersion = true; //a Meter version that measures exactly like an older one: grades from the older one's stored windows must equal scanning the audio
         int bad = 0;
         auto check = [&](bool ok, const juce::String& what) { if (!ok) { ++bad; std::cout << "FAIL: " << what << "\n"; } };
         const auto& mvs = mdark::meterVersions();
@@ -210,12 +215,12 @@ int main(int argc, char* argv[])
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; const bool ok = store.changesSince(s0, ch, now);
           int added = 0; for (auto& x : ch) if (x.kind == mdark::StoreChange::Added) ++added;
           check(ok && added == 2 && now == store.seq(), "the log says two tracks were added"); }
-        for (auto& v : vids) check(store.readings(v, false).rows.size() == 2 && store.nativeGrades(v).rows.size() == 2, "grades of every version are in the store");
+        for (auto& v : vids) check(store.readings(v, false).rows.size() == 2 && store.nativeGrades(v).rows.size() == 2, "the grades are in the store");
         // what the store holds is what the files hold
         { const auto fromDisk = lib->index(); const auto mem = store.index(); check(fromDisk.header == mem.header && fromDisk.rows.size() == mem.rows.size(), "store index == index.csv");
           for (size_t r = 0; r < fromDisk.rows.size(); ++r) if (fromDisk.rows[r] != mem.rows[(size_t)mem.findRow("id", fromDisk.get(r, "id"))]) check(false, "an index row differs"); }
         { const auto d = lib->grades(vids.back(), 96000), m = store.readings(vids.back(), false); check(d.rows.size() == m.rows.size(), "readings == grades at 96 kHz"); }
-        for (auto& v : vids) check(store.readings(v, true).rows.size() == 2, "level-matched grades of every version are in the store");
+        for (auto& v : vids) check(store.readings(v, true).rows.size() == 2, "the level-matched grades are in the store");
         // window data: read once, kept
         const std::vector<juce::String> ids{ra.id, rb.id};
         check(store.loadWindows(key, ids) == 2 && store.windowsKept(key) == 2, "window data read for the two tracks");
@@ -258,6 +263,37 @@ int main(int argc, char* argv[])
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; store.changesSince(s0, ch, now); int rem = 0; for (auto& x : ch) if (x.kind == mdark::StoreChange::Removed && x.id == rb.id) ++rem; check(rem == 1, "one Removed change"); }
         // too far behind the log
         { std::vector<mdark::StoreChange> ch; uint64_t now = 0; check(!store.changesSince(store.seq() + 5, ch, now), "a number from the future is refused"); }
+        { //only the newest Meter version is worked with, and what older ones left behind can be cleared out without losing anything still needed
+            const juce::String newest = vids.back(), family = mdark::Library::windowSource(newest); const juce::File root = tmp.getChildFile("lib"), tracks = root.getChildFile("tracks");
+            check(vids.size() == 1 && mdark::Library::knownIds().size() > 1, "one Meter version in use");
+            check(root.findChildFiles(juce::File::findFiles, false, "grades-*.csv").size() == 4, "four grade files (own rate, 44.1, 96 and level-matched), all of the newest version");
+            std::vector<std::string> n1, n2; std::vector<float> v1, v2;
+            check(tracks.getChildFile(ra.id + ".core-" + family + ".csv.gz").existsAsFile() && lib->readCore(ra.id, newest, n1, v1) && lib->readCoreAt(ra.id, newest, 96000, n2, v2) && !v1.empty() && !v2.empty(), "the newest version's windows are stored and found");
+            juce::String other; for (auto& v : mdark::Library::knownIds()) if (mdark::Library::windowSource(v) != family) other = v; //an older version that measured differently
+            const auto had = lib->gradeFile(newest, mdark::Library::kMatched);
+            root.getChildFile("grades-" + other + ".csv").replaceWithText("id,grade\r\n"); root.getChildFile("grades-" + other + "~matched.csv").replaceWithText("id,grade\r\n");
+            tracks.getChildFile(ra.id + ".core-" + other + ".csv.gz").replaceWithText("old"); tracks.getChildFile(ra.id + ".core-" + other + "@96000.f32.gz").replaceWithText("old"); tracks.getChildFile(ra.id + ".core.csv").replaceWithText("old");
+            tracks.getChildFile("feedfeedfeedfeed.core-" + other + ".csv.gz").replaceWithText("all there is for this track");
+            const int before = tracks.getNumberOfChildFiles(juce::File::findFiles); const auto d = lib->oldVersionData(false);
+            check(d.files == 5 && d.kept == 1 && d.bytes > 0 && tracks.getNumberOfChildFiles(juce::File::findFiles) == before, "counting old data deletes nothing");
+            lib->oldVersionData(true);
+            check(tracks.getNumberOfChildFiles(juce::File::findFiles) == before - 3 && tracks.getChildFile("feedfeedfeedfeed.core-" + other + ".csv.gz").existsAsFile(), "old data goes, except a track's only data");
+            check(lib->readCore(ra.id, newest, n1, v2) && v1 == v2 && lib->readCoreAt(ra.id, newest, 96000, n2, v2) && lib->gradeFile(newest, mdark::Library::kMatched).rows == had.rows && lib->oldVersionData(false).files == 0, "the current grades and windows are untouched");
+            tracks.getChildFile("feedfeedfeedfeed.core-" + other + ".csv.gz").deleteFile();
+        }
+        { //several files side by side give exactly what one at a time gives, and the same audio twice in one batch is one track
+            std::vector<juce::File> f; for (int i = 0; i < 6; ++i) f.push_back(makeWav("p" + juce::String(i) + ".wav", 90.0*(i + 1))); { const juce::File twin = tmp.getChildFile("p0 again.wav"); f[0].copyFileTo(twin); f.push_back(twin); }
+            mdark::Library one(tmp.getChildFile("one")), many(tmp.getChildFile("many")); for (auto& x : f) one.analyse(x);
+            { std::atomic<size_t> next{0}; std::vector<std::thread> th; for (int k = 0; k < 4; ++k) th.emplace_back([&] { for (size_t i; (i = next++) < f.size();) many.analyse(f[i]); }); for (auto& t : th) t.join(); }
+            const auto i1 = one.index(), i2 = many.index(); check(i1.rows.size() == 6 && i2.rows.size() == 6, "six different songs either way");
+            bool same = true; for (int rate : {0, 44100, 96000, 1}) { const auto g1 = one.gradeFile(vids.back(), rate), g2 = many.gradeFile(vids.back(), rate); same = same && g1.rows.size() == 6 && g2.rows.size() == 6;
+                for (size_t r = 0; r < g1.rows.size(); ++r) { const int q = g2.findRow("id", g1.get(r, "id")); same = same && q >= 0; if (q >= 0) for (auto& c : g1.header) if (c != "scored") same = same && g1.get(r, c) == g2.get((size_t)q, c); } }
+            check(same, "the same grades either way");
+        }
+        { //the table files: awkward cells survive a round trip
+            const juce::File tf = tmp.getChildFile("cells.csv"); mdark::Table t; t.header = {"id", "a", "b"}; t.rows = {{"1", "with, comma", "say \"hi\""}, {"2", juce::String::fromUTF8("Beyonc\xc3\xa9 \xe2\x80\x99"), "two\nlines"}, {"3", "", "tab\there"}, {"4", "short"}};
+            t.save(tf); mdark::Table u; u.load(tf); bool ok = u.header == t.header && u.rows.size() == 4; for (size_t r = 0; ok && r < 4; ++r) for (auto& c : t.header) ok = ok && t.get(r, c) == u.get(r, c); check(ok, "cells with commas, quotes, accents, line breaks and tabs");
+        }
         // share packs: names travel (no paths), a second import updates, and a store that already looked at lean-shared sees the new records
         {
             lib->setUserValue(rc.id, "title", "Cee Song"); lib->setUserValue(rc.id, "artist", "Tester");
@@ -292,7 +328,7 @@ int main(int argc, char* argv[])
         std::cout << "Tag fill: " << sum.genres << " genres, " << sum.years << " years, " << sum.artists << " artists, " << sum.albums << " albums filled (" << sum.lookups << " lookups, " << sum.failures << " failed). Nothing was overwritten.\n";
         return 0;
     }
-    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !fitHints && !lean && exportPack.isEmpty() && importPack.isEmpty() && charts == juce::File()) {std::cout << "No audio files given. Try --help\n"; return 1;}
+    if (inputs.isEmpty() && argc < 3 && !rescan && !levels && !fitHints && !lean && exportPack.isEmpty() && importPack.isEmpty() && charts == juce::File() && valuesCsv == juce::File()) {std::cout << "No audio files given. Try --help\n"; return 1;}
     mdark::Library lib(library);
     std::cout << "Library: " << library.getFullPathName() << "\n";
     if (const int up = lib.upgradeOldRows()) std::cout << "Filled in newer values for " << up << " tracks already in the library\n";
@@ -316,6 +352,7 @@ int main(int argc, char* argv[])
         const int n = lib.exportPack(out, fullPack, ids, !packNoNames);
         std::cout << "Pack: " << n << " records written to " << out.getFullPathName() << " (" << (fullPack ? "full" : "display") << (packNoNames ? ", no names" : ", with names") << ", " << juce::String((double)out.getSize()/1024.0, 1) << " KB)\n";
     }
+    if (valuesCsv != juce::File()) std::cout << lib.importCsv(valuesCsv) << "\n"; //the Library's "Import CSV"
     if (charts != juce::File()) {
         std::vector<mdark::hits::ChartRow> rows; const auto wrong = mdark::hits::loadCharts(charts, rows);
         if (wrong.isNotEmpty()) {std::cout << wrong << "\n"; return 1;}

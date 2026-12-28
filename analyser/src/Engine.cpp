@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include <cstring>
 #include "Capture.h"
 #include "OriginalScorer.h"
 #include "Estimates.h"
@@ -13,7 +14,7 @@ static const char* kIndexHeader[] = {"id", "file", "artist", "title", "album", "
 
 static juce::String csvCell(const juce::String& s)
 {
-    if (s.containsAnyOf(",\"\n\r")) return "\"" + s.replace("\"", "\"\"") + "\"";
+    if (s.containsAnyOf(",\"\n\r\t")) return "\"" + s.replace("\"", "\"\"") + "\"";
     return s;
 }
 
@@ -101,22 +102,25 @@ int Table::findRow(const juce::String& key, const juce::String& value) const
 }
 std::vector<juce::StringArray> Table::parse(const juce::String& text)
 {
+    //byte by byte into one buffer per cell (every character that matters here is plain ASCII, so UTF-8 passes through untouched)
     std::vector<juce::StringArray> out;
-    juce::StringArray row; juce::String cell; bool quoted = false;
-    auto p = text.getCharPointer();
-    if (*p == 0xFEFF) ++p; //byte order mark
-    for (;;) {
-        const juce::juce_wchar ch = p.getAndAdvance();
-        if (ch == 0) {if (cell.isNotEmpty() || row.size() > 0) {row.add(cell); out.push_back(row);} break;}
+    juce::StringArray row; std::string cell; bool quoted = false;
+    const char* p = text.toRawUTF8(); const char* const end = p + text.getNumBytesAsUTF8();
+    if (end - p >= 3 && (unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3; //byte order mark
+    auto endCell = [&] { row.add(juce::String::fromUTF8(cell.data(), (int)cell.size())); cell.clear(); };
+    for (; p < end; ++p) {
+        const char ch = *p;
         if (quoted) {
-            if (ch == '"') {if (*p == '"') {cell << '"'; ++p;} else quoted = false;}
-            else cell << juce::String::charToString(ch);
+            if (ch != '"') cell += ch;
+            else if (p + 1 < end && p[1] == '"') {cell += '"'; ++p;}
+            else quoted = false;
         } else if (ch == '"') quoted = true;
-        else if (ch == ',' || ch == '\t') {row.add(cell); cell = {};}
+        else if (ch == ',' || ch == '\t') endCell();
         else if (ch == '\r') {}
-        else if (ch == '\n') {row.add(cell); cell = {}; out.push_back(row); row = {};}
-        else cell << juce::String::charToString(ch);
+        else if (ch == '\n') {endCell(); out.push_back(std::move(row)); row = juce::StringArray();}
+        else cell += ch;
     }
+    if (!cell.empty() || row.size() > 0) {endCell(); out.push_back(std::move(row));}
     while (!out.empty() && out.back().joinIntoString("").trim().isEmpty()) out.pop_back();
     return out;
 }
@@ -132,12 +136,19 @@ bool Table::load(const juce::File& f)
 }
 bool Table::save(const juce::File& f) const
 {
-    juce::String text;
-    juce::StringArray h; for (auto& c : header) h.add(csvCell(c));
-    text << h.joinIntoString(",") << "\r\n";
-    for (auto& r : rows) {juce::StringArray q; for (int i = 0; i < header.size(); ++i) q.add(csvCell(i < r.size() ? r[i] : juce::String())); text << q.joinIntoString(",") << "\r\n";}
+    std::string text; text.reserve((rows.size() + 1)*160);
+    auto line = [&](const juce::StringArray& r) {
+        for (int i = 0; i < header.size(); ++i) {
+            if (i > 0) text += ',';
+            if (i >= r.size()) continue;
+            const char* c = r.getReference(i).toRawUTF8();
+            if (std::strpbrk(c, ",\"\n\r\t") != nullptr) text += csvCell(r[i]).toRawUTF8(); else text += c;
+        }
+        text += "\r\n";
+    };
+    line(header); for (auto& r : rows) line(r);
     juce::TemporaryFile tmp(f);
-    if (!tmp.getFile().replaceWithText(text, false, false, nullptr)) return false;
+    if (!tmp.getFile().replaceWithData(text.data(), text.size())) return false;
     return tmp.overwriteTargetFileWithTemporary();
 }
 
@@ -172,6 +183,12 @@ juce::File Library::coreFile(const juce::String& id, const juce::String& vid) co
 juce::File Library::coreFileGz(const juce::String& id, const juce::String& vid) const { return folder.getChildFile("tracks").getChildFile(id + ".core-" + vid + ".csv.gz"); }
 
 std::vector<juce::String> Library::versionIds()
+{
+    if (!everyVersion) return {juce::String(meterVersions().back().id)};
+    return knownIds();
+}
+
+std::vector<juce::String> Library::knownIds()
 {
     std::vector<juce::String> v;
     for (auto& m : meterVersions()) v.push_back(juce::String(m.id));
@@ -562,6 +579,10 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
     AnalyseOutcome out;
     const juce::String id = juce::SHA256(audio).toHexString().substring(0, 16); //the same file content always gets the same id
     out.id = id;
+    //several files are added side by side: the same audio twice in one batch is only worked on once
+    struct Busy { Library& l; juce::String id; bool mine; Busy(Library& o, const juce::String& i) : l(o), id(i) { const juce::ScopedLock sl(l.lock); mine = l.inHand.insert(id).second; }
+                  ~Busy() { if (mine) { const juce::ScopedLock sl(l.lock); l.inHand.erase(id); } } } busy(*this, id);
+    if (!busy.mine) {out.status = AnalyseOutcome::AlreadyThere; out.message = "the same audio is being added right now"; return out;}
     bool replacing = false;
     std::vector<juce::String> missing; //Meter versions this track has no grade from yet
     bool inIndex = false, extrasCurrent = false;
@@ -602,7 +623,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
             replacing = true; //scanned by an older analyser: scan again and update it in place (your own values are kept)
         }
     }
-    missing = versionIds();
+    const auto vids = versionIds();
 
     std::unique_ptr<juce::AudioFormatReader> reader;
     std::vector<Lane> lanes;
@@ -611,7 +632,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
         juce::AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> probe(fm.createReaderFor(audio));
         if (probe == nullptr) {out.message = "could not open this file as audio"; return out;}
-        lanes = makeLanes(probe->sampleRate, versionIds());
+        lanes = makeLanes(probe->sampleRate, vids);
         capPtr = std::make_unique<Capture>(probe->sampleRate);
     }
     juce::String error;
@@ -638,20 +659,20 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
     //CORE and GRADES: for each Meter version, its own window data and its verdict
     std::vector<OriginalResult> results;
     for (size_t i = 0; i < runs.size(); ++i) {
-        const juce::String vid(meterVersions()[i].id);
-        if (windowSource(vid) == vid) writeCore(coreFileGz(id, vid), coreFile(id, vid), *runs[i], sr);
-        else { coreFile(id, vid).deleteFile(); coreFileGz(id, vid).deleteFile(); } //measures exactly like an older version: that one's file is read for it, no second copy
+        const juce::String vid = vids[i], src = windowSource(vid); //the windows are filed under the oldest version that measures alike, once
+        if (src != vid) { coreFile(id, vid).deleteFile(); coreFileGz(id, vid).deleteFile(); }
+        if (src == vid || std::find(vids.begin(), vids.end(), src) == vids.end()) writeCore(coreFileGz(id, src), coreFile(id, src), *runs[i], sr);
         results.push_back(runs[i]->result());
         putGradeRow(vid, id, results.back());
     }
     //the same audio converted to each anchor rate: every version's grade, and the newest version's window data
     for (size_t li = 1; li < lanes.size(); ++li) {
-        for (size_t i = 0; i < lanes[li].runs.size(); ++i) putGradeRow(juce::String(meterVersions()[i].id), id, lanes[li].runs[i]->result(), lanes[li].rate);
+        for (size_t i = 0; i < lanes[li].runs.size(); ++i) putGradeRow(vids[i], id, lanes[li].runs[i]->result(), lanes[li].rate);
         writeCoreGz(rateCoreFile(id, juce::String(meterVersions().back().id), lanes[li].rate), *lanes[li].runs.back());
     }
     for (int a : anchorRates()) if (juce::roundToInt(sr) == a || std::none_of(lanes.begin() + 1, lanes.end(), [&](const Lane& l) { return l.rate == a; })) {
-        for (auto& v : versionIds()) rateCoreFile(id, v, a).deleteFile(); //nothing stale left from an earlier scan
-    } else for (auto& v : versionIds()) if (v != versionIds().back()) rateCoreFile(id, v, a).deleteFile(); //the new meta.json only lists the newest version's
+        for (auto& v : knownIds()) rateCoreFile(id, v, a).deleteFile(); //nothing stale left from an earlier scan
+    } else for (auto& v : knownIds()) if (v != knownIds().back()) rateCoreFile(id, v, a).deleteFile(); //the new meta.json only lists the newest version's
     tracks.getChildFile(id + ".core.csv").deleteFile(); //the first analyser versions' file, now replaced by core-<version>.csv
     if (progress) progress(0.93);
     //PITCH: little-endian float32 rows of 13 (12 note strengths C..B, then RMS), gzip compressed
@@ -698,9 +719,9 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
         o->setProperty("capture_version", juce::String(kCaptureVersion));
         juce::Array<juce::var> mv;
         for (size_t i = 0; i < runs.size(); ++i) {
-            auto* v = new juce::DynamicObject();
-            v->setProperty("id", juce::String(meterVersions()[i].id)); v->setProperty("version", juce::String(meterVersions()[i].version));
-            v->setProperty("commit", juce::String(meterVersions()[i].commit)); v->setProperty("core_file", id + ".core-" + windowSource(juce::String(meterVersions()[i].id)) + ".csv.gz");
+            auto* v = new juce::DynamicObject(); const MeterVersion& info = *findMeterVersion(vids[i].toStdString());
+            v->setProperty("id", vids[i]); v->setProperty("version", juce::String(info.version));
+            v->setProperty("commit", juce::String(info.commit)); v->setProperty("core_file", id + ".core-" + windowSource(vids[i]) + ".csv.gz");
             juce::Array<juce::var> nm; for (auto& n : runs[i]->names) nm.add(juce::String(n));
             v->setProperty("core_columns", nm); v->setProperty("core_windows", (int)runs[i]->windowCount());
             v->setProperty("grade", juce::String(results[i].grade));
@@ -715,7 +736,7 @@ AnalyseOutcome Library::analyseHashed(const juce::File& audio, std::function<voi
                 const auto& last = *lanes[li].runs.back();
                 r->setProperty("rate", rate);
                 juce::Array<juce::var> gs;
-                for (size_t i = 0; i < lanes[li].runs.size(); ++i) {auto* g = new juce::DynamicObject(); g->setProperty("id", juce::String(meterVersions()[i].id)); g->setProperty("grade", juce::String(lanes[li].runs[i]->result().grade)); gs.add(juce::var(g));}
+                for (size_t i = 0; i < lanes[li].runs.size(); ++i) {auto* g = new juce::DynamicObject(); g->setProperty("id", vids[i]); g->setProperty("grade", juce::String(lanes[li].runs[i]->result().grade)); gs.add(juce::var(g));}
                 r->setProperty("grades", gs);
                 r->setProperty("core_version", juce::String(meterVersions().back().id));
                 r->setProperty("core_file", rateCoreFile(id, juce::String(meterVersions().back().id), rate).getFileName());
@@ -927,7 +948,7 @@ bool Library::removeTrack(const juce::String& id)
     t.save(indexFile());
     for (auto* ext : {".core.csv", ".fine.f32.gz", ".pitch.f32.gz", ".meta.json"}) folder.getChildFile("tracks").getChildFile(id + ext).deleteFile();
     leanFile(id).deleteFile();
-    for (auto& v : versionIds()) {
+    for (auto& v : knownIds()) {
         coreFile(id, v).deleteFile(); coreFileGz(id, v).deleteFile();
         for (int rate : {0, 44100, 96000, kMatched}) {
             if (rate > kMatched) rateCoreFile(id, v, rate).deleteFile();
@@ -1228,16 +1249,34 @@ Library::LeanReport Library::buildLeanRecords(bool force, bool verify, std::func
 int Library::removeDuplicateWindows(std::function<bool()> shouldStop)
 {
     int n = 0;
-    for (auto& v : versionIds()) {
-        const juce::String src = windowSource(v);
-        if (src == v) continue;
-        for (auto& f : folder.getChildFile("tracks").findChildFiles(juce::File::findFiles, false, "*.core-" + v + ".csv")) {
-            if (shouldStop && shouldStop()) return n;
-            const juce::File first = coreFile(f.getFileName().upToFirstOccurrenceOf(".", false, false), src);
-            if (first.existsAsFile() && first.getSize() == f.getSize() && first.hasIdenticalContentTo(f) && f.deleteFile()) ++n; //only when byte for byte the same
-        }
+    std::set<juce::String> known; for (auto& v : knownIds()) known.insert(v);
+    for (auto& f : folder.getChildFile("tracks").findChildFiles(juce::File::findFiles, false, "*.core-*.csv")) { //the folder is read once, not once per version (it holds many files per track)
+        if (shouldStop && shouldStop()) return n;
+        const juce::String name = f.getFileName(), v = name.fromFirstOccurrenceOf(".core-", false, false).upToLastOccurrenceOf(".csv", false, false);
+        const juce::String src = known.count(v) ? windowSource(v) : v; if (src == v) continue;
+        const juce::File first = coreFile(name.upToFirstOccurrenceOf(".", false, false), src);
+        if (first.existsAsFile() && first.getSize() == f.getSize() && first.hasIdenticalContentTo(f) && f.deleteFile()) ++n; //only when byte for byte the same
     }
     return n;
+}
+
+Library::OldData Library::oldVersionData(bool remove, std::function<bool()> shouldStop)
+{
+    OldData d; const juce::String newest = versionIds().back(), family = windowSource(newest);
+    auto drop = [&](const juce::File& f) { const auto size = f.getSize(); if (!remove || f.deleteFile()) { ++d.files; d.bytes += size; } };
+    std::set<juce::String> old; for (auto& v : knownIds()) if (windowSource(v) != family) old.insert(v);
+    for (auto& v : knownIds()) if (v != newest) for (auto& f : folder.findChildFiles(juce::File::findFiles, false, "grades-" + v + "*.csv")) drop(f);
+    //window files: only the ones of versions that MEASURE differently, and only for tracks the newest version has measured (until then they are all there is)
+    const juce::File tracks = folder.getChildFile("tracks"); std::map<juce::String, bool> measured;
+    for (auto& f : tracks.findChildFiles(juce::File::findFiles, false, "*.core*")) {
+        if (shouldStop && shouldStop()) break;
+        const juce::String n = f.getFileName(), id = n.upToFirstOccurrenceOf(".", false, false);
+        juce::String v = n.fromFirstOccurrenceOf(".core-", false, false).upToFirstOccurrenceOf("@", false, false); for (auto* e : {".csv.gz", ".csv"}) v = v.upToLastOccurrenceOf(e, false, false);
+        if (n != id + ".core.csv" && !old.count(v)) continue;
+        auto m = measured.find(id); if (m == measured.end()) m = measured.insert({id, coreFileGz(id, family).existsAsFile() || coreFile(id, family).existsAsFile()}).first;
+        if (m->second) drop(f); else ++d.kept;
+    }
+    return d; //nothing any tab shows came from these files, so there is nothing to tell anyone
 }
 
 juce::String Library::versionIdOf(const juce::String& version)
@@ -1261,7 +1300,7 @@ int Library::fillOldRows(std::function<bool()> shouldStop, std::function<void(in
     if (t.rows.empty()) return 0;
     //what each track still needs: grades from each Meter version (at the file's rate, and at the converted anchor rates where the newest
     //version's windows are stored), and the BPM estimate
-    std::map<juce::String, std::vector<juce::String>> family; for (auto& v : versionIds()) family[windowSource(v)].push_back(v); //the versions that measure alike share their stored windows
+    std::map<juce::String, std::vector<juce::String>> family; for (auto& v : knownIds()) family[windowSource(v)].push_back(v); //the versions that measure alike share their stored windows
     struct Need { juce::String vid; int rate; };
     struct Job { size_t row; std::vector<Need> missing; bool bpm; };
     std::vector<Job> jobs;
