@@ -119,8 +119,12 @@ void PluginEditor::paint (juce::Graphics& g)
 void PluginEditor::resized()
 {
     auto area = getLocalBounds();
-    processorRef.pluginWidth = airwindowsLookAndFeel.userWidth = area.getWidth();
-    processorRef.pluginHeight = airwindowsLookAndFeel.userHeight = area.getHeight();
+    airwindowsLookAndFeel.userWidth = area.getWidth();
+    airwindowsLookAndFeel.userHeight = area.getHeight();
+    if (ownWindow == nullptr || !(ownWindow->isFullScreen() || ownWindow->isMinimised())) { //maximised: the size to come back to (and to open with next time) stays the one from before
+        processorRef.pluginWidth = area.getWidth();
+        processorRef.pluginHeight = area.getHeight();
+    }
     auto linewidth = area.getWidth();
     if (area.getHeight() > linewidth) linewidth = area.getHeight();
     linewidth = (int)cbrt(linewidth/2)-1;
@@ -129,6 +133,18 @@ void PluginEditor::resized()
     meter.displayHeight = (int)area.getHeight(); //meter-only display
     meter.setBounds(area);
     //(Chris's meter underneath does not follow: see resetChris)
+}
+
+//The standalone app: JUCE's window for it has no maximise button, so it is switched on here (and with it: double-click the title bar). In a DAW the window is the DAW's.
+void PluginEditor::parentHierarchyChanged()
+{
+    AudioProcessorEditor::parentHierarchyChanged();
+    if (processorRef.wrapperType != juce::AudioProcessor::wrapperType_Standalone) return;
+    auto* w = findParentComponentOfClass<juce::DocumentWindow>();
+    if (w == nullptr || w == ownWindow) return;
+    ownWindow = w;
+    //not at once: this runs while the window is still being built, and changing its title bar then leaves the window tiny
+    juce::MessageManager::callAsync([safe = ownWindow] { if (safe != nullptr) safe->setTitleBarButtonsRequired(juce::DocumentWindow::allButtons, false); });
 }
 
 void PluginEditor::sliderValueChanged(juce::Slider *s) {}                           //there are no sliders

@@ -16,6 +16,7 @@ public:
     ~PluginEditor() override;
     void paint (juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
     void sliderValueChanged(juce::Slider *) override;
     void sliderDragStarted(juce::Slider *) override;
     void sliderDragEnded(juce::Slider *) override;
@@ -41,6 +42,7 @@ private:
     PluginProcessor& processorRef; //quick ref
     
    std::unique_ptr<IdleTimer> idleTimer;
+   juce::Component::SafePointer<juce::DocumentWindow> ownWindow; //the standalone app's window (null in a DAW)
    float lastPeakTrimSeen = 0.0f;
    int lastFoldedSeen = 0, lastTimeSeen = 0, lastModeSeen = 0, lastMapFoldedSeen = 0, lastTrailSeen = 2; float lastOverSeen = 12.0f, lastHzSeen = 150.0f, lastTopSeen = 1.1f, lastBottomSeen = 0.0f; juce::String lastHoldSeen; juce::int64 stateLabSeen = 0;
    float lastTuneSeen[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};

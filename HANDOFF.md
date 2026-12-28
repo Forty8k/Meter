@@ -4,6 +4,10 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 28 Dec 2026 (night): the standalone window has minimise, maximise / restore (Opus 5.6). Branch meterdark.
+- JUCE's StandaloneFilterWindow only asks for minimise + close. PluginEditor::parentHierarchyChanged switches the maximise button on, NOT at once but with callAsync: during the window's construction it
+  leaves the window 134 x 134. JUCE and Chris's files are untouched; in a DAW nothing changes. While maximised the saved size stays the one from before.
+
 ## LATEST: 28 Dec 2026, gradeLAB's new settings reach the plugin (Opus 5.6)
 - GRADE_RULES + MdParams + applyGradeLab: gainPeak, gainSlew, gainBass, matchPower, buildPower, spreadPower (0.6.4 on). Defaults = Chris exactly; a grade-tuning.xml without them leaves them there.
 - The tuning itself lives in the Analyser (HitLab, see HANDOFF.md on the analyser branch).
