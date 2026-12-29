@@ -159,6 +159,8 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
   score helps (below 0 it counts against a song); spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
   tracks shared with you.
+  "Balance range" and "Balance travel" (step 2) are the movement of the black line on meterDARK's top bar: how far it strays from its average over the song, and how much it moves in all. Up and down
+  count the same. Songs need at least half a minute of music.
   "Charted against the rest" (step 2) compares chart songs with songs that never charted, from the same years. It needs both kinds in use, so switch the Library's filters off first if they only let
   chart songs through. A song that never charted needs a year (Fill missing tags).
   gradeLAB always uses ONE COPY of each song, whatever the filters say, so nothing counts twice: the one with a chart position, then the higher sample rate, then the plainer name. The line

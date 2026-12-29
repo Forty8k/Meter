@@ -119,7 +119,7 @@ public:
         r.removeFromLeft(12);
         dist.setVisible(mode == 0); if (mode == 0) {dist.setBounds(r.removeFromTop(150)); r.removeFromTop(8);}
         target.setVisible(mode == 1); if (mode == 1) {target.setBounds(r.removeFromTop(54)); r.removeFromTop(8);}
-        report.setVisible(mode == 1 && report.shown); if (report.isVisible()) {report.setBounds(r.removeFromTop(juce::jmin(report.wanted(), r.getHeight()*2/3))); r.removeFromTop(8);}
+        report.setVisible(mode == 1 && report.shown); if (report.isVisible()) {report.setBounds(r.removeFromTop(juce::jmin(report.wanted(), juce::jmax(r.getHeight()*2/3, r.getHeight() - 130)))); r.removeFromTop(8);}
         leftOut.setVisible(mode == 1); if (mode == 1) {leftOut.setBounds(r.removeFromTop(20)); r.removeFromTop(4);}
         table.setBounds(r);
     }
@@ -808,9 +808,9 @@ private:
     void showComparison() {
         using namespace mdark::hits;
         struct M { const char *name, *more; };
-        static const M m[] = {{"Grade", "grades better"}, {"Hit target", "is nearer the hit target"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Spread", "uses more energy levels"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
+        static const M m[] = {{"Grade", "grades better"}, {"Hit target", "is nearer the hit target"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Balance range", "ranges further"}, {"Balance travel", "moves more, up or down"}, {"Spread", "uses more energy levels"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
                               {"Detail", "is brighter"}, {"Loudness", "is louder"}, {"Dynamic range", "is more dynamic"}, {"Tempo", "is faster"}, {"Length", "is longer"}};
-        constexpr int kinds = 13;
+        constexpr int kinds = 15;
         findSides(); const auto say = wordsFor(versus()); std::vector<size_t> in; for (size_t i = 0; i < tracks.size(); ++i) if (sides[i] >= 0) in.push_back(i);
         std::vector<mdark::HintTrack> ht(in.size()); for (size_t k = 0; k < in.size(); ++k) if (!tracks[in[k]].core().empty()) ht[k] = {&tracks[in[k]].names(), &tracks[in[k]].core()};
         const auto readings = mdark::simulateMany(ht, mdark::HintSettings());
@@ -818,7 +818,8 @@ private:
         for (size_t k = 0; k < in.size(); ++k) {
             const auto& t = tracks[in[k]]; const auto it = traces.find(t.id); const bool has = it != traces.end() && it->second.windows() > 0; const Parts p = has ? fastScore(it->second, score, traceLine) : Parts(); const auto& h = readings[k]; const bool heard = h.audible > 0;
             const auto* aim = hits != nullptr ? hits->of(t.id) : nullptr;
-            const double v[kinds] = {has ? -p.number : none, aim != nullptr ? -(double)aim->number : none, has ? p.energy : none, has ? p.match : none, has ? p.build : none, has ? p.spread : none, heard ? h.reading[0] : none, heard ? h.reading[1] : none, heard ? h.reading[2] : none, t.lufs, t.peakDb - t.lufs, t.bpm > 0 ? t.bpm : none, t.length};
+            const auto mv = has ? movementOf(balanceLine(it->second, traceLine)) : Movement();
+            const double v[kinds] = {has ? -p.number : none, aim != nullptr ? -(double)aim->number : none, has ? p.energy : none, has ? p.match : none, has ? p.build : none, mv.ok ? mv.range : none, mv.ok ? mv.travel : none, has ? p.spread : none, heard ? h.reading[0] : none, heard ? h.reading[1] : none, heard ? h.reading[2] : none, t.lufs, t.peakDb - t.lufs, t.bpm > 0 ? t.bpm : none, t.length};
             for (int q = 0; q < kinds; ++q) smp[q].push_back({blockOf(songYear(t.chart)), sides[in[k]], v[q]});
         }
         report.lines.clear(); int clear = 0, maybe = 0; Split most;
@@ -848,7 +849,7 @@ private:
         for (auto* c : ch) for (auto* w : {"_mean", "_sd", "_start", "_middle", "_end"}) t.header.add(juce::String(c) + w);
         for (auto* w : {"grade_a", "grade_b", "grade_c", "grade_d"}) t.header.add(w); //the grade number after a quarter, half, three quarters and all of the song
         auto n = [](double v) { return std::isfinite(v) ? juce::String(v, 5) : juce::String(); };
-        for (auto* w : {"hit_target", "furthest_off"}) t.header.add(w);
+        for (auto* w : {"hit_target", "furthest_off", "balance_mean", "balance_range", "balance_travel"}) t.header.add(w);
         std::vector<juce::StringArray> made(in.size()); std::atomic<size_t> next{0};
         auto work = [&] { for (size_t k; (k = next++) < in.size();) {
             const auto& tr = tracks[in[k]]; const auto it = traces.find(tr.id); if (it == traces.end() || it->second.windows() < 8) continue;
@@ -861,6 +862,7 @@ private:
             }
             for (int z = 1; z <= 4; ++z) { mdark::hits::Trace part; part.v.assign(v.begin(), v.begin() + (long)(5*(w*(size_t)z/4))); c.add(n(mdark::hits::fastScore(part, chris, traceLine).number)); }
             { const auto* g = hits != nullptr ? hits->of(tr.id) : nullptr; c.add(g != nullptr ? juce::String(g->number) : juce::String()); c.add(g != nullptr ? juce::String(g->word()) : juce::String()); }
+            { const auto line = mdark::hits::balanceLine(it->second, traceLine); const auto m = mdark::hits::movementOf(line); double sum = 0; int many = 0; for (float x : line) if (std::isfinite(x)) {sum += x; ++many;} c.add(many > 0 ? n(sum/many) : juce::String()); c.add(m.ok ? n(m.range) : juce::String()); c.add(m.ok ? n(m.travel) : juce::String()); }
             made[k] = c;
         } };
         { std::vector<std::thread> th; for (int c = 1; c < juce::jlimit(1, 8, (int)std::thread::hardware_concurrency()); ++c) th.emplace_back(work); work(); for (auto& x : th) x.join(); }
@@ -872,16 +874,16 @@ private:
     std::atomic<bool> sketching{false};
     void saveArrangement() {
         auto lib = getLibrary ? getLibrary() : nullptr; if (lib == nullptr || sketching.exchange(true)) return;
-        struct Song { juce::StringArray row; std::shared_ptr<const mdark::WindowData> w; }; auto songs = std::make_shared<std::vector<Song>>(); const double none = std::nan("");
+        struct Song { juce::StringArray row; std::shared_ptr<const mdark::WindowData> w; juce::String line; }; auto songs = std::make_shared<std::vector<Song>>(); const double none = std::nan("");
         auto n = [](double v, int d) { return std::isfinite(v) ? juce::String(v, d) : juce::String(); };
         for (size_t i = 0; i < tracks.size(); ++i) { const auto& t = tracks[i]; if (t.chart.year > 0 && inUse(i) && t.w2 != nullptr)
-            songs->push_back({juce::StringArray{t.id, t.file, t.artist, juce::String(t.chart.year), juce::String(t.chart.best), t.chart.nearMiss ? "1" : "0", juce::String(t.chart.weeks), n(t.chart.score >= 0 ? t.chart.score : none, 1), n(t.length, 2), n(t.lufs, 2), n(t.bpm, 1), n(t.sr, 0)}, t.w2}); }
+            songs->push_back({juce::StringArray{t.id, t.file, t.artist, juce::String(t.chart.year), juce::String(t.chart.best), t.chart.nearMiss ? "1" : "0", juce::String(t.chart.weeks), n(t.chart.score >= 0 ? t.chart.score : none, 1), n(t.length, 2), n(t.lufs, 2), n(t.bpm, 1), n(t.sr, 0)}, t.w2, traces.count(t.id) ? mdark::hits::packLine(mdark::hits::balanceLine(traces[t.id], traceLine)) : juce::String()}); }
         juce::Component::SafePointer<LabView> sp(this); const auto file = lib->folder.getChildFile("gradelab-arrangement.csv"); status.setText("Comparison done. Writing gradelab-arrangement.csv ...", juce::dontSendNotification);
         pool.addJob([this, sp, songs, file] {
-            mdark::Table t; t.header = juce::StringArray{"id", "file", "artist", "chart_year", "chart_best", "near_miss", "weeks", "chart_score", "length_s", "lufs", "bpm", "rate", "windows", "blocks", "sketch"};
+            mdark::Table t; t.header = juce::StringArray{"id", "file", "artist", "chart_year", "chart_best", "near_miss", "weeks", "chart_score", "length_s", "lufs", "bpm", "rate", "windows", "blocks", "sketch", "balance_line"};
             for (auto& s : *songs) try {
                 const auto k = mdark::hits::sketchOf(s.w->names, s.w->values); if (k.empty()) continue; auto row = s.row;
-                row.add(juce::String((int)(s.w->values.size()/s.w->names.size()))); row.add(juce::String((int)k.size()/mdark::hits::kSketchColumns)); row.add(mdark::hits::packSketch(k)); t.rows.push_back(std::move(row));
+                row.add(juce::String((int)(s.w->values.size()/s.w->names.size()))); row.add(juce::String((int)k.size()/mdark::hits::kSketchColumns)); row.add(mdark::hits::packSketch(k)); row.add(s.line); t.rows.push_back(std::move(row));
             } catch (...) {} //one damaged track must never take the app down
             const bool ok = t.save(file); const int rows = (int)t.rows.size();
             juce::MessageManager::callAsync([this, sp, ok, rows] { if (sp == nullptr) return; sketching = false; if (!busy()) status.setText(ok ? "Comparison done. gradelab-arrangement.csv is in your library folder (" + juce::String(rows) + " songs)." : juce::String("Comparison done, but gradelab-arrangement.csv could not be written. Is it open in another program?"), juce::dontSendNotification); });
@@ -983,7 +985,7 @@ private:
             else if (!r->target.ok()) {line = "No hits in these years"; note = "Choose wider years, or All."; few = true;}
             else {
                 few = r->target.hits < mdhit::kFewHits; line = juce::String(r->target.hits) + " hits" + (few ? "  -  few, so read it loosely" : "");
-                note = "1 = the middle of these hits, 33 = the edge of their zone. " + juce::String(juce::roundToInt(100*r->inside)) + "% of them are inside. A hit = Chart score 85 or more.";
+                note = "1 = the middle of these hits, 33 = the edge of their zone. " + juce::String(juce::roundToInt(100*r->inside)) + "% of them score 33 or lower (green). A hit = Chart score 85 or more.";
             }
             if (left > 0) line << "      measuring new tracks: " << left << " to go";
             repaint(); if (fresh) owner->model.refresh();
@@ -1237,7 +1239,7 @@ private:
             juce::Colour c = kText;
             if (mode == 0 && col >= 4 && col <= 11 && (col - 3)%3 != 0 && num(i, col) > 0.5) c = kAccent; //that hint shows most of the time
             if (mode == 1 && col == 3 && i < (int)owner->scoreResults.size() && owner->scoreResults[(size_t)i].done && owner->scoreResults[(size_t)i].grade != owner->tracks[(size_t)i].grade) c = kYours;
-            if (mode == 1 && (col == kTarget || col == kOff)) {const auto* q = hit(i); if (q != nullptr) c = q->furthest < 0 ? kInside : kText.withAlpha(0.85f);}
+            if (mode == 1 && (col == kTarget || col == kOff)) {const auto* q = hit(i); if (q != nullptr) c = q->number <= (int)mdhit::kEdge ? kInside : kText.withAlpha(0.85f);}
             juce::String t = text(i, col); //no number = 1000 or worse; an empty cell in the Lab column = not re-scored
             if (t.isEmpty() && !owner->tracks[(size_t)i].core2().empty() && (col == 2 || (mode == 1 && col == 3 && i < (int)owner->scoreResults.size() && owner->scoreResults[(size_t)i].done))) { t = "1000+"; c = c.withAlpha(0.6f); }
             g.setColour(c); g.setFont(juce::Font(14.0f));

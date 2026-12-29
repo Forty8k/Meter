@@ -53,6 +53,13 @@ Trace traceOf(const std::string& versionId, double sampleRate, const std::vector
 struct Parts { double number = 0, energy = 0, match = 0, build = 0, spread = 0; };   // number: 1 = best, no upper limit; match: 1 = the meters always agree
 // The last stage of Meter 0.6.8's scoring worked out from a trace: the seven settings shown first in gradeLAB, some thousand times faster than a replay.
 Parts fastScore(const Trace& t, const ScoreParams& s, double traceBlackLine = 0.3);
+// THE BALANCE LINE (the black line on meterDARK's top bar): Chris's black line divided by how far the three meters are apart, smoothed over about 2 seconds, from 6 seconds in. One value per window
+// (NaN before that). Always with Chris's own settings. range: how far it strays from its average over the song; travel: how much it moves up AND down, added up. Both relative to its average, so
+// neither cares how high the line sits, or which way it goes.
+std::vector<float> balanceLine(const Trace& t, double traceBlackLine = 0.3);
+struct Movement { double range = 0, travel = 0; bool ok = false; };  // travel: per minute, read every 4 seconds so that jitter does not count
+Movement movementOf(const std::vector<float>& line);
+juce::String packLine(const std::vector<float>& line);              // half-second averages, 16 bit (value*20000, 65535 = none), zipped as text, for a closer look outside the app
 bool fastScoreKnows(const std::string& versionId);                   // the Meter versions whose last stage this is
 
 struct TuneTrack { int year = 0, side = -1; const Trace* trace = nullptr; };

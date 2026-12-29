@@ -321,6 +321,33 @@ Parts fastScore(const Trace& t, const ScoreParams& s, double traceBlackLine)
     return out;
 }
 
+std::vector<float> balanceLine(const Trace& t, double traceBlackLine)
+{
+    const ScoreParams s; std::vector<float> out(t.windows(), std::nanf("")); double now = -1; const size_t from = (size_t)(6.0/(4096.0/96000.0));
+    const float gp = (float)s.gainPeak, gb = (float)s.gainBass, ge = (float)s.gradeExp; const double scale = s.blackLine/traceBlackLine;
+    for (size_t w = from; w < t.windows(); ++w) {
+        const float* v = &t.v[5*w]; const float P = std::pow(v[0], ge)*gp, S = std::pow(v[1], ge)*(float)(s.gainSlew - v[3]), Z = std::pow(v[2], ge)*gb;
+        const double x = v[4]*scale*0.618033988749894/std::sqrt((std::fabs(P - S) + 1.0)*(std::fabs(Z - S) + 1.0)*(std::fabs(P - Z) + 1.0));
+        if (x > 0 && std::isfinite(x)) now = now < 0 ? x : now + (x - now)*0.02; //(as the plugin draws it: silence leaves it where it was)
+        if (now >= 0) out[w] = (float)now;
+    }
+    return out;
+}
+Movement movementOf(const std::vector<float>& line)
+{
+    Movement m; double n = 0, sum = 0, sq = 0; for (float x : line) if (std::isfinite(x)) {n += 1; sum += x; sq += (double)x*x;} if (n < 700 || sum <= 0) return m; //(half a minute)
+    const double mean = sum/n; m.range = std::sqrt(std::max(0.0, sq/n - mean*mean))/mean;
+    const double perSecond = 96000.0/4096.0; const size_t step = (size_t)(4*perSecond); double moved = 0, last = -1, steps = 0;
+    for (size_t i = 0; i < line.size(); i += step) if (std::isfinite(line[i])) { if (last >= 0) {moved += std::fabs(line[i] - last); steps += 1;} last = line[i]; }
+    m.travel = steps > 0 ? moved/mean/(steps*(double)step/perSecond/60.0) : 0; m.ok = steps > 0; return m;
+}
+juce::String packLine(const std::vector<float>& line)
+{
+    std::vector<unsigned char> b;
+    for (size_t i = 0; i < line.size(); i += 12) { double s = 0; int n = 0; for (size_t k = i; k < std::min(line.size(), i + 12); ++k) if (std::isfinite(line[k])) {s += line[k]; ++n;} const int q = n == 0 ? 65535 : (int)std::min(65534.0, std::max(0.0, s/n*20000.0 + 0.5)); b.push_back((unsigned char)(q & 255)); b.push_back((unsigned char)(q >> 8)); }
+    return packSketch(b);
+}
+
 //================================================================ the search
 namespace {
 struct Knob { double ScoreParams::* m; double lo, hi; };
@@ -564,6 +591,12 @@ int selfTest()
         check(blocks == 20 && at(0, 15) > at(0, 5) + 20 && at(4, 15) > at(4, 5) + 5 && at(7, 15) > at(7, 5) + 10 && std::fabs(at(10, 15) - 20.0*std::log10(0.2)) < 0.4 && std::fabs(at(4, 5) - 40.0*std::log10(0.5)) < 0.3, "the sketch tells the verse from the chorus");
         check(unpackSketch(packSketch(k)) == k, "the sketch survives being written as text"); check(sketchOf({"PEAK_LEFT"}, {1.0f}).empty(), "no sketch without the values it needs"); }
     { Tag c; c.year = 1985; c.best = 60; c.nearMiss = true; Tag u; u.otherYear = 1986; const auto x = sidesOf({c, u, Tag()}, Versus::Charted); check(x[0] == 1 && x[1] == 0 && x[2] == -1 && songYear(u) == 1986 && songYear(c) == 1985, "charted against the rest, where the year is known"); }
+    { //the balance line: a flat song does not move; going up and going down count the same; a song that swings back travels more than one that only climbs
+        auto song = [&](auto level) { Trace t; for (int w = 0; w < 4000; ++w) { const float x = (float)level((double)w/4000.0); t.v.insert(t.v.end(), {1.0f, 1.0f, 1.0f, 0.6f, x}); } return movementOf(balanceLine(t)); };
+        const auto flat = song([](double) {return 1.0;}), up = song([](double x) {return 0.6 + 0.8*x;}), down = song([](double x) {return 1.4 - 0.8*x;}), swing = song([](double x) {return 1.0 + 0.4*std::sin(x*25.0);});
+        check(flat.ok && flat.range < 0.001 && flat.travel < 0.001, "a flat balance line does not move"); check(up.range > 0.15 && std::fabs(up.range - down.range) < 0.03 && std::fabs(up.travel - down.travel) < 0.05*up.travel + 0.02, "up and down count the same");
+        check(swing.travel > 3*up.travel, "swinging travels more than climbing"); check(unpackSketch(packLine(std::vector<float>(1200, 0.5f))).size() == 200, "the balance line as text");
+    }
     bad += hitTargetTest();
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;

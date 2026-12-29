@@ -1,5 +1,13 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 29 Dec 2026 (night): the balance line's movement (Opus 5.6). Branch analyser.
+- His observation (California Dreamin'): what counts is that the balance line moves, up or down, not that it rises. On his 2325 chart songs: build is LOWER for the high scorers in 60% of pairs, black line swing HIGHER in 61%
+  (same for long against short chart runs). Balance of foundation / punch / detail alone 54%; the shipped hit target 56%, because movement is only a small nudge there. Weight .75 -> 4 would give 58%, hits <= 33 59%, near misses 48%.
+  Not built: decide the weight once the balance line has been measured. Top 10 songs that faded fast do NOT climb more than the ones that lasted (51%).
+- `balanceLine` / `movementOf` / `packLine` in HitLab: the plugin's own line (v = line*.618/amount, 2 s smoothing, from 6 s) from the stored trace. In the numbers file (balance_mean / _range / _travel), in step 2 (two rows)
+  and, as half-second averages, in gradelab-arrangement.csv (column balance_line: gzip + base64, 16 bit little endian, value*20000, 65535 = none), so other readings of it need no new build.
+- "Inside" now means one thing in the tables and the bar: a hit target of 33 or lower (green). "Furthest off" can still name the one reading that is past its edge.
+
 ## 29 Dec 2026 (evening): THE HIT TARGET, own columns in the Overview, charted against the rest (Opus 5.6). Branch analyser; the plugin half is on meterdark.
 - Agreed with him: a grade that says "this moves and balances like a finished hit record", useful while mixing. NOT a hit predictor. Chris's grade stays available and exact.
 - `HitTarget.h` (no JUCE) is THE SAME FILE as meterdark's `source/HitTarget.h`: change both together. Live (readings per window), fit (target from hits), grade, builtIn (All years, 1060 of his hits).

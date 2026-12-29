@@ -58,7 +58,7 @@ HitResult gradeByHits(const Table& idx, const std::map<juce::String, std::map<ju
     for (auto& p : findCopies(info, true)) { const size_t a = top(p.first), b = top(p.second); if (a != b) root[std::max(a, b)] = std::min(a, b); }
     for (size_t i = 0; i < songs.size(); ++i) if (top(i) == i) out.songs.push_back(songs[i]);
     out.builtIn = (int)out.songs.size() < mdhit::kFewHits; out.target = out.builtIn ? mdhit::builtIn() : mdhit::fit(out.songs, years.from, years.to);
-    int n = 0, in = 0; for (auto& s : out.songs) if ((years.from <= 0 || s.year >= years.from) && (years.to <= 0 || s.year <= years.to)) {++n; in += mdhit::grade(out.target, s.r).furthest < 0;} out.inside = n > 0 ? (double)in/n : 0;
+    int n = 0, in = 0; for (auto& s : out.songs) if ((years.from <= 0 || s.year >= years.from) && (years.to <= 0 || s.year <= years.to)) {++n; in += mdhit::grade(out.target, s.r).number <= (int)mdhit::kEdge;} out.inside = n > 0 ? (double)in/n : 0;
     for (auto& [id, r] : readings) { const auto g = mdhit::grade(out.target, r); if (g.number > 0) out.grades[id] = g; }
     return out;
 }
