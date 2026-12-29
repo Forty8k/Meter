@@ -133,7 +133,8 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      the decades does not count. The box beside it picks the two groups. A "near miss" charted but never reached the top 40.
      "High chart score against low" is the main one: the top third by Chart score against the bottom third, of the same five years. "Long chart run against short" does the same by the longest
      run on the US or UK chart. The other three go by the highest position alone.
-     Each time it also writes gradelab-numbers.csv into the library folder: everything measured for each song, one row per song, for a closer look outside the app. With "High chart score
+     Each time it also writes two files into the library folder, for a closer look outside the app: gradelab-numbers-<comparison>.csv (everything measured, one row per song; each comparison
+     has its own) and gradelab-arrangement.csv (every chart song in use: where each meter's cloud sits, every half second, to see how much a song changes from part to part). With "High chart score
      against low" the songs in between are measured and written too, though they are not compared.
      The bar goes right when the bigger hits have more of it; the grey zone is what luck alone can do. "Clear" means unlikely to be luck even with twelve measurements looked at.
   3. Find better grade settings: tries hundreds of settings and tests them on years the search did not see. It always starts from Chris's settings, wherever the sliders are, and of all the

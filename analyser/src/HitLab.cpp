@@ -336,6 +336,53 @@ template <class F> void inParallel(size_t n, F f)
 }
 }
 
+const SketchColumn* sketchColumns()
+{
+    static const SketchColumn c[kSketchColumns] = { //foundation = the height of the zero cross dots, as the plugin draws them (0-199, higher = deeper); the rest in dB
+        {"foundation_mean", -20, 199}, {"foundation_min", -20, 199}, {"foundation_max", -20, 199}, {"foundation_sd", 0, 100}, {"peak_mean", -72, 0}, {"peak_max", -72, 0}, {"peak_sd", 0, 24},
+        {"detail_mean", -40, 40}, {"detail_sd", 0, 24}, {"slew_max", -72, 24}, {"loudness_mean", -84, 0}, {"loudness_sd", 0, 24}};
+    return c;
+}
+
+std::vector<unsigned char> sketchOf(const std::vector<std::string>& names, const std::vector<float>& values)
+{
+    static const char* const need[] = {"PEAK_LEFT", "PEAK_RIGHT", "SLEW_LEFT", "SLEW_RIGHT", "ZERO_LEFT", "ZERO_RIGHT"}; int at[6];
+    auto find = [&](const char* n) { const auto f = std::find(names.begin(), names.end(), n); return f == names.end() ? -1 : (int)(f - names.begin()); };
+    for (int i = 0; i < 6; ++i) if ((at[i] = find(need[i])) < 0) return {};
+    const int rl = find("BRMS_LEFT"), rr = find("BRMS_RIGHT"); const size_t k = names.size(), windows = values.size()/k, blocks = windows/(size_t)kSketchWindows; if (blocks == 0) return {};
+    std::vector<unsigned char> out(blocks*(size_t)kSketchColumns);
+    auto db = [](double x, double times) { return times*std::log10(std::max(x, 1.0e-9)); };
+    auto dot = [](float zero) { const float m = std::min(std::max(std::sqrt(std::max(zero, 0.0f))*6.0f - 6.0f, 0.0f), 192.0f); return std::min(std::sqrt(m)*16.2f - 20.0f, 199.0f); }; //as simulateHints and the plugin
+    for (size_t b = 0; b < blocks; ++b) {
+        double sum[5] = {}, sq[5] = {}, lo = 1e9, hi = -1e9, peakMax = -1e9, slewMax = -1e9;
+        for (size_t w = b*(size_t)kSketchWindows; w < (b + 1)*(size_t)kSketchWindows; ++w) {
+            const float* v = &values[w*k]; const double peak = std::max(v[at[0]], v[at[1]]), slew = std::max(v[at[2]], v[at[3]]), f = 0.5*(dot(v[at[4]]) + dot(v[at[5]]));
+            const double p = db(peak, 40), s = db(slew, 20), rms = rl >= 0 && rr >= 0 ? 0.5*(std::fabs(v[rl]) + std::fabs(v[rr])) : 0.0;
+            //detail as the swing bar reads it: 40 log (slew dot height / its blue-dot peak)
+            const double d = std::min(std::max(40.0*std::log10(std::max(std::sqrt(slew)*300.0, 0.01)/std::max(peak*200.0*0.945433426957143, 0.01)), -40.0), 40.0);
+            const double x[5] = {f, p, d, db(rms, 20), 0}; for (int q = 0; q < 4; ++q) {sum[q] += x[q]; sq[q] += x[q]*x[q];}
+            lo = std::min(lo, f); hi = std::max(hi, f); peakMax = std::max(peakMax, p); slewMax = std::max(slewMax, s);
+        }
+        const double n = kSketchWindows; auto mean = [&](int q) { return sum[q]/n; }; auto sd = [&](int q) { return std::sqrt(std::max(0.0, sq[q]/n - mean(q)*mean(q))); };
+        const double y[kSketchColumns] = {mean(0), lo, hi, sd(0), mean(1), peakMax, sd(1), mean(2), sd(2), slewMax, mean(3), sd(3)};
+        for (int c = 0; c < kSketchColumns; ++c) { const auto& r = sketchColumns()[c]; const double u = (y[c] - r.lo)/(r.hi - r.lo)*255.0; out[(size_t)c*blocks + b] = (unsigned char)(std::isfinite(u) ? juce::jlimit(0, 255, juce::roundToInt(u)) : 0); }
+    }
+    return out;
+}
+
+juce::String packSketch(const std::vector<unsigned char>& sketch)
+{
+    juce::MemoryOutputStream mem; { juce::GZIPCompressorOutputStream z(mem, 9); z.write(sketch.data(), sketch.size()); }
+    return juce::Base64::toBase64(mem.getData(), mem.getDataSize());
+}
+
+std::vector<unsigned char> unpackSketch(const juce::String& text)
+{
+    juce::MemoryOutputStream mem; if (!juce::Base64::convertFromBase64(mem, text)) return {};
+    juce::MemoryInputStream in(mem.getData(), mem.getDataSize(), false); juce::GZIPDecompressorInputStream z(in); juce::MemoryBlock all; z.readIntoMemoryBlock(all);
+    const auto* p = static_cast<const unsigned char*>(all.getData()); return {p, p + all.getSize()};
+}
+
 TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& now, double traceBlackLine, int tries, std::function<void(double)> progress, std::function<bool()> shouldStop)
 {
     //always from Chris's settings, never from the sliders: a search that starts where the last one ended drifts further every time, and flatters itself on songs it already knows
@@ -507,6 +554,12 @@ int selfTest()
         std::vector<TuneTrack> tt; for (size_t i = 0; i < 48; ++i) tt.push_back({1960 + (int)(i/2 % 4)*5, (int)(i % 2), &traces[i % traces.size()]}); ScoreParams odd; odd.matchPower = 2.9; odd.buildPower = 0.05; odd.numSize = 1.6;
         const auto a = tune(tt, ScoreParams(), 0.3, 60), b = tune(tt, odd, 0.3, 60); bool same = b.hasNow && !a.hasNow; for (auto& kn : knobs()) same = same && a.best.*(kn.m) == b.best.*(kn.m); check(same && a.best.numSize == b.best.numSize, "the same result wherever the sliders are");
         check(!planted(true, 5).why.empty(), "says which settings mattered"); }
+    { //the arrangement sketch: a quiet verse with little low end, then a loud, deep and bright chorus
+        const std::vector<std::string> names{"PEAK_LEFT", "PEAK_RIGHT", "SLEW_LEFT", "SLEW_RIGHT", "ZERO_LEFT", "ZERO_RIGHT", "BRMS_LEFT", "BRMS_RIGHT"}; std::vector<float> v;
+        for (int w = 0; w < 250; ++w) { const bool chorus = w >= 120; const float p = chorus ? 0.9f : 0.5f, s = chorus ? 0.5f : 0.02f, z = chorus ? 300.0f : 20.0f, r = chorus ? 0.2f : 0.05f; v.insert(v.end(), {p, p, s, s, z, z, r, r}); }
+        const auto k = sketchOf(names, v); const size_t blocks = k.size()/(size_t)kSketchColumns; auto at = [&](int c, size_t b) { const auto& q = sketchColumns()[c]; return q.lo + (q.hi - q.lo)*k[(size_t)c*blocks + b]/255.0; };
+        check(blocks == 20 && at(0, 15) > at(0, 5) + 20 && at(4, 15) > at(4, 5) + 5 && at(7, 15) > at(7, 5) + 10 && std::fabs(at(10, 15) - 20.0*std::log10(0.2)) < 0.4 && std::fabs(at(4, 5) - 40.0*std::log10(0.5)) < 0.3, "the sketch tells the verse from the chorus");
+        check(unpackSketch(packSketch(k)) == k, "the sketch survives being written as text"); check(sketchOf({"PEAK_LEFT"}, {1.0f}).empty(), "no sketch without the values it needs"); }
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;
 }

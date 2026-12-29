@@ -819,9 +819,9 @@ private:
         report.note = !most.enough() ? "Too few songs from the same years yet (it needs at least 10 on each side)." : clear ? juce::String(clear) + (clear == 1 ? " measurement differs clearly." : " measurements differ clearly.") + " That is something to tune towards." : maybe ? "Nothing clear yet; a \"maybe\" is often luck. More songs will settle it." : gradeMissing ? "The grade could not be compared yet. No difference in the other measurements." : "No difference found between the two groups with these songs.";
         report.one = say.one; report.many = say.many; report.other = say.other; saveNumbers(readings, in);
         report.tuned = false; report.shown = true; resized(); report.repaint();
-        status.setText("Comparison done.", juce::dontSendNotification);
+        status.setText("Comparison done.", juce::dontSendNotification); saveArrangement();
     }
-    //gradelab-numbers.csv in the library folder: everything that was measured for each song of this comparison, one row per song, for a closer look outside the app
+    //gradelab-numbers-<comparison>.csv in the library folder: everything that was measured for each song of this comparison, one row per song, for a closer look outside the app
     bool inBetween(size_t i) const { return versus() == mdark::hits::Versus::ChartScore && sides[i] < 0 && tracks[i].chart.score >= 0 && inUse(i); } //neither high nor low: not compared, but in the numbers file
     void saveNumbers(const std::vector<mdark::HintTrackResult>& readings, const std::vector<size_t>& compared) {
         auto in = compared; for (size_t i = 0; i < tracks.size(); ++i) if (inBetween(i)) in.push_back(i);
@@ -846,7 +846,27 @@ private:
         } };
         { std::vector<std::thread> th; for (int c = 1; c < juce::jlimit(1, 8, (int)std::thread::hardware_concurrency()); ++c) th.emplace_back(work); work(); for (auto& x : th) x.join(); }
         for (auto& c : made) if (!c.isEmpty()) t.rows.push_back(c);
-        t.save(lib->folder.getChildFile("gradelab-numbers.csv"));
+        static const char* const which[] = {"", "top10-near-misses", "top10-21-40", "hits-near-misses", "chart-run", "chart-score"}; const int v = juce::jlimit(0, 5, (int)versus());
+        t.save(lib->folder.getChildFile(juce::String("gradelab-numbers-") + which[v] + ".csv")); //one file per comparison
+    }
+    //gradelab-arrangement.csv: every chart song in use, whatever the comparison, with its arrangement sketch (HitLab.h). Written in the background; it only reads what is loaded.
+    std::atomic<bool> sketching{false};
+    void saveArrangement() {
+        auto lib = getLibrary ? getLibrary() : nullptr; if (lib == nullptr || sketching.exchange(true)) return;
+        struct Song { juce::StringArray row; std::shared_ptr<const mdark::WindowData> w; }; auto songs = std::make_shared<std::vector<Song>>(); const double none = std::nan("");
+        auto n = [](double v, int d) { return std::isfinite(v) ? juce::String(v, d) : juce::String(); };
+        for (size_t i = 0; i < tracks.size(); ++i) { const auto& t = tracks[i]; if (t.chart.year > 0 && inUse(i) && t.w2 != nullptr)
+            songs->push_back({juce::StringArray{t.id, t.file, t.artist, juce::String(t.chart.year), juce::String(t.chart.best), t.chart.nearMiss ? "1" : "0", juce::String(t.chart.weeks), n(t.chart.score >= 0 ? t.chart.score : none, 1), n(t.length, 2), n(t.lufs, 2), n(t.bpm, 1), n(t.sr, 0)}, t.w2}); }
+        juce::Component::SafePointer<LabView> sp(this); const auto file = lib->folder.getChildFile("gradelab-arrangement.csv"); status.setText("Comparison done. Writing gradelab-arrangement.csv ...", juce::dontSendNotification);
+        pool.addJob([this, sp, songs, file] {
+            mdark::Table t; t.header = juce::StringArray{"id", "file", "artist", "chart_year", "chart_best", "near_miss", "weeks", "chart_score", "length_s", "lufs", "bpm", "rate", "windows", "blocks", "sketch"};
+            for (auto& s : *songs) try {
+                const auto k = mdark::hits::sketchOf(s.w->names, s.w->values); if (k.empty()) continue; auto row = s.row;
+                row.add(juce::String((int)(s.w->values.size()/s.w->names.size()))); row.add(juce::String((int)k.size()/mdark::hits::kSketchColumns)); row.add(mdark::hits::packSketch(k)); t.rows.push_back(std::move(row));
+            } catch (...) {} //one damaged track must never take the app down
+            const bool ok = t.save(file); const int rows = (int)t.rows.size();
+            juce::MessageManager::callAsync([this, sp, ok, rows] { if (sp == nullptr) return; sketching = false; if (!busy()) status.setText(ok ? "Comparison done. gradelab-arrangement.csv is in your library folder (" + juce::String(rows) + " songs)." : juce::String("Comparison done, but gradelab-arrangement.csv could not be written. Is it open in another program?"), juce::dontSendNotification); });
+        });
     }
     void startTuning() {
         using namespace mdark::hits;
@@ -1061,12 +1081,13 @@ private:
             } else {
                 const char* c[] = {"Track", "Grade", "Lab grade", "Chart year", "Chart", "Moved"};
                 for (int i = 0; i < 6; ++i) h.addColumn(c[i], i + 1, i == 0 ? 236 : i == 2 || i == 3 ? 84 : 76, 30, 600, juce::TableHeaderComponent::defaultFlags);
+                h.addColumn("Chart score", kScore, 88, 30, 600, juce::TableHeaderComponent::defaultFlags, 3); //beside the Lab grade
             }
             h.addColumn("Artist", kArtist, 150, 30, 600, juce::TableHeaderComponent::defaultFlags, 1); //second, whatever its number: the others keep theirs
             sortCol = 1; fwd = true;
             refresh();
         }
-        static constexpr int kArtist = 20;
+        static constexpr int kArtist = 20, kScore = 21;
         double num(int i, int col) const {
             const auto& o = *owner;
             if (mode == 0) {
@@ -1076,7 +1097,7 @@ private:
                 const int k = (col - 3)/3, what = (col - 3)%3;
                 return what == 0 ? r.reading[k] : (what == 1 ? r.under[k] : r.over[k]);
             }
-            switch (col) {case 4: return o.tracks[(size_t)i].chart.year; case 5: return o.tracks[(size_t)i].chart.best;
+            switch (col) {case kScore: return o.tracks[(size_t)i].chart.score; case 4: return o.tracks[(size_t)i].chart.year; case 5: return o.tracks[(size_t)i].chart.best;
                           case 6: return i < (int)o.labRanks.size() ? o.origRank((size_t)i) - o.labRanks[(size_t)i] : 0; default: return 0;}
         }
         juce::String text(int i, int col) const {
@@ -1092,6 +1113,7 @@ private:
                 return pct ? juce::String(juce::roundToInt(num(i, col)*100.0)) : juce::String(num(i, col), 2);
             }
             if (col == 3) return i < (int)o.scoreResults.size() && o.scoreResults[(size_t)i].done ? o.scoreResults[(size_t)i].grade : juce::String();
+            if (col == kScore) return t.chart.score >= 0 ? juce::String(t.chart.score, 1) : juce::String();
             if (col == 4) return t.chart.year > 0 ? juce::String(t.chart.year) : juce::String();
             if (col == 5) return t.chart.year <= 0 ? juce::String() : t.chart.nearMiss ? "miss (" + juce::String(t.chart.best) + ")" : juce::String(t.chart.best);
             if (o.labRanks.empty() || o.labRanks[(size_t)i] == 0) return {};

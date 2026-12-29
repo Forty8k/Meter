@@ -1,5 +1,14 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 29 Dec 2026 (late morning): the arrangement file (Opus 5.6). analyser only; meterDARK stays as it is, his wish (this round is only about the grade).
+- His idea: big hits have variety in the arrangement. Take the 8 s foundation cloud as one blob, compare it with the next 8 s, then verse-length blocks with each other. Looked for OUTSIDE the app first; only what holds up becomes a slider.
+- Step 2 also writes gradelab-arrangement.csv: every chart song in use, `sketch` = base64(zlib(bytes)), 12 columns x blocks of 12 windows (0.51 s), column after column, 0-255 over the ranges in hits::sketchColumns(). About 5 KB a song.
+- gradelab-numbers-<comparison>.csv: one per comparison (they used to overwrite each other). Chart score column in gradeLAB beside the Lab grade.
+- Found offline in his 1,876 chart songs (share of same-years pairs, high v low Chart score): the seven sliders end at 52% on unseen years. Black line swing (sd / mean) 61%, nothing before 1975, gone within one artist (partly
+  style: pop / electronic high, rock low). Middle fuller than start and end 57%, every era, 61% within a genre. All measurements together about 64%.
+- Low-charting songs by artists he already has ("quick leavers", 476) are being added; a quarter of those artists is held back as a final test: do not tune on them.
+- "Jay?Z", "Salt?N?Pepa": the ? is in the files' own tags, not a reading fault.
+
 ## 29 Dec 2026, a calmer search, Chart score as the target (Opus 5.6). analyser + meterdark. Built on his "Build as needed".
 - He found the first tuning runs went to the limits, left most Lab grades blank and graded worse than stock. Causes: the search started from the sliders (each run drifted further and flattered itself), took the luckiest of
   hundreds of near-equal settings, and nothing kept the finished numbers in range ("size of the numbers" was really the black line, capped at 3).

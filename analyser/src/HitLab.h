@@ -69,6 +69,15 @@ struct TuneResult {
 TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& now, double traceBlackLine, int tries,
                 std::function<void(double)> progress = {}, std::function<bool()> shouldStop = {});
 
+// THE ARRANGEMENT SKETCH: where each meter's cloud sits, every half second (kSketchWindows windows), so that the shift from one part of a song to another can be looked at over any
+// length of time outside the app. kSketchColumns bytes per block, one column after the other, each value 0-255 over the range in sketchColumns(); packed and written as text.
+constexpr int kSketchWindows = 12, kSketchColumns = 12;
+struct SketchColumn { const char* name; double lo, hi; };
+const SketchColumn* sketchColumns();
+std::vector<unsigned char> sketchOf(const std::vector<std::string>& names, const std::vector<float>& values);   // empty when the values it needs are missing
+juce::String packSketch(const std::vector<unsigned char>& sketch);
+std::vector<unsigned char> unpackSketch(const juce::String& text);
+
 int selfTest();   // --hit-test: returns how many checks failed
 
 }} // namespace
