@@ -1269,7 +1269,7 @@ struct AirwindowsMeter : public juce::Component
                       curvePS = 1.57079632679489661923, curveBass = 3.14159265358979323846, gradeExp = 1.618033988749894, gradeRise = 0.1,
                       balanceExp = 1.618033988749894, letterExp = 1.618033988749894, clipLevel = 197.0, clipDecay = 0.99, clipDecayBoth = 0.975,
                       clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125,
-                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0; } mdP;
+                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0, numSize = 0.0, numPower = 1.0; } mdP;
     //(tuned) DETAIL DECAY: hot slew bins (high up the meter) empty faster, so a brief overslew fades quickly and a sustained one keeps refilling.
     //FILL GATE: a hot slew bin fills at full strength only if it was also hit in the window before; a lone hit counts for less, more so the hotter the bin.
     float mdDecay = 0.0f, mdGate = 0.0f;
@@ -1509,11 +1509,11 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
             previousNub = scoreNub;
             //this is the ongoing 'how consistently is the energy rising' metric
             
-            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,mdP.buildPower) ,1.618033988749894)) /pow(outputDivisor,mdP.spreadPower);
+            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(mdP.buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,mdP.buildPower) ,1.618033988749894)) /pow(outputDivisor,mdP.spreadPower);
             //this is our big score maker, that incorporates 'slow build' quality and 'dot weight maximizing'
             //slow build means Meter likes it if the score is increasing as in Stairway to Heaven and many more
             //dot weight maximizing means if the hot moments are happening at all energy levels that's good
-            if (numberScore < 1.45) numberScore = 1.45; //top position of nub should not overlap: (int) 1.45 is still 1
+            numberScore = pow(10.0,mdP.numSize)*pow(100.0,1.0-mdP.numPower)*pow(numberScore,mdP.numPower); if (numberScore < 1.45) numberScore = 1.45; //top position of nub should not overlap: (int) 1.45 is still 1
             if (numberScore < 1000.0) bonusScore = juce::String((int)numberScore);
             else bonusScore = juce::String(" ");
             
@@ -1632,7 +1632,7 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
     
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,mdP.buildPower),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(mdP.buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,mdP.buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);
@@ -1655,7 +1655,7 @@ inline void AirwindowsMeter::paint(juce::Graphics &g)
 }
 
 
-static constexpr const char* kGradeLabKeys[] = {"decaySlew", "binCap", "decayPeak", "decayBass", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "gainPeak", "gainSlew", "gainBass", "matchPower", "buildPower", "spreadPower", "toneDecay"}; //the gradeLAB settings this version's tuned copy takes
+static constexpr const char* kGradeLabKeys[] = {"decaySlew", "binCap", "decayPeak", "decayBass", "curvePS", "curveBass", "gradeExp", "clipLevel", "clipDecay", "clipDecayBoth", "clipWeight", "blackLine", "gainPeak", "gainSlew", "gainBass", "matchPower", "buildPower", "spreadPower", "numPower", "numSize", "toneDecay"}; //the gradeLAB settings this version's tuned copy takes
 inline void dispatch(AirwindowsMeter& meter, const PluginProcessor::AudioToUIMessage& msg, bool& repaintTS) {
     switch (msg.what) {
             case PluginProcessor::AudioToUIMessage::NEW_VALUE: break; //no knobs on this plugin

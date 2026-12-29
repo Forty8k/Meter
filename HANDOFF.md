@@ -4,6 +4,9 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 29 Dec 2026: numSize, numPower and build below 0 reach the plugin (Opus 5.6). Branch meterdark.
+- Same three rules as the Analyser's generator (GRADE_RULES, MdParams, applyGradeLab). numSize = powers of ten (0 = stock), numPower = range around 100 (1 = stock); neither changes which song beats which. Defaults = Chris exactly.
+
 ## 28 Dec 2026 (night): the standalone window has minimise, maximise / restore (Opus 5.6). Branch meterdark.
 - JUCE's StandaloneFilterWindow only asks for minimise + close. PluginEditor::parentHierarchyChanged switches the maximise button on, NOT at once but with callAsync: during the window's construction it
   leaves the window 134 x 134. JUCE and Chris's files are untouched; in a DAW nothing changes. While maximised the saved size stays the one from before.

@@ -51,8 +51,10 @@ GRADE_RULES = [
     ("gainBass",   "pow(bassScore, (float)mdP.gradeExp)*1.0879f", "pow(bassScore, (float)mdP.gradeExp)*(float)mdP.gainBass", "paint"),
     ("matchPower", "cumulativePlus += blackLine/cumulativeAmount;", "cumulativePlus += blackLine/pow(cumulativeAmount,mdP.matchPower);", "paint"),
     ("matchPower", "(blackLine*0.618033988749894)/cumulativeAmount,", "(blackLine*0.618033988749894)/pow(cumulativeAmount,mdP.matchPower),", "paint"),
-    ("buildPower", "pow(cumulativeUp/durationUp,1.618033988749894)", "pow(cumulativeUp/durationUp,mdP.buildPower)", "paint"),
+    ("buildPower", "pow(cumulativeUp/durationUp,1.618033988749894)", "pow(mdP.buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,mdP.buildPower)", "paint"),   # below 0: rising counts against a song
     ("spreadPower", "/outputDivisor;", "/pow(outputDivisor,mdP.spreadPower);", "paint"),
+    ("numPower",   "if (numberScore < 1.45)", "numberScore = pow(numberScore,mdP.numPower); if (numberScore < 1.45)", "paint"),
+    ("numSize",   "numberScore = pow(numberScore,mdP.numPower);", "numberScore = pow(10.0,mdP.numSize)*pow(100.0,1.0-mdP.numPower)*pow(numberScore,mdP.numPower);", "paint"),
     ("toneDecay",  "*0.125f*meter.outputVol", "*(float)meter.mdP.toneDecay*meter.outputVol", "editor"),
 ]
 
@@ -106,7 +108,7 @@ for d in dirs:
                       curvePS = 1.57079632679489661923, curveBass = 3.14159265358979323846, gradeExp = 1.618033988749894, gradeRise = 0.1,
                       balanceExp = 1.618033988749894, letterExp = 1.618033988749894, clipLevel = 197.0, clipDecay = 0.99, clipDecayBoth = 0.975,
                       clipWeight = 1.618033988749894, blackLine = 0.3, toneDecay = 0.125,
-                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0; } mdP;
+                      gainPeak = 1.268, gainSlew = 1.85, gainBass = 1.0879, matchPower = 1.0, buildPower = 1.618033988749894, spreadPower = 1.0, numSize = 0.0, numPower = 1.0; } mdP;
     //(tuned) DETAIL DECAY: hot slew bins (high up the meter) empty faster, so a brief overslew fades quickly and a sustained one keeps refilling.
     //FILL GATE: a hot slew bin fills at full strength only if it was also hit in the window before; a lone hit counts for less, more so the hotter the bin.
     float mdDecay = 0.0f, mdGate = 0.0f;
