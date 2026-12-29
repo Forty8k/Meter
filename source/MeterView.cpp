@@ -409,7 +409,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The ring's colour = the section that needs work (white = all three in balance), thicker the longer it has
     //been out. It grows a point towards where the grade is heading, and the tail reaches back to where it was about 10 seconds ago.
     {
-        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*3.5f, top = 2.0f + tabs + fs*1.7f + arrows + r, markers = fs*1.5f*(float)(1 + (viewMode == 1 ? 2 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
+        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*3.5f, rows = hitMode == 1 ? fs*4.7f : fs*1.9f, top = 2.0f + tabs + rows + arrows + r, markers = fs*1.5f*(float)(1 + (viewMode == 1 ? 2 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
         const float end = (float)l.footY - markers - r - arrows;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
@@ -419,15 +419,29 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             text(m == 0 ? "timeline" : "map", t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, on ? juce::Colours::white : kSoft.withAlpha(0.7f), fs*0.85f, on);
             hit((int)gx, (int)t.getY(), (int)gw, (int)(fs*1.5f), hitTimeline + m);
         }
-        text(gradeTuned ? "grade *" : "grade", gx, 2.0f + tabs + fs*0.3f, gw, fs*1.3f, juce::Justification::centred, juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring
-        for (int q : {1, 2, 5, 10, 20, 50, 99}) {
+        const bool aims = hitMode == 1; //the hit target instead of Chris's grade: a click on the name switches
+        {
+            const juce::Rectangle<float> t(gx + fs*0.35f, 2.0f + tabs + fs*0.35f, gw - fs*0.7f, fs*1.4f); g.setColour(juce::Colour(60, 66, 78)); g.drawRoundedRectangle(t.reduced(0.5f), 3.0f, 1.0f);
+            text(aims ? "hit target" : (gradeTuned ? "grade *" : "grade"), t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, aims ? kYellow : juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring
+            hit((int)gx, (int)t.getY(), (int)gw, (int)(fs*1.5f), hitGradeKind);
+        }
+        if (aims) { //which hits (a click chooses the years), and what is furthest off
+            const float ry = 2.0f + tabs + fs*1.95f; const bool few = hitCount > 0 && hitCount < mdhit::kFewHits;
+            text(yearsText(), gx + 2.0f, ry, gw - 4.0f, fs*1.3f, juce::Justification::centred, few ? kYellow : kSoft, fs*0.85f); hit((int)gx, (int)ry, (int)gw, (int)(fs*1.35f), hitYears);
+            const bool some = hitShown() > 0.0f; const int k = hitGrade.furthest;
+            text(!some ? "listening" : !hitGrade.settled ? "settling" : juce::String(hitGrade.word()), gx + 2.0f, ry + fs*1.35f, gw - 4.0f, fs*1.4f, juce::Justification::centred, !some || !hitGrade.settled ? kSoft.withAlpha(0.6f) : k < 0 ? juce::Colours::white : kSection[k].brighter(0.35f), fs*0.95f, some && hitGrade.settled);
+            g.setColour(juce::Colours::white.withAlpha(0.16f)); g.fillRect(gx + 1.0f, Y(1.0), fs*0.5f, Y(mdhit::kEdge) - Y(1.0)); //the zone most hits are in
+        }
+        for (int q : {1, 2, 5, 10, 20, 33, 50, 99}) {
+            if ((q == 33) != aims && (q == 33 || q == 20 || q == 50)) {if (q == 33) continue; if (aims && Y(50) - Y(33) < fs*1.3f) continue;}
             g.setColour(juce::Colour(130, 136, 150)); g.fillRect(gx + 1.0f, std::floor(Y(q)), fs*0.5f, 1.0f);
             text(juce::String(q), gx + fs*0.75f, Y(q) - fs*0.7f, fs*2.0f, fs*1.4f, juce::Justification::centredLeft, juce::Colour(140, 146, 160), fs*0.82f);
         }
-        const double now = dataGrade[(size_t)((pos + cols - 1)%cols)]; const float x = gx + gw - r - fs*0.3f, y = now > 0.0 ? Y(now) : end;
+        const double now = aims ? (double)hitShown() : (double)dataGrade[(size_t)((pos + cols - 1)%cols)]; const float x = gx + gw - r - fs*0.3f, y = now > 0.0 ? Y(now) : end;
         //ONE SHAPE: the ring grows a point towards where the grade is heading; the point is longer the faster it moves, and never quite goes away
-        const float out = needsWork >= 0 ? outFor[needsWork] : 0.0f, ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
-        const juce::Colour rc = now <= 0.0 ? kEdge : (needsWork >= 0 ? kSection[needsWork] : juce::Colours::white);
+        const int needs = aims ? hitGrade.furthest : needsWork; //(the hit target: the section furthest from the hits, thicker the further)
+        const float out = needs < 0 ? 0.0f : aims ? greater(((float)now - 20.0f)*0.4f, 4.0f) : outFor[needs], ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
+        const juce::Colour rc = now <= 0.0 ? kEdge : (needs >= 0 ? kSection[needs] : juce::Colours::white);
         juce::Path shape; shape.addEllipse(x - r, y - r, r*2.0f, r*2.0f);
         if (now > 0.0 && gradeDir != 0) {
             const float then = Y(gradeThen), sgn = gradeDir > 0 ? -1.0f : 1.0f;
@@ -439,7 +453,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         g.setColour(rc); g.fillPath(shape);
         g.setColour(kBack); g.fillEllipse(x - r + ring, y - r + ring, (r - ring)*2.0f, (r - ring)*2.0f);
         const juce::String n = now <= 0.0 ? juce::String("-") : (now < 1000.0 ? juce::String((int)now) : juce::String("999+"));
-        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colours::white : kSoft, n.length() > 3 ? fs*0.68f : (n.length() > 2 ? fs*0.88f : fs*1.15f), true);
+        text(n, x - r, y - r, r*2.0f, r*2.0f, juce::Justification::centred, now > 0.0 ? juce::Colours::white.withAlpha(aims && !hitGrade.settled ? 0.55f : 1.0f) : kSoft, n.length() > 3 ? fs*0.68f : (n.length() > 2 ? fs*0.88f : fs*1.15f), true);
         //under it: the lab markers (yellow = settings from the Analyser in use, a click switches them off here) and "tune"
         float my = (float)l.footY - markers;
         auto marker = [&](const juce::String& t, juce::Colour col, int id) {text(t, gx + 2.0f, my, gw - 4.0f, fs*1.4f, juce::Justification::centred, col, fs*0.85f); if (id >= 0) hit((int)gx, (int)my, (int)gw, (int)(fs*1.5f), id); my += fs*1.5f;};
@@ -679,7 +693,7 @@ void AirwindowsMeter::paintSmall(juce::Graphics& g)
     }
     g.setColour(juce::Colours::darkgrey); for (float y : {20.0f, 200.0f, 400.0f}) g.fillRect(0, (int)(y*vS), getWidth(), 1);
     g.setColour(juce::Colours::grey); g.fillRect(pos, 0, 1, getHeight());
-    const juce::String score = bonusScore + (gradeTuned ? "*" : "");
+    const juce::String score = hitMode == 1 ? (hitShown() > 0.0f ? juce::String((int)hitShown()) : juce::String("-")) : bonusScore + (gradeTuned ? "*" : "");
     g.setFont(font((float)(std::sqrt(vS*64.0f)*1.618f)*11.0f));
     g.setColour(juce::Colours::white.withAlpha(0.6f)); g.drawText(score, 1, 1, displayWidth + 1, displayHeight + 1, juce::Justification::centred, false);
     g.setColour(juce::Colours::black); g.drawText(score, 0, 0, displayWidth, displayHeight, juce::Justification::centred, false);
@@ -717,10 +731,12 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
         timeMode = bars ? 2 : 1; repaint(); return;
     }
     if (id == hitTune) {tuneOpen = !tuneOpen; repaint(); return;}
+    if (id == hitGradeKind) {hitMode = hitMode == 1 ? 0 : 1; trendCount = 0; gradeDir = 0; gradeMove = 0.0f; repaint(); return;}
+    if (id == hitYears) {if (onYears) onYears(); return;}
     if (id == hitHintLab) {switchHintLab(); repaint(); return;}
     if (id == hitGradeLab) {gradeLabDisabled = !gradeLabDisabled; repaint(); return;} //(the editor picks it up)
     if (id == hitSave) {if (onSaveDefault) onSaveDefault(); savedAtMs = juce::Time::getMillisecondCounter(); repaint(); return;}
-    if (id == hitFactory) {for (int i = 0; i < kTuneCount; ++i) tune[i] = lab.fromFile && lab.hasTune[i] ? lab.tuneVal[i] : tuneDefault[i]; repaint(); return;} //hintLAB's settings while it is in use, else the factory ones
+    if (id == hitFactory) {for (int i = 0; i < kTuneCount; ++i) tune[i] = lab.fromFile && lab.hasTune[i] ? lab.tuneVal[i] : factory[i]; repaint(); return;} //hintLAB's settings while it is in use, else the factory ones (the swing bars' come from the hits)
     if (id == 12 || id == 17) {tune[id] = tune[id] > 0.5f ? 0.0f : 1.0f; repaint(); return;}
     if (id >= 0 && id < kTuneCount) {
         if (twice) {tune[id] = tuneUser[id]; repaint();} else {tuneDragging = id; tuneDragStart = tune[id];}

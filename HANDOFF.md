@@ -4,6 +4,15 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 29 Dec 2026 (evening): THE HIT TARGET in the grade column, and swing bar limits from the hits (Opus 5.6). Branch meterdark.
+- A click on "grade" (top right) shows the hit target instead of Chris's grade; a click on the years under it opens the menu. Off by default. Mode and years are saved with the project and the default preset.
+  "listening" until 15 s of music, "settling" (dim number) until 90 s, then inside / steady / wild / dynamic / squashed / warm / bright.
+- `HitTarget.h` is THE SAME FILE as analyser/src/HitTarget.h (change both together). `HitLimits.h` = the Analyser's file (hit-target.csv, checked once a second) and the swing bars' limits. No file: the built-in target.
+- Fed in PluginEditor::idle once per window: the real values, plus Chris's own peak score (what his paint adds to outputB, / 1.268), blackLine and cumulativeUp / durationUp. His code is untouched, the generator did not change.
+- Swing bars: factory limits = the middle of the hits' zone, ends = zone edges plus fixed margins (hitlimits::apply), broad: in 4 of 5 hits at most a tenth of the song goes past a mark. A bar that still has its factory
+  limits follows the years (`hitBars`, saved); one he set himself stays; hintLAB wins while its file is there, and when that file goes away the bars go back to the hits' limits. Preset / project version 17.
+- Checked: plugin = Analyser on 3 full songs (all six readings and the number); Chris's grade = the Analyser's matched grade; save / load / old project / hintLAB in and out.
+
 ## 29 Dec 2026: numSize, numPower and build below 0 reach the plugin (Opus 5.6). Branch meterdark.
 - Same three rules as the Analyser's generator (GRADE_RULES, MdParams, applyGradeLab). numSize = powers of ten (0 = stock), numPower = range around 100 (1 = stock); neither changes which song beats which. Defaults = Chris exactly.
 

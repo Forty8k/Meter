@@ -4,6 +4,7 @@
 #ifndef AIRWINDOWSUI_H
 #define AIRWINDOWSUI_H
 #include <functional>
+#include "HitTarget.h"
 #include "PluginProcessor.h"
 
 
@@ -239,7 +240,7 @@ struct AirwindowsMeter : public juce::Component
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133, hitTrail = 134, hitHz = 135, hitDb = 136};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133, hitTrail = 134, hitHz = 135, hitDb = 136, hitGradeKind = 137, hitYears = 138};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -267,9 +268,10 @@ struct AirwindowsMeter : public juce::Component
     //DYNAMICS: the same idea. The reading is how flat the peaks are (0 = peaks swing a lot, 1 = every window peaks at the same level), measured as how far each window's
     //peak lands from the slow mean peak level, so it does not depend on how loud the material is. tune[11] = the balance point, tune[2] = how far BELOW it counts as headroom
     //(undercompressed), tune[3] = how far ABOVE it counts as squashed (a flat line, a test tone, an over-compressed or saturated sound).
-    float tune[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
-    static constexpr float tuneDefault[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
-    float tuneUser[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f}; //the saved default preset (double-click on a label goes back to this)
+    float tune[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f};
+    static constexpr float tuneDefault[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f};
+    float factory[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f}; //tuneDefault, with the swing bars' limits for the years the hit target is set to (HitLimits.h)
+    float tuneUser[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f}; //the saved default preset (double-click on a label goes back to this)
     std::function<void()> onSaveDefault; //set by the editor: writes tune and trims to the preset file
     juce::uint32 savedAtMs = 0;
     //LAB TUNING: the constants that shape the hint readings. Factory values below; the Analyser's hintLAB can export new ones to
@@ -316,7 +318,7 @@ struct AirwindowsMeter : public juce::Component
     juce::int64 labApplied = 0; juce::Time labOffTime; //the export the tune settings already include; and the one that was there when hintLAB was switched off here
     static bool fromLab(int i) {return i <= 5 || i == 8 || i == 9 || i == 11 || i == 18;} //the tune settings that belong with the readings
     juce::uint32 labSyncedAtMs = 0; //for the short "synced" note
-    void takeLabTuning();
+    void takeLabTuning(); int labMissing = 0;
     void switchHintLab();
     bool tuneOpen = false;
     int tuneDragging = -1;
@@ -338,6 +340,12 @@ struct AirwindowsMeter : public juce::Component
     //THE LAB MARKERS on the bottom row: "hintLAB" (hint constants from the Analyser) and "gradeLAB" (scoring constants from the Analyser). A click switches either
     //off for this meter (back to stock) and on again. gradeLabState is set by the editor: 0 = no file, 1 = active, 2 = switched off, 3 = tuned on another Meter version.
     bool hintLabDisabled = false, hintLabFile = false, gradeLabDisabled = false; int gradeLabState = 0;
+    //THE HIT TARGET ("this moves and balances like a finished hit record", see HitTarget.h): hitMode 1 = the grade column shows it instead of Chris's grade. The years are the hits it aims for (0 = open).
+    //All of it is set by the editor, once per window; Chris's own grade keeps running underneath, so switching is instant.
+    int hitMode = 0, hitFrom = 0, hitTo = 0, hitCount = 0; /*how many hits; 0 = the built-in target*/ mdhit::Grade hitGrade; double hitSeconds = 0.0; std::function<void()> onYears;
+    static constexpr double hitFirst = 15.0; //seconds of music before a number shows at all
+    float hitShown() const {return hitSeconds >= hitFirst ? (float)hitGrade.number : 0.0f;}
+    juce::String yearsText() const {auto two = [](int y) {return "'" + juce::String(y%100).paddedLeft('0', 2);}; return hitFrom <= 0 && hitTo <= 0 ? juce::String("all years") : hitFrom <= 0 ? "to " + juce::String(hitTo) : hitTo <= 0 ? "from " + juce::String(hitFrom) : hitFrom == hitTo ? juce::String(hitFrom) : two(hitFrom) + " - " + two(hitTo);}
     bool gradeTuned = false; //set by the editor: the grade and tone colours come from the tuned copy of Chris's meter (shown as * after the grade)
     float toneNum = 0.0f, toneDen = 0.0f; //detail: the dots' average brightness, louder ones counting more
     std::array<float, dataPoints+2> readHist[3]{}; //the three readings at each window: the folded foundation and detail lines
@@ -420,7 +428,7 @@ struct AirwindowsMeter : public juce::Component
     }
 
     void resetArrays(){
-        clearMap(); dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; needsWork = -1; for (float& f : outFor) f = 0.0f;
+        clearMap(); dataPosition = 0; clockSec = 0.0; balanceNow = -1.0f; hitGrade = mdhit::Grade(); hitSeconds = 0.0; trendCount = 0; gradeDir = 0; gradeMove = gradeThen = 0.0f; needsWork = -1; for (float& f : outFor) f = 0.0f;
         for (int k = 0; k < 4; ++k) rangeLo[k] = rangeHi[k] = 0.0f;
         totalPackage = juce::String();
         bonusScore = juce::String();

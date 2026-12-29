@@ -26,7 +26,10 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
     meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHold();
-    for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
+    meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; restoresSeen = processorRef.restores.load();
+    meter.onYears = [this] { chooseYears(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
+    hitFile.reloadIfChanged(); applyHitTarget(true);
+    for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
     meter.onSaveDefault = [this]() {
         processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode, meter.viewMode, meter.mapFolded, meter.overDb, meter.trail, meter.pitchTop, meter.mapTop, meter.mapBottom);
         for (int i = 0; i < kTuneCount; ++i) meter.tuneUser[i] = processorRef.userTune[i];
@@ -178,7 +181,7 @@ void PluginEditor::resetChris()
     for (auto& b : chrisTunedMeter.mdHitPrev) b = false;
     for (auto& b : chrisTunedMeter.mdHitNow) b = false;
     chrisTunedMeter.outputR = 10.0; chrisTunedMeter.outputG = 10.0; chrisTunedMeter.outputB = 10.0;
-    levelMatch.reset(); window.clear(); //the level matching starts again too
+    levelMatch.reset(); window.clear(); hitLive.reset(); //the level matching and the hit target start again too
 }
 
 //Everything Chris's meter worked out goes to the display: the grades, the scores behind the tone colour, the tone colour itself
@@ -213,6 +216,46 @@ template <typename M> void PluginEditor::takeScores(const M& c)
     }
 }
 
+//THE HIT TARGET: made from the hits of the chosen years. The swing bars' factory limits come from the same hits, so every bar you have not set yourself follows (hintLAB's settings win while they are in use).
+void PluginEditor::applyHitTarget(bool restored)
+{
+    hitTarget = hitFile.target(meter.hitFrom, meter.hitTo); meter.hitCount = hitFile.fromFile ? hitFile.count(meter.hitFrom, meter.hitTo) : 0;
+    float f[kTuneCount]; for (int i = 0; i < kTuneCount; ++i) f[i] = AirwindowsMeter::tuneDefault[i]; for (int k = 0; k < 3; ++k) hitlimits::apply(hitTarget, k, f);
+    const int follow = meter.lab.fromFile ? 0 : restored ? processorRef.hitBars : hitlimits::followed(meter.tune, meter.factory);
+    for (int k = 0; k < 3; ++k) if (follow & (1 << k)) for (int i : hitlimits::bar[k]) meter.tune[i] = f[i];
+    for (int k = 0; k < 3; ++k) if (processorRef.userHitBars & (1 << k)) for (int i : hitlimits::bar[k]) meter.tuneUser[i] = f[i]; //(what a double-click goes back to)
+    for (int i = 0; i < kTuneCount; ++i) meter.factory[i] = f[i];
+    gradeHits(); meter.repaint();
+}
+
+void PluginEditor::gradeHits() {const auto r = hitLive.get(); meter.hitGrade = mdhit::grade(hitTarget, r); meter.hitSeconds = r.ok ? r.seconds : 0.0;}
+
+void PluginEditor::chooseYears()
+{
+    juce::PopupMenu m; auto item = [&](int id, const juce::String& t, int from, int to) {const int n = hitFile.count(from, to); m.addItem(id, t + (hitFile.fromFile ? "   (" + juce::String(n) + (n == 1 ? " hit)" : " hits)") : juce::String()), true, meter.hitFrom == from && meter.hitTo == to);};
+    m.addSectionHeader("Aim for the hits of"); item(1, "All years", 0, 0);
+    if (hitFile.fromFile) {
+        for (int d = 1950; d <= 2020; d += 10) if (hitFile.count(d, d + 9) > 0) item(d, "The " + juce::String(d) + "s", d, d + 9);
+        m.addSeparator(); m.addItem(2, "Choose the years...");
+    } else {m.addSeparator(); m.addItem(3, "(To choose years, open gradeLAB in the Analyser once: it sends your hits here)", false);}
+    juce::Component::SafePointer<PluginEditor> sp(this); auto set = [sp](int from, int to) {if (sp == nullptr) return; sp->meter.hitFrom = from; sp->meter.hitTo = to; sp->applyHitTarget(false);};
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, set](int id) {
+        if (sp == nullptr || id == 0) return;
+        if (id == 1) set(0, 0); else if (id >= 1950) set(id, id + 9);
+        else if (id == 2) {
+            auto* w = new juce::AlertWindow("Hit target", "Aim for the hits of these years. Leave one empty to keep it open.", juce::MessageBoxIconType::NoIcon, sp);
+            w->addTextEditor("from", sp->meter.hitFrom > 0 ? juce::String(sp->meter.hitFrom) : juce::String(), "First year:"); w->addTextEditor("to", sp->meter.hitTo > 0 ? juce::String(sp->meter.hitTo) : juce::String(), "Last year:");
+            for (const char* k : {"from", "to"}) w->getTextEditor(k)->setInputRestrictions(4, "0123456789");
+            w->addButton("Use", 1, juce::KeyPress(juce::KeyPress::returnKey)); w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+            w->enterModalState(true, juce::ModalCallbackFunction::create([w, set](int r) {
+                if (r != 1) return; int y[2] = {w->getTextEditorContents("from").getIntValue(), w->getTextEditorContents("to").getIntValue()};
+                for (int& v : y) {if (v > 0 && v < 100) v += v < 30 ? 2000 : 1900; if (v < 1900 || v > 2100) v = 0;} //"87" is 1987
+                if (y[0] > 0 && y[1] > 0 && y[0] > y[1]) std::swap(y[0], y[1]); set(y[0], y[1]);
+            }), true);
+        }
+    });
+}
+
 void PluginEditor::applyGradeLab()
 {
     decltype(chrisTunedMeter.mdP) p; //the original values
@@ -244,6 +287,7 @@ void PluginEditor::idle()
         const bool clicked = meter.gradeLabDisabled != gradeLabDisabledSeen;
         gradeLabCounter = 0;
         if (gradeLab.reloadIfChanged() || clicked) applyGradeLab();
+        if (hitFile.reloadIfChanged()) applyHitTarget(false); //the Analyser sent new hits
     }
     //MESSAGES FROM CHRIS'S AUDIO LOOP. Each goes to his own meter exactly as his editor handles it, and its values to our display.
     //At the end of each window his meter runs its scoring once (its paint, with drawing switched off): once per window, never per
@@ -275,7 +319,12 @@ void PluginEditor::idle()
             }
             window.clear();
             meter.pushLevelGain((float)gain);
+            const auto now = meter.dataPosition; hitLive.window(meter.dataPL[now], meter.dataPR[now], meter.dataSL[now], meter.dataSR[now], meter.dataZL[now], meter.dataZR[now]); //(the real values, as the Analyser stores them)
+            const double hadB = chrisMeter.outputB;
             chrisMeter.paint(noDraw); //his scoring for this window
+            if constexpr (requires { chrisMeter.blackLine; chrisMeter.cumulativeUp; }) if (chrisMeter.dataPosition > 0) //the hit target's movement: his peak score, black line and build, always from his own untouched meter
+                hitLive.scored((chrisMeter.outputB - hadB)/1.268, chrisMeter.blackLine, chrisMeter.cumulativeUp/chrisMeter.durationUp);
+            gradeHits();
             const bool gradeTick = meter.tune[12] > 0.5f;
             chrisTunedMeter.mdDecay = gradeTick ? meter.tune[6] : 0.0f; chrisTunedMeter.mdGate = gradeTick ? meter.tune[7] : 0.0f; //the Detail settings only reach the grade when "grade" is ticked
             chrisTunedMeter.paint(noDraw);
@@ -314,10 +363,19 @@ void PluginEditor::idle()
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
     keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
     if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHold();
+    {
+        const int restores = processorRef.restores.load(); const bool restored = restores != restoresSeen; restoresSeen = restores;
+        keepView(meter.hitFrom, processorRef.hitFrom, lastHitFromSeen); keepView(meter.hitTo, processorRef.hitTo, lastHitToSeen); if (keepView(meter.hitMode, processorRef.hitMode, lastHitModeSeen)) meter.trendCount = 0;
+        if (restored) { //the host loaded a project: its settings first, then the limits of the bars that follow the hits
+            for (int i = 0; i < kTuneCount; ++i) meter.tune[i] = processorRef.hintTune[i];
+            applyHitTarget(true); for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
+        }
+    }
     for (int i = 0; i < kTuneCount; ++i) { //hint tuning: same two-way sync as the trims
         if (meter.tune[i] != lastTuneSeen[i]) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
         else if (processorRef.hintTune[i] != lastTuneSeen[i]) {meter.tune[i] = lastTuneSeen[i] = processorRef.hintTune[i]; meter.repaint();}
     }
+    processorRef.hitBars = meter.lab.fromFile ? 0 : hitlimits::followed(meter.tune, meter.factory);
     if (repaintTS) {
         if (airwindowsLookAndFeel.useToneColor && meter.backdropColour.operator!=(meter.cachedColour)) {
             repaint();

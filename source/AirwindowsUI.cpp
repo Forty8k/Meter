@@ -50,6 +50,9 @@ void AirwindowsMeter::takeLabTuning()
 {
     const juce::File f = LabTuning::file(); hintLabFile = f.existsAsFile();
     if (hintLabDisabled && hintLabFile && f.getLastModificationTime() != labOffTime) hintLabDisabled = false;
+    //the export was taken away (hintLAB's "Use the hits' limits"): back to the factory readings and limits. (Twice in a row, because a file being replaced is gone for a moment.)
+    labMissing = hintLabFile ? 0 : juce::jmin(labMissing + 1, 3);
+    if (labMissing >= 2 && labApplied != 0) {lab = LabTuning(); labApplied = 0; hintLabDisabled = false; for (int i = 0; i < kTuneCount; ++i) if (fromLab(i)) tune[i] = factory[i];}
     if (hintLabDisabled) return;
     lab.reloadIfChanged();
     if (!lab.tuneFresh) return;
@@ -65,7 +68,7 @@ void AirwindowsMeter::switchHintLab()
     hintLabDisabled = !hintLabDisabled;
     if (hintLabDisabled) { //back to the factory readings, and the factory balance points that go with them
         labOffTime = LabTuning::file().getLastModificationTime(); lab = LabTuning(); labApplied = 0;
-        for (int i = 0; i < kTuneCount; ++i) if (fromLab(i)) tune[i] = tuneDefault[i];
+        for (int i = 0; i < kTuneCount; ++i) if (fromLab(i)) tune[i] = factory[i];
     } else takeLabTuning();
 }
 
@@ -161,7 +164,7 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
 
 void AirwindowsMeter::updateGradeDot()
 {
-    const float grade = dataGrade[dataPosition];
+    const float grade = hitMode == 1 ? hitShown() : dataGrade[dataPosition];
     if (grade > 0.0f) {
         const float now = logf(fmax(grade, 1.0f));
         const float then = trendCount == 0 ? now : trendLog[(size_t)(trendCount < trendSpan ? 0 : trendCount % trendSpan)];

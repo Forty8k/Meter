@@ -151,13 +151,15 @@ public:
     int windowCount = 0;
     bool audioPlaying = true;
     bool playheadMoving = false;
-    float hintTune[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f}; //where each hint switches on (see the meter's tune controls), saved with the project
+    float hintTune[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f}; //where each hint switches on (see the meter's tune controls), saved with the project
     chris::PluginProcessor chrisAudio; //Chris's original audio thread (measures each window and sends it to the display)
     float peakTrimDb = 0.0f; //display-only level trim for the peak meter, same idea as slewTrimDb
     float slewTrimDb = 0.0f; //display-only zoom for the slew meter (0 = original). Saved with the project, never touches the audio or the scoring
     //YOUR DEFAULT PRESET: the tune values and the two display trims, kept in a small file in the user's application data folder. New instances
     //start from it, and a project that lacks a value falls back to it. (The numbers in the code are the factory ones, used when there is no file.)
-    float userTune[kTuneCount] = {0.35f, 0.35f, 0.30f, 0.30f, 0.30f, 0.30f, 0.00f, 0.00f, 0.10f, 0.50f, 0.30f, 0.50f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.50f};
+    float userTune[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f};
+    int hitMode = 0, hitFrom = 0, hitTo = 0, userHitMode = 0, userHitFrom = 0, userHitTo = 0; //the hit target: 1 = shown instead of Chris's grade, and the years of the hits it aims for (0 = open). Saved with the project
+    int hitBars = 7, userHitBars = 7; std::atomic<int> restores{0}; //which swing bars still have their factory limits (bit 0 foundation, 1 punch, 2 detail): those follow the years. restores: goes up when the host loads a project
     juce::int64 labApplied = 0, userLabApplied = 0; //which hintLAB export the tune settings already include (its stamp), so a newer export is taken over once and your own later changes stay
     int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
     int viewMode = 0, mapFolded = 0, userMode = 0, userMapFolded = 0; float mapOverDb = 12.0f, userOverDb = 12.0f; int mapTrail = 2, userTrail = 2; float mapHz = 150.0f, userHz = 150.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; //the map view: see AirwindowsMeter (mapHold = the held shape, project only)
