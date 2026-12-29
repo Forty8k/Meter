@@ -120,6 +120,19 @@ The Library tab (overview)
     (the list shows "Shared track" + a short id): export them again.
   Command line: --lean (build records), --lean-check (rebuild all and prove each replay block regrades to the same grade), --export-pack [--full] [--no-names], --import-pack.
 
+THE HIT TARGET  ("this moves and balances like a finished hit record")
+  A second grade beside Chris's, for every track, your own mixes included. 1 = the middle of the hits, up to 33 = inside the zone most of them are in, higher = further out.
+  "Furthest off" says where to look first: steady / wild, dynamic / squashed, warm / bright, or "inside". It says how a track moves and balances, not whether it will be a hit.
+  The columns "Hit target" and "Furthest off" are in the Overview, the Full table and gradeLAB. Nothing needs pressing: new tracks are measured in the background (the first time that is your whole
+  library, a few minutes), and tagging songs, adding a mix or changing the years updates it a moment later.
+  Which hits: the HIT TARGET bar at the top of gradeLAB. Type a start and an end year (one may stay empty) and press Enter, or press All. Fewer than 50 hits shows in yellow: read it loosely.
+  A hit = a track of yours with a Chart score of 85 or more. Every genre weighs the same, however many songs of it you have.
+  Mostly foundation, punch and detail; how the song moves (rise and fall) only nudges it, and never costs more than a few points.
+  meterDARK gets the hits' readings by itself (hit-target.csv in its settings folder: year, genre and six numbers per hit, no titles). In meterDARK, click "grade" at the top right to show the hit
+  target, and click "all years" under it to choose the years. Each project keeps its own. On another computer: copy that file to the same folder there.
+
+Your own columns in the Overview: right-click the column titles to add them (Chart score, Chart year, anything you made). Click a title to sort, and play from there.
+
 The gradeLAB tab  (find out what hit records have in common, and tune the grade to it)
   Work from top to bottom. Nothing here changes the Library's own grades, and nothing reaches meterDARK until you press step 4.
   1. Tag chart songs: choose the chart list (analyser_tracks.csv). It finds those songs in your library by artist and title: your own values first, then the file's tags,
@@ -146,6 +159,8 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
   score helps (below 0 it counts against a song); spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
   tracks shared with you.
+  "Charted against the rest" (step 2) compares chart songs with songs that never charted, from the same years. It needs both kinds in use, so switch the Library's filters off first if they only let
+  chart songs through. A song that never charted needs a year (Fill missing tags).
   gradeLAB always uses ONE COPY of each song, whatever the filters say, so nothing counts twice: the one with a chart position, then the higher sample rate, then the plainer name. The line
   above the list says how many tracks are used and why the others are not. Copies go by name and artist (brackets like "(2015 Remaster)" are ignored, "(Live)" or "(Remix)" is another
   song), never by measurements alone. If two different songs are taken for one, right-click a red row in the Full table: "Not a duplicate".
@@ -162,7 +177,8 @@ The hintLAB tab  (this was called the Lab; its "Original scoring" part will move
        settings over when you open it; what you change in the plugin afterwards stays. Your old preset is kept as defaults-before-lab.xml.
   The strip at the top: the hills show where your library spends its time, the dots are the tracks' averages, the white line is the balance point, the yellow lines are where each side lights up.
   The table shows each track's average readings and how much of the time each side lights (yellow = most of it).
-  hintLAB opens on what was last sent. "Send again..." sends it once more and lists what differs from factory; "Back to factory" does so in meterDARK too.
+  hintLAB opens on what was last sent. "Send again..." sends it once more and lists what differs from factory. "Use the hits' limits" switches hintLAB off.
+  hintLAB IS OPTIONAL: without it, meterDARK's swing bars use broad limits taken from the hits, and they follow the years of its hit target. A bar you set yourself in meterDARK stays as you set it.
   DETAIL is the average brightness of meterDARK's detail dots, louder moments counting for more, so volume makes no difference. Every track in the library has what it needs.
   In meterDARK a click on "hintLAB" goes back to the factory readings and marks, another click returns; a new export switches it on again.
   ADVANCED (click to open) holds the constants that shape the readings. "Set from my library" sets the movement range, punch range, detail range and detail centre; the rest stay as they are.

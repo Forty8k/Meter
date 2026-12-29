@@ -11,8 +11,10 @@
 #include "TagFill.h"
 #include "TrackStore.h"
 #include "HitLab.h"
+#include "HitStore.h"
 #include "SameSong.h"
 #include <thread>
+#include <mutex>
 #include <set>
 #include <map>
 #ifndef MDARK_BUILD_NUMBER
@@ -22,7 +24,7 @@
 namespace {
 
 const juce::Colour kBg(24, 27, 33), kPanel(34, 38, 46), kRowAlt(29, 33, 40), kText(220, 224, 232), kDim(140, 146, 158),
-                   kAccent(255, 225, 40), kSelect(60, 70, 92), kYours(120, 200, 255);
+                   kAccent(255, 225, 40), kSelect(60, 70, 92), kYours(120, 200, 255), kInside(80, 215, 120); //kInside: inside the hit target
 
 juce::File defaultLibrary() {
     const auto docs = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
@@ -264,6 +266,7 @@ struct Column {
 };
 
 #include "Filters.inc"
+#include "HitKeeper.inc"
 
 //FILL MISSING TAGS: folder names, then MusicBrainz and Discogs. Only empty fields; your own edits only; everything is logged so it can be undone.
 class TagFillPanel : public juce::Component, private juce::Timer {
@@ -338,6 +341,8 @@ class LibraryView : public juce::Component, public juce::TableListBoxModel, priv
 public:
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;   //where every tab reads the library from (in memory); writes still go through getLibrary
+
+    HitKeeper* hits = nullptr; int hitsSeen = -1;                   //the hit target of every track
 
     //For the Lab: the ids of the tracks the Lab should use (null = all of them).
     std::shared_ptr<const std::set<juce::String>> labIds() const {
@@ -436,7 +441,7 @@ public:
             const auto tf = lib->folder.getChildFile("fulltable-filters.txt");
             tableUsesFilters = !tf.existsAsFile() || tf.loadFileAsString().trim() != "0";
         }
-        refreshVersionBoxes(); readMine(*lib);
+        refreshVersionBoxes(); readMine(*lib); hitsSeen = hits != nullptr ? hits->generation() : -1;
         grades.clear(); gradeRow.clear();
         for (auto& v : mdark::Library::versionIds()) {
             grades[v] = store->readings(v, matched);
@@ -591,6 +596,7 @@ private:
         if (store == nullptr) return;
         if (store.get() != lastStore) { reload(); return; }
         if (auto lib = getLibrary()) if (lib->folder.getChildFile("my-grades.csv").getLastModificationTime() != mineRead) { reload(); return; } //re-scored in gradeLAB
+        if (hits != nullptr && hits->generation() != hitsSeen && hits->result() != nullptr) { reload(); return; }
         if (store->seq() == lastSeq) return;
         if (juce::Time::getMillisecondCounter() - lastReloadMs < 450) return;
         std::vector<mdark::StoreChange> ch; uint64_t now = 0;
@@ -617,6 +623,7 @@ private:
         add("title", "title", "Title", Kind::Text, true, 150);
         add("grade", "g:grade", "Grade", Kind::Grade, false, 80);
         if (!mine.empty()) add("mygrade", "m:grade", "My grade", Kind::Grade, false, 80); //what gradeLAB's last "Re-score library" gave
+        if (hits != nullptr && hits->result() != nullptr) { add("hittarget", "h:grade", "Hit target", Kind::Number, false, 78); add("hitoff", "h:off", "Furthest off", Kind::Text, false, 88); } //the years are chosen in gradeLAB
         if (versionHasLetters(gradeVersion)) { //from Meter 0.6.4 the grade is one number: no parts to show
         add("letter", "g:letter", "Letter", Kind::Letter, false, 52, "g:letter_value");
         add("bonus", "g:bonus", "Bonus", Kind::Bonus, false, 52, "g:bonus_value");
@@ -668,6 +675,7 @@ private:
 
     //a value for a row: "g:x" = column x of the Meter's grades, "m:grade" = your own version's grade from gradeLAB, else index.csv
     juce::String field(const RowRef& r, const juce::String& name) const {
+        if (name.startsWith("h:")) { const auto* g = hits != nullptr ? hits->of(r.id) : nullptr; return g == nullptr ? juce::String() : name == "h:grade" ? juce::String(g->number) : juce::String(g->word()); }
         if (name.startsWith("m:")) { auto it = mine.find(r.id); return it == mine.end() ? juce::String() : it->second; }
         if (name.startsWith("g:")) {
             const juce::String& vid = gradeVersion;
@@ -1180,6 +1188,8 @@ public:
                 juce::ModalCallbackFunction::create([this](int r) { if (r == 1) worker.startRescan(); }));
         };
         addPanel.onCleanUp = [this] { cleanUp(false); };
+        hits.getStore = [this] { return store; }; hits.getLibrary = [this] { return library; };
+        libraryView.hits = &hits; gradeLabView.hits = &hits; libraryTab.glance.hits = &hits;
         libraryView.getLibrary = [this] { return library; };
         libraryView.getStore = [this] { return store; };
         labView.getLibrary = [this] { return library; };
@@ -1287,17 +1297,20 @@ public:
     //gradeLAB's steps on a library with chart tags, each finished step as a picture; then `done`
     void snapshotHits(const juce::File& outDir, int step, std::function<void()> done) {
         tabs.setCurrentTabIndex(3);
+        if (!hits.settled()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
         if (hitsStarted == 0) hitsStarted = juce::Time::getMillisecondCounter();
         if (juce::Time::getMillisecondCounter() - hitsStarted > 8*60*1000) { done(); return; } //never hang a build
         if (!gradeLabView.readyForStep()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
         const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f);
         juce::FileOutputStream os(outDir.getChildFile("gradelab-" + juce::String(step) + ".png")); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);}
-        if (step >= 8) { //the Library again: re-scoring with found settings gave it the "My grade" column
+        if (step >= 9) { //the Library again: re-scoring with found settings gave it the "My grade" column
             tabs.setCurrentTabIndex(1); libraryView.reload(); libraryTab.showFull(true); const auto t = createComponentSnapshot(getLocalBounds(), true, 1.0f);
             juce::FileOutputStream o2(outDir.getChildFile("tab-table-mine.png")); if (o2.openedOk()) {o2.setPosition(0); o2.truncate(); juce::PNGImageFormat().writeImageToStream(t, o2);}
+            libraryTab.showFull(false); libraryTab.glance.showAllColumns(); libraryTab.glance.reloadNow(); const auto v = createComponentSnapshot(getLocalBounds(), true, 1.0f);
+            juce::FileOutputStream o3(outDir.getChildFile("tab-library-columns.png")); if (o3.openedOk()) {o3.setPosition(0); o3.truncate(); juce::PNGImageFormat().writeImageToStream(v, o3);}
             done(); return;
         }
-        const int next[] = {2, 3, 5, 6, 7, 8, 9}; gradeLabView.runStep(next[step - 1]);
+        const int next[] = {2, 3, 5, 6, 7, 8, 9, 10}; gradeLabView.runStep(next[step - 1]);
         juce::Timer::callAfterDelay(400, [this, outDir, step, done] { snapshotHits(outDir, step + 1, done); });
     }
     void snapshotCheckList(const juce::File& charts, const juce::File& out) { const auto img = gradeLabView.checkListPicture(charts); juce::FileOutputStream os(out); if (img.isValid() && os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }
@@ -1330,6 +1343,7 @@ private:
     juce::File folder;
     std::shared_ptr<mdark::Library> library;
     std::shared_ptr<mdark::TrackStore> store;   //declared after the library: the store is created (and loaded) first, then the worker starts writing
+    HitKeeper hits;                             //the hit target: every view reads it
     AddPanel addPanel;
     LibraryView libraryView;
     LibraryTab libraryTab{libraryView};

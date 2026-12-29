@@ -12,15 +12,15 @@ const std::vector<HintParam>& hintParams()
 {
     static const std::vector<HintParam> p = {
         //---- where each hint switches on (the plugin's tune settings)
-        {"tune9",  "foundation",     "balance point",     "",    0.02, 0.98, 0.50, 2, "the foundation reading that counts as balanced"},
-        {"tune0",  "foundation",     "steady distance",     "",    0.02, 0.98, 0.35, 2, "how far below the balance point counts as steady"},
-        {"tune1",  "foundation",     "wild distance",     "",    0.02, 0.98, 0.35, 2, "how far above the balance point counts as wild"},
-        {"tune11", "punch",    "balance point",     "",    0.02, 0.98, 0.50, 2, "the punch reading that counts as balanced"},
-        {"tune2",  "punch",    "dynamic distance", "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as dynamic"},
-        {"tune3",  "punch",    "squashed distance", "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as squashed"},
-        {"tune18", "detail",   "balance point",     "",    0.02, 0.98, 0.50, 2, "the detail reading that counts as balanced"},
-        {"tune4",  "detail",   "warm distance",     "",    0.02, 0.98, 0.30, 2, "how far below the balance point counts as warm"},
-        {"tune5",  "detail",   "bright distance",   "",    0.02, 0.98, 0.30, 2, "how far above the balance point counts as bright"},
+        {"tune9",  "foundation",     "balance point",     "",    0.02, 0.98, 0.313, 3, "the foundation reading that counts as balanced"},
+        {"tune0",  "foundation",     "steady distance",     "",    0.02, 0.98, 0.130, 3, "how far below the balance point counts as steady"},
+        {"tune1",  "foundation",     "wild distance",     "",    0.02, 0.98, 0.183, 3, "how far above the balance point counts as wild"},
+        {"tune11", "punch",    "balance point",     "",    0.02, 0.98, 0.678, 3, "the punch reading that counts as balanced"},
+        {"tune2",  "punch",    "dynamic distance", "",    0.02, 0.98, 0.311, 3, "how far below the balance point counts as dynamic"},
+        {"tune3",  "punch",    "squashed distance", "",    0.02, 0.98, 0.211, 3, "how far above the balance point counts as squashed"},
+        {"tune18", "detail",   "balance point",     "",    0.02, 0.98, 0.516, 3, "the detail reading that counts as balanced"},
+        {"tune4",  "detail",   "warm distance",     "",    0.02, 0.98, 0.246, 3, "how far below the balance point counts as warm"},
+        {"tune5",  "detail",   "bright distance",   "",    0.02, 0.98, 0.174, 3, "how far above the balance point counts as bright"},
         {"tune8",  "all",      "hint speed",        "",    0.00, 0.98, 0.10, 2, "how fast every reading follows the music"},
         //---- what shapes the readings (constants in the plugin's code)
         {"moveRange", "foundation", "movement range",   "",    2,    96,   44,   1, "how far the bass position strays from its slow average (in steps of the 0-200 foundation scale) to read 1, fully wild"},

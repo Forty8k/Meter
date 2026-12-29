@@ -6,13 +6,14 @@
 
 class GlanceView : public juce::Component, public juce::TableListBoxModel, private juce::Timer, private juce::TableHeaderComponent::Listener {
 public:
-    struct Item { juce::String id, name, grade, path, song, source, hay; juce::String bpm, musicalKey; double key = 0, dur = 0, sr = 0; int group = -1, groupSize = 1; bool best = false, shared = false; mdark::LeanRecord rec; };
+    struct Item { juce::String id, name, grade, path, song, source, hay; juce::String bpm, musicalKey; double key = 0, dur = 0, sr = 0; int group = -1, groupSize = 1; bool best = false, shared = false; mdark::LeanRecord rec; std::map<juce::String, juce::String> mine; };   //mine: your own values
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;
     std::function<bool()> getMatched;                //the Full table's level choice (true = level-matched)
     std::function<juce::String()> getGradeVersion;   //the Meter version the Full table shows: the Overview's grades follow it   //the library in memory: every list here comes from it, a changed track updates just its own row
     std::function<std::shared_ptr<const std::set<juce::String>>()> getAllowed;
     std::function<int()> getFilterGen;
+    HitKeeper* hits = nullptr; int hitsSeen = -1;
 
     GlanceView() {
         formats.registerBasicFormats();
@@ -31,6 +32,7 @@ public:
             h.addColumn("Grade", 3, 110, 60, 300, juce::TableHeaderComponent::defaultFlags);
             const struct {const char* name; int w;} extra[] = {{"Artist", 150}, {"Album", 150}, {"Year", 56}, {"BPM", 56}, {"Key", 80}, {"LUFS", 60}, {"Peak dB", 66}, {"True peak", 70}, {"Length", 62}, {"Rate Hz", 70}, {"Bits", 44}, {"Source", 100}, {"Format", 90}};
             for (int i = 0; i < 13; ++i) h.addColumn(extra[i].name, 4 + i, extra[i].w, 40, 600, hidden);
+            h.addColumn("Hit target", kHit, 84, 40, 300, juce::TableHeaderComponent::defaultFlags, 3); h.addColumn("Furthest off", kOff, 92, 40, 300, juce::TableHeaderComponent::defaultFlags, 4); //beside the grade. Your own columns join in syncOwnColumns()
             h.setSortColumnId(3, true);
             h.addListener(this);
         }
@@ -73,7 +75,7 @@ public:
         if (store == nullptr) return;
         loadedFor = store.get(); loadedSeq = store->seq();
         loadedVersion = getGradeVersion ? getGradeVersion() : juce::String(); loadedMatched = getMatched ? getMatched() : true; updateGradeHeader();
-        items = gather(store, getAllowed ? getAllowed() : nullptr, showShared, loadedVersion, loadedMatched); loaded = true; restoreColumns();
+        items = gather(store, getAllowed ? getAllowed() : nullptr, showShared, loadedVersion, loadedMatched); loaded = true; syncOwnColumns(*store); restoreColumns();
         resort(); repaint();
     }
 
@@ -138,6 +140,7 @@ public:
             d.add(num("sample_rate", "%.0f Hz") + " / " + (bits.isEmpty() ? juce::String("-") : bits + " bit"));
             d.add("Peak " + num("peak_db", "%.1f dBFS")); d.add("True peak " + num("true_peak_db", "%.1f dBTP")); d.add("LUFS " + num("lufs", "%.1f"));
             d.add("Meter " + juce::String(rec.get("meter_version")));
+            if (const auto* h = hits != nullptr ? hits->of(it->id) : nullptr) d.add("Hit target " + juce::String(h->number) + ", " + juce::String(h->word()));
             d.add("Source " + (src.isEmpty() ? juce::String("not set") : src));
             g.setColour(kText); g.setFont(juce::Font(13.0f*uT));
             g.drawFittedText(d.joinIntoString("      "), a.removeFromTop(juce::roundToInt(20*uT)), juce::Justification::centredLeft, 1);
@@ -338,6 +341,7 @@ public:
         const Item& it = items[order[(size_t)row]];
         if (col == 2) { drawBar(g, juce::Rectangle<int>(4, 3, w - 8, h - 6), it.rec, 0); return; }
         g.setColour(kText); g.setFont(juce::Font(14.0f));
+        if (col == kHit || col == kOff) {const auto* q = hits != nullptr ? hits->of(it.id) : nullptr; if (q != nullptr) g.setColour(q->furthest < 0 ? kInside : kText);}
         if (col >= 4) { g.drawText(cellText(it, col), 6, 0, w - 12, h, isNumericCol(col) ? juce::Justification::centredRight : juce::Justification::centredLeft, true); return; }
         juce::String t = col == 1 ? it.name : it.grade; if (col == 3 && t.isEmpty()) t = "1000+"; //no number = 1000 or worse (every track listed here has been graded)
         if (col == 1 && it.groupSize > 1) t << "   (" << it.groupSize << " versions" << (it.source.isNotEmpty() ? ", " + it.source : juce::String()) << ")";
@@ -345,9 +349,23 @@ public:
         g.setColour(col == 3 && it.best ? kAccent : kText);
         g.drawText(t, 6, 0, w - 12, h, juce::Justification::centredLeft, true);
     }
-    static bool isNumericCol(int col) { return col == 6 || col == 7 || (col >= 9 && col <= 14); }
-    static juce::String cellText(const Item& it, int col) {
+    static constexpr int kHit = 17, kOff = 18, kOwn = 1000;   //kOwn and up: your own columns, numbered from their key so a saved layout finds them again
+    std::map<int, mdark::CustomColumn> ownColumns;
+    static int ownId(const juce::String& key) { return kOwn + (int)(juce::uint32)(key.hashCode() & 0x3fffffff); }
+    //Your own columns (chart score, anything you made), hidden until you add them with a right-click on the header, like the others
+    void syncOwnColumns(mdark::TrackStore& store) {
+        std::map<int, mdark::CustomColumn> now; const auto cols = store.customColumns(); for (auto& c : cols) now[ownId(c.key)] = c;
+        auto& h = table.getHeader(); const bool was = restoredColumns; restoredColumns = false; //(nothing is saved while they are put in)
+        for (auto& [id, c] : ownColumns) if (!now.count(id)) h.removeColumn(id);
+        for (auto& c : cols) { const int id = ownId(c.key); if (!ownColumns.count(id)) h.addColumn(c.name, id, juce::jlimit(60, 160, 24 + 8*c.name.length()), 40, 600, juce::TableHeaderComponent::defaultFlags & ~juce::TableHeaderComponent::visible); else if (ownColumns[id].name != c.name) h.setColumnName(id, c.name); }
+        ownColumns = std::move(now); restoredColumns = was;
+    }
+    void showAllColumns() { for (auto& [id, c] : ownColumns) table.getHeader().setColumnVisible(id, true); table.getHeader().setColumnWidth(1, 260); table.getHeader().setColumnWidth(2, 120); } //for the automated picture
+    bool isNumericCol(int col) const { if (col >= kOwn) {const auto f = ownColumns.find(col); return f != ownColumns.end() && f->second.numeric;} return col == kHit || col == 6 || col == 7 || (col >= 9 && col <= 14); }
+    juce::String cellText(const Item& it, int col) const {
         const auto& r = it.rec;
+        if (col == kHit || col == kOff) {const auto* q = hits != nullptr ? hits->of(it.id) : nullptr; return q == nullptr ? juce::String() : col == kHit ? juce::String(q->number) : juce::String(q->word());}
+        if (col >= kOwn) {const auto f = ownColumns.find(col); if (f == ownColumns.end()) return {}; const auto v = it.mine.find(f->second.key); return v == it.mine.end() ? juce::String() : v->second;}
         auto f1 = [&](const char* k) { const juce::String v = juce::String(r.get(k)); return v.isEmpty() ? juce::String() : juce::String(v.getDoubleValue(), 1); };
         switch (col) {
             case 4: return juce::String(r.get("artist")); case 5: return juce::String(r.get("album")); case 6: return juce::String(r.get("year"));
@@ -357,8 +375,9 @@ public:
             default: return {};
         }
     }
-    static double cellNumber(const Item& it, int col) {
+    double cellNumber(const Item& it, int col) const {
         const auto& r = it.rec;
+        if (col == kHit || col >= kOwn) return cellText(it, col).removeCharacters(",").getDoubleValue();
         switch (col) {
             case 6: return juce::String(r.get("year")).getDoubleValue(); case 7: return it.bpm.getDoubleValue();
             case 9: return juce::String(r.get("lufs")).getDoubleValue(); case 10: return juce::String(r.get("peak_db")).getDoubleValue(); case 11: return juce::String(r.get("true_peak_db")).getDoubleValue();
@@ -521,6 +540,8 @@ private:
         std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
             if (sortCol == 1) { const int c = items[a].name.compareNatural(items[b].name); return sortFwd ? c < 0 : c > 0; }
             if (sortCol >= 4) {
+                { const bool x = cellText(items[a], sortCol).isEmpty(), y = cellText(items[b], sortCol).isEmpty(); if (x != y) return y; } //blanks last, whichever way it is sorted
+                if (sortCol == kOff) { const int c = cellText(items[a], kOff).compare(cellText(items[b], kOff)); if (c != 0) return sortFwd ? c < 0 : c > 0; return cellNumber(items[a], kHit) > cellNumber(items[b], kHit); }
                 if (isNumericCol(sortCol)) { const double x = cellNumber(items[a], sortCol), y = cellNumber(items[b], sortCol); return sortFwd ? x < y : x > y; }
                 const int c = cellText(items[a], sortCol).compareNatural(cellText(items[b], sortCol)); return sortFwd ? c < 0 : c > 0;
             }
@@ -577,6 +598,7 @@ private:
         it.key = bonus > 0 ? (double)bonus : 1000.0 - lv;
         it.path = idx.get(r, "source_path");
         it.bpm = idx.get(r, "bpm_est"); it.musicalKey = idx.get(r, "key_est");
+        if (uv) it.mine = *uv;
         if (uv) { auto b = uv->find("bpm"); if (b != uv->end() && b->second.isNotEmpty()) it.bpm = b->second; auto k = uv->find("key"); if (k != uv->end() && k->second.isNotEmpty()) it.musicalKey = k->second; }
         it.source = juce::String(it.rec.get("source"));
         it.dur = juce::String(it.rec.get("length_s")).getDoubleValue(); it.sr = juce::String(it.rec.get("sample_rate")).getDoubleValue();
@@ -662,7 +684,7 @@ private:
             std::vector<Item> out = gather(store, allowed, withShared, v, matched);
             juce::MessageManager::callAsync([this, sp, out = std::move(out)]() mutable {
                 if (sp == nullptr) return;
-                items = std::move(out); loading = false; loaded = true; restoreColumns();
+                items = std::move(out); loading = false; loaded = true; if (auto s = getStore ? getStore() : nullptr) syncOwnColumns(*s); restoreColumns();
                 if (jumpTo.isNotEmpty()) { selectedId = jumpTo; jumpTo = {}; scrollToSelected = true; }
                 resort(); repaint();
             });
@@ -689,6 +711,7 @@ private:
             if (!loaded || store.get() != loadedFor || (getFilterGen && getFilterGen() != seenGen) || (getGradeVersion && getGradeVersion() != loadedVersion) || (getMatched && getMatched() != loadedMatched)) load();
             else if (store->seq() != loadedSeq && juce::Time::getMillisecondCounter() - lastApplyMs > 400) applyChanges(store);
         }
+        if (hits != nullptr && hits->generation() != hitsSeen && loaded && !loading && isShowing()) {hitsSeen = hits->generation(); if (sortCol == kHit || sortCol == kOff) resort(); else table.repaint(); repaint(topArea);}
         if (transportReady) {
             if (!transport.isPlaying() && playButton.getButtonText() == "Stop") playButton.setButtonText("Play");
             repaint(topArea); //the playhead and the yellow time / who-leads line follow playback live

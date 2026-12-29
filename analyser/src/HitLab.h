@@ -26,13 +26,14 @@ struct Matches { std::vector<Match> sure, unsure; std::vector<int> missing; int 
 Matches matchCharts(Library& lib, const std::vector<ChartRow>& rows);
 // Writes the tags into your own columns "Chart year", "Chart best", "Chart world", "Chart US", "Chart UK" and "Chart group". Returns how many tracks.
 int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vector<Match>& matches);
-struct Tag { int year = 0, best = 0; bool nearMiss = false; int weeks = 0; double score = -1; };   // weeks: the longest run on the US or UK chart; score: 0-100, every week on the chart and how high, against its own five years (-1 = not known)
+struct Tag { int year = 0, best = 0; bool nearMiss = false; int otherYear = 0; int weeks = 0; double score = -1; };   // weeks: the longest run on the US or UK chart; score: 0-100, every week on the chart and how high, against its own five years (-1 = not known)
 struct TagKeys { juce::String year, best, group, usWeeks, ukWeeks, score; };                // the keys of those columns ("" = not there yet)
 TagKeys tagKeys(const std::vector<CustomColumn>& columns);
 Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& values);
 
 //---------------------------------------------------------------- 2. the comparison
-enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3, LongRun = 4, ChartScore = 5 };
+enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3, LongRun = 4, ChartScore = 5, Charted = 6 };
+inline int songYear(const Tag& t) { return t.year > 0 ? t.year : t.otherYear; }   // the chart year, or (a song that never charted) the year it came out: 0 = not known
 // Which side each song is on: 1 = the bigger hits (or the longer runs, or the higher chart scores), 0 = the others, -1 = not in this comparison.
 // The last two compare the top third with the bottom third of the charted songs of the same five years (at least 9 of them).
 std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v);

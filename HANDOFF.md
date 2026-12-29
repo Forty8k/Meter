@@ -1,5 +1,17 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 29 Dec 2026 (evening): THE HIT TARGET, own columns in the Overview, charted against the rest (Opus 5.6). Branch analyser; the plugin half is on meterdark.
+- Agreed with him: a grade that says "this moves and balances like a finished hit record", useful while mixing. NOT a hit predictor. Chris's grade stays available and exact.
+- `HitTarget.h` (no JUCE) is THE SAME FILE as meterdark's `source/HitTarget.h`: change both together. Live (readings per window), fit (target from hits), grade, builtIn (All years, 1060 of his hits).
+  Zones: foundation 8-92%, punch / detail 15-85%, every genre with 25+ hits weighs the same. number = 33*sqrt((sum of off^2 + .75*share*lack^2)/3); movement (black line swing not explained by foundation and
+  detail, minus build, plus peak score) only adds, from 60 s, fully at 180 s. On 233 unseen quick leavers it picked the hit in 62% of pairs. About 70-76% of the hits land inside their own zone (not an accuracy).
+- `HitStore` = files and grading (hit-readings.csv, hit-target.csv, hit-target.json = the years, and <app data>/meterDARK/hit-target.csv for the plugin). `HitKeeper.inc` = the background part, owned by MainComponent;
+  every view reads it through a pointer and watches generation(). A hit = Chart score >= 85, 1-10 min, one copy of each song. Under 50 hits in the library: the built-in target.
+- Checks: --hit-test (Live = simulateHints defaults, fit, grade, file round trip); --hit-target [from to] grades a library from the command line. Plugin = Analyser exactly on 3 full test songs.
+- gradeLAB: TargetBar; Versus::Charted = 6 (Tag.otherYear = the user's or the index's year). Overview: own columns, ids from the key's hash (1000 up).
+- hintLAB: factory limits now come from the hits; "Use the hits' limits" removes lab-tuning.xml and cleans defaults.xml (preset version 17, keep in step with the plugin).
+- Not tested yet: whether it spots UNFINISHED mixes. He was asked to add 10-20 rough mixes beside their finished versions.
+
 ## 29 Dec 2026 (late morning): the arrangement file (Opus 5.6). analyser only; meterDARK stays as it is, his wish (this round is only about the grade).
 - His idea: big hits have variety in the arrangement. Take the 8 s foundation cloud as one blob, compare it with the next 8 s, then verse-length blocks with each other. Looked for OUTSIDE the app first; only what holds up becomes a slider.
 - Step 2 also writes gradelab-arrangement.csv: every chart song in use, `sketch` = base64(zlib(bytes)), 12 columns x blocks of 12 windows (0.51 s), column after column, 0-255 over the ranges in hits::sketchColumns(). About 5 KB a song.

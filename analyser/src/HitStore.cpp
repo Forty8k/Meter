@@ -1,0 +1,112 @@
+#include "HitStore.h"
+#include "HitLab.h"
+#include "LabHints.h"
+#include "LevelMatch.h"
+#include "OriginalScorer.h"
+#include "SameSong.h"
+#include <iostream>
+#include <random>
+
+namespace mdark { namespace hits {
+
+static const char* const kColumns[mdhit::kReadings] = {"foundation", "punch", "detail", "swing", "build", "peaks"};
+static juce::String readingsKey() { return "1:" + juce::String(tunableVersionId()); }   // goes up when the measuring changes: everything is then measured again
+
+HitReadings loadHitReadings(const Library& lib)
+{
+    HitReadings out; Table t; if (!t.load(lib.folder.getChildFile("hit-readings.csv"))) return out;
+    const int id = t.col("id"), made = t.col("made_by"), secs = t.col("seconds"); int c[mdhit::kReadings]; for (int k = 0; k < mdhit::kReadings; ++k) if ((c[k] = t.col(kColumns[k])) < 0) return out;
+    if (id < 0 || made < 0 || secs < 0) return out;
+    const auto key = readingsKey();
+    for (auto& r : t.rows) if (r[made] == key) { mdhit::Reading x; x.ok = r[secs].isNotEmpty(); x.seconds = r[secs].getDoubleValue(); for (int k = 0; k < mdhit::kReadings; ++k) x.v[k] = r[c[k]].getDoubleValue(); out[r[id]] = x; } //(no seconds = measured, but there is no music in it)
+    return out;
+}
+bool saveHitReadings(const Library& lib, const HitReadings& r)
+{
+    Table t; t.header = juce::StringArray{"id"}; for (auto* c : kColumns) t.header.add(c); t.header.add("seconds"); t.header.add("made_by"); const auto key = readingsKey();
+    for (auto& [id, x] : r) { juce::StringArray row{id}; for (double v : x.v) row.add(x.ok ? juce::String(v, 6) : juce::String()); row.add(x.ok ? juce::String(x.seconds, 2) : juce::String()); row.add(key); t.rows.push_back(row); }
+    return t.save(lib.folder.getChildFile("hit-readings.csv"));
+}
+HitYears loadHitYears(const Library& lib) { const auto v = juce::JSON::parse(lib.folder.getChildFile("hit-target.json")); return {(int)v.getProperty("from", 0), (int)v.getProperty("to", 0)}; }
+void saveHitYears(const Library& lib, HitYears y) { auto* o = new juce::DynamicObject(); const juce::var v(o); o->setProperty("from", y.from); o->setProperty("to", y.to); lib.folder.getChildFile("hit-target.json").replaceWithText(juce::JSON::toString(v)); }
+
+mdhit::Reading measureHit(const std::string& ver, double sr, const std::vector<std::string>& names, const std::vector<float>& values)
+{
+    static const char* const need[6] = {"PEAK_LEFT", "PEAK_RIGHT", "SLEW_LEFT", "SLEW_RIGHT", "ZERO_LEFT", "ZERO_RIGHT"}; int at[6]; if (names.empty()) return {};
+    for (int i = 0; i < 6; ++i) { const auto f = std::find(names.begin(), names.end(), need[i]); if (f == names.end()) return {}; at[i] = (int)(f - names.begin()); }
+    mdhit::Live live; for (size_t w = 0; w + names.size() <= values.size(); w += names.size()) { const float* v = &values[w]; live.window(v[at[0]], v[at[1]], v[at[2]], v[at[3]], v[at[4]], v[at[5]]); }
+    const Trace t = traceOf(ver, sr, names, levelMatched(names, values), ScoreParams()); const double build = fastScore(t, ScoreParams()).build;
+    for (size_t w = 0; w < t.windows(); ++w) live.scored(t.v[5*w], t.v[5*w + 4], build);
+    return live.get();
+}
+
+HitResult gradeByHits(const Table& idx, const std::map<juce::String, std::map<juce::String, juce::String>>& mine, const std::vector<CustomColumn>& columns, const HitReadings& readings, HitYears years)
+{
+    HitResult out; const auto keys = tagKeys(columns);
+    const int cId = idx.col("id"), cFile = idx.col("file"), cArtist = idx.col("artist"), cGenre = idx.col("genre"), cDur = idx.col("duration_s"); if (cId < 0 || cFile < 0) return out;
+    std::vector<SongInfo> info; std::vector<mdhit::Song> songs;
+    for (auto& r : idx.rows) {
+        const auto rd = readings.find(r[cId]); if (rd == readings.end() || !rd->second.ok) continue;
+        const auto u = mine.find(r[cId]); if (u == mine.end()) continue; const Tag tag = readTag(keys, u->second); const double secs = cDur >= 0 ? r[cDur].getDoubleValue() : 0;
+        if (tag.year <= 0 || tag.score < kHitScore || secs < 60 || secs > 600) continue;
+        auto value = [&](const char* k, int c) { const auto v = u->second.find(k); return v != u->second.end() && v->second.isNotEmpty() ? v->second : c >= 0 ? r[c] : juce::String(); };
+        info.push_back({r[cFile], value("artist", cArtist), secs, false}); mdhit::Song s; s.year = tag.year; s.genre = value("genre", cGenre).toStdString(); s.r = rd->second; songs.push_back(s);
+    }
+    //one copy of each song: every copy after the first of its group goes
+    std::vector<size_t> root(songs.size()); for (size_t i = 0; i < root.size(); ++i) root[i] = i;
+    auto top = [&](size_t i) { while (root[i] != i) i = root[i]; return i; };
+    for (auto& p : findCopies(info, true)) { const size_t a = top(p.first), b = top(p.second); if (a != b) root[std::max(a, b)] = std::min(a, b); }
+    for (size_t i = 0; i < songs.size(); ++i) if (top(i) == i) out.songs.push_back(songs[i]);
+    out.builtIn = (int)out.songs.size() < mdhit::kFewHits; out.target = out.builtIn ? mdhit::builtIn() : mdhit::fit(out.songs, years.from, years.to);
+    int n = 0, in = 0; for (auto& s : out.songs) if ((years.from <= 0 || s.year >= years.from) && (years.to <= 0 || s.year <= years.to)) {++n; in += mdhit::grade(out.target, s.r).furthest < 0;} out.inside = n > 0 ? (double)in/n : 0;
+    for (auto& [id, r] : readings) { const auto g = mdhit::grade(out.target, r); if (g.number > 0) out.grades[id] = g; }
+    return out;
+}
+bool saveHitGrades(const Library& lib, const HitResult& r)
+{
+    Table t; t.header = juce::StringArray{"id", "grade", "furthest"}; for (auto& [id, g] : r.grades) t.rows.push_back({id, juce::String(g.number), juce::String(g.word())});
+    return t.save(lib.folder.getChildFile("hit-target.csv"));
+}
+juce::File meterHitFile() { return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("meterDARK").getChildFile("hit-target.csv"); }
+bool sendHitsToMeter(const HitResult& r, const juce::File& to)
+{
+    if ((int)r.songs.size() < mdhit::kFewHits) return false; //its own target is the better one
+    juce::String s = "meterDARK hit target 1\nyear,genre,foundation,punch,detail,swing,build,peaks\n";
+    for (auto& x : r.songs) { s << x.year << "," << juce::String::fromUTF8(mdhit::genreGroup(x.genre).c_str()).removeCharacters(",\"\r\n"); for (double v : x.r.v) s << "," << juce::String(v, 6); s << "\n"; }
+    to.getParentDirectory().createDirectory(); return to.existsAsFile() && to.loadFileAsString() == s ? true : to.replaceWithText(s);
+}
+
+int hitTargetTest()
+{
+    int bad = 0; auto check = [&](bool ok, const juce::String& what) { if (!ok) {++bad; std::cout << "FAIL: " << what << "\n";} };
+    std::mt19937 rng(7); std::normal_distribution<double> nd(0, 1);
+    { //the readings are the swing bars' own, with the factory settings
+        const std::vector<std::string> names{"PEAK_LEFT", "PEAK_RIGHT", "SLEW_LEFT", "SLEW_RIGHT", "ZERO_LEFT", "ZERO_RIGHT"}; double worst = 0;
+        for (int song = 0; song < 12; ++song) {
+            std::vector<float> v; const double lvl = 0.25 + 0.06*song; double deep = 200;
+            for (int w = 0; w < 3000; ++w) { const bool part = (w/400) % 2; if (w % 9 == 0) deep = 20 + 700*std::fabs(nd(rng)); const double p = w % 501 < 12 ? 0.0 : std::min(1.2, std::fabs(lvl*(part ? 1.4 : 1.0)*(1 + 0.25*nd(rng))));
+                const float a = (float)p, s = (float)(p*p*0.1*(1 + 0.3*std::fabs(nd(rng)))), z = (float)deep; v.insert(v.end(), {a, a*0.9f, s, s*0.8f, z, z*1.1f}); }
+            const auto h = simulateHints(names, v, HintSettings()); mdhit::Live live; for (size_t w = 0; w < v.size(); w += 6) live.window(v[w], v[w+1], v[w+2], v[w+3], v[w+4], v[w+5]);
+            live.scored(1, 0.3, 0.4); live.scored(1, 0.2, 0.4); const auto r = live.get(); for (int k = 0; k < 3; ++k) worst = std::max(worst, std::fabs(r.v[k] - h.reading[k])); worst = std::max(worst, std::fabs(r.seconds - h.audible*mdhit::kWindowSeconds));
+        }
+        check(worst < 1.0e-6, "the target reads foundation, punch and detail exactly as the swing bars do (difference " + juce::String(worst, 9) + ")");
+    }
+    std::vector<mdhit::Song> songs; auto song = [&](int year, const char* genre, double f, double p, double d) { mdhit::Song s; s.year = year; s.genre = genre; const double v[6] = {f, p, d, 0.13 + 0.5*f + 0.6*d + 0.05*nd(rng), 0.37 + 0.03*nd(rng), 3.2 + 0.3*nd(rng)}; for (int k = 0; k < 6; ++k) s.r.v[k] = v[k]; s.r.seconds = 200; s.r.ok = true; return s; };
+    for (int i = 0; i < 400; ++i) songs.push_back(song(1960 + i % 60, "Rock", 0.24 + 0.03*nd(rng), 0.74 + 0.06*nd(rng), 0.5 + 0.08*nd(rng)));
+    for (int i = 0; i < 60; ++i) songs.push_back(song(1990 + i % 30, i % 2 ? "Hip hop" : "Hip Hop, Pop", 0.42 + 0.05*nd(rng), 0.62 + 0.06*nd(rng), 0.5 + 0.08*nd(rng)));
+    for (int i = 0; i < 9; ++i) songs.push_back(song(1990 + i, "Polka", 0.9, 0.1, 0.9));
+    const auto t = mdhit::fit(songs); auto inside = [&](const char* g) { int in = 0, n = 0; for (auto& s : songs) if (mdhit::genreGroup(s.genre) == g) {++n; in += mdhit::grade(t, s.r).number <= 33;} return (double)in/n; };
+    check(t.hits == 469 && inside("rock") > 0.55 && inside("hip hop") > 0.55, "both a big and a small genre fit the target (rock " + juce::String(100*inside("rock"), 0) + "%, hip hop " + juce::String(100*inside("hip hop"), 0) + "% inside)");
+    const auto old = mdhit::fit(songs, 1961, 1974); check(old.hits > 80 && old.hits < 110 && old.zone[0].high < t.zone[0].high && mdhit::fit(songs, 1900, 1910).hits == 0, "a start and an end year");
+    { mdhit::Reading r = songs[0].r; for (int k = 0; k < 3; ++k) r.v[k] = t.zone[k].middle; r.v[3] = t.swing0 + t.swingF*r.v[0] + t.swingD*r.v[2] + t.zone[3].middle; r.v[4] = t.zone[4].middle; r.v[5] = t.zone[5].middle;
+      check(mdhit::grade(t, r).number == 1 && mdhit::grade(t, r).word() == "inside", "the middle of everything is a 1");
+      auto w = r; w.v[0] = t.zone[0].high + 0.05; check(mdhit::grade(t, w).word() == "wild" && mdhit::grade(t, w).number > 15, "too lively a low end reads wild"); w = r; w.v[2] = t.zone[2].low - 0.05; check(mdhit::grade(t, w).word() == "warm", "too little brightness reads warm");
+      w = r; w.v[4] = t.zone[4].high; w.v[3] -= 0.2; const int late = mdhit::grade(t, w).number; w.seconds = 40; const auto early = mdhit::grade(t, w); check(late > 5 && early.number == 1 && !early.settled, "movement only counts once enough has played (1 -> " + juce::String(late) + ")");
+      w = r; w.v[4] = 0; w.v[3] += 1; w.v[5] = 9; check(mdhit::grade(t, w).number == 1, "more movement than the hits costs nothing"); }
+    { const juce::TemporaryFile f(".csv"); HitResult h; h.songs = songs; check(sendHitsToMeter(h, f.getFile()), "the file for meterDARK is written"); juce::StringArray l; l.addLines(f.getFile().loadFileAsString()); std::vector<mdhit::Song> back;
+      for (int i = 2; i < l.size(); ++i) { juce::StringArray c; c.addTokens(l[i], ",", ""); if (c.size() < 8) continue; mdhit::Song s; s.year = c[0].getIntValue(); s.genre = c[1].toStdString(); for (int k = 0; k < 6; ++k) s.r.v[k] = c[2 + k].getDoubleValue(); s.r.ok = true; s.r.seconds = 200; back.push_back(s); }
+      const auto b = mdhit::fit(back); double worst = 0; for (int k = 0; k < 6; ++k) worst = std::max({worst, std::fabs(b.zone[k].low - t.zone[k].low), std::fabs(b.zone[k].high - t.zone[k].high)}); check(b.hits == t.hits && worst < 1.0e-5, "meterDARK gets the same target from it"); }
+    return bad;
+}
+
+}} // namespace

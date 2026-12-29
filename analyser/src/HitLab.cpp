@@ -1,6 +1,7 @@
 #include "HitLab.h"
 #include <array>
 #include "SameSong.h"
+#include "HitStore.h"
 #include "LabScore.h"
 #include "TagFill.h"
 #include <algorithm>
@@ -135,7 +136,7 @@ Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& v)
     t.year = get(k.year).getIntValue(); t.best = get(k.best).getIntValue(); t.nearMiss = get(k.group).equalsIgnoreCase("near miss");
     if (t.year < 1900 || t.best <= 0) return {};
     t.weeks = std::max(get(k.usWeeks).getIntValue(), get(k.ukWeeks).getIntValue());
-const auto p = get(k.score); t.score = p.isNotEmpty() && p.containsOnly("0123456789.") ? p.getDoubleValue() : -1;
+    const auto p = get(k.score); t.score = p.isNotEmpty() && p.containsOnly("0123456789.") ? p.getDoubleValue() : -1;
     return t;
 }
 
@@ -225,6 +226,7 @@ static int sideOf(const Tag& t, Versus v)
 std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v)
 {
     std::vector<int> out(tags.size(), -1);
+    if (v == Versus::Charted) { for (size_t i = 0; i < tags.size(); ++i) out[i] = tags[i].year > 0 ? 1 : tags[i].otherYear > 1900 ? 0 : -1; return out; } //never charted: only where the year is known, because only songs of the same years are compared
     if (v != Versus::LongRun && v != Versus::ChartScore) { for (size_t i = 0; i < tags.size(); ++i) out[i] = sideOf(tags[i], v); return out; }
     auto value = [v](const Tag& t) { return t.year <= 0 ? -1.0 : v == Versus::LongRun ? (t.weeks > 0 ? (double)t.weeks : -1.0) : t.score; };
     std::map<int, std::vector<double>> blocks; for (auto& t : tags) if (value(t) >= 0) blocks[blockOf(t.year)].push_back(value(t));
@@ -241,6 +243,7 @@ Words wordsFor(Versus v)
 {
     if (v == Versus::LongRun) return {"long runner", "long runners", "short runner"};
     if (v == Versus::ChartScore) return {"high scorer", "high scorers", "low scorer"};
+    if (v == Versus::Charted) return {"charted song", "charted songs", "uncharted song"};
     return {"bigger hit", "bigger hits", "other song"};
 }
 
@@ -560,6 +563,8 @@ int selfTest()
         const auto k = sketchOf(names, v); const size_t blocks = k.size()/(size_t)kSketchColumns; auto at = [&](int c, size_t b) { const auto& q = sketchColumns()[c]; return q.lo + (q.hi - q.lo)*k[(size_t)c*blocks + b]/255.0; };
         check(blocks == 20 && at(0, 15) > at(0, 5) + 20 && at(4, 15) > at(4, 5) + 5 && at(7, 15) > at(7, 5) + 10 && std::fabs(at(10, 15) - 20.0*std::log10(0.2)) < 0.4 && std::fabs(at(4, 5) - 40.0*std::log10(0.5)) < 0.3, "the sketch tells the verse from the chorus");
         check(unpackSketch(packSketch(k)) == k, "the sketch survives being written as text"); check(sketchOf({"PEAK_LEFT"}, {1.0f}).empty(), "no sketch without the values it needs"); }
+    { Tag c; c.year = 1985; c.best = 60; c.nearMiss = true; Tag u; u.otherYear = 1986; const auto x = sidesOf({c, u, Tag()}, Versus::Charted); check(x[0] == 1 && x[1] == 0 && x[2] == -1 && songYear(u) == 1986 && songYear(c) == 1985, "charted against the rest, where the year is known"); }
+    bad += hitTargetTest();
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;
 }
