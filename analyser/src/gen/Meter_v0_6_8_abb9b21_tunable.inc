@@ -725,11 +725,11 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             previousNub = scoreNub;
             //this is the ongoing 'how consistently is the energy rising' metric
             
-            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower) ,1.618033988749894)) /pow(outputDivisor,P().spreadPower);
+            numberScore = (6.18033988749894/pow( pow(cumulativePlus/durationPlus,1.618033988749894)*pow(P().buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,P().buildPower) ,1.618033988749894)) /pow(outputDivisor,P().spreadPower);
             //this is our big score maker, that incorporates 'slow build' quality and 'dot weight maximizing'
             //slow build means Meter likes it if the score is increasing as in Stairway to Heaven and many more
             //dot weight maximizing means if the hot moments are happening at all energy levels that's good
-            if (numberScore < 1.45) numberScore = 1.45; //top position of nub should not overlap: (int) 1.45 is still 1
+            numberScore = pow(10.0,P().numSize)*pow(100.0,1.0-P().numPower)*pow(numberScore,P().numPower); if (numberScore < 1.45) numberScore = 1.45; //top position of nub should not overlap: (int) 1.45 is still 1
             if (numberScore < 1000.0) bonusScore = juce::String((int)numberScore);
             else bonusScore = juce::String(" ");
             
@@ -848,7 +848,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
     
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(P().buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,P().buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);

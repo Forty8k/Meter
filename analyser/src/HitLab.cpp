@@ -1,4 +1,5 @@
 #include "HitLab.h"
+#include <array>
 #include "SameSong.h"
 #include "LabScore.h"
 #include "TagFill.h"
@@ -125,7 +126,7 @@ static const char* const kTagColumns[6] = {"Chart year", "Chart best", "Chart wo
 TagKeys tagKeys(const std::vector<CustomColumn>& cols)
 {
     TagKeys k; for (auto& c : cols) { if (c.name == kTagColumns[0]) k.year = c.key; if (c.name == kTagColumns[1]) k.best = c.key; if (c.name == kTagColumns[5]) k.group = c.key;
-                        if (c.name == "US weeks") k.usWeeks = c.key; if (c.name == "UK weeks") k.ukWeeks = c.key; if (c.name == "Tidal popularity") k.popularity = c.key; }
+                        if (c.name == "US weeks") k.usWeeks = c.key; if (c.name == "UK weeks") k.ukWeeks = c.key; if (c.name == "Chart score") k.score = c.key; }
     return k;
 }
 Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& v)
@@ -134,7 +135,7 @@ Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& v)
     t.year = get(k.year).getIntValue(); t.best = get(k.best).getIntValue(); t.nearMiss = get(k.group).equalsIgnoreCase("near miss");
     if (t.year < 1900 || t.best <= 0) return {};
     t.weeks = std::max(get(k.usWeeks).getIntValue(), get(k.ukWeeks).getIntValue());
-    const auto p = get(k.popularity); t.popularity = p.isNotEmpty() && p.containsOnly("0123456789.") ? juce::roundToInt(p.getDoubleValue()) : -1;
+const auto p = get(k.score); t.score = p.isNotEmpty() && p.containsOnly("0123456789.") ? p.getDoubleValue() : -1;
     return t;
 }
 
@@ -197,7 +198,7 @@ int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vect
     for (int k = 0; k < 6; ++k) if (key[k].isEmpty()) key[k] = lib.addCustomColumn(kTagColumns[k], k < 5);
     std::vector<Library::UserEdit> edits;
     auto n = [](int v) { return v > 0 ? juce::String(v) : juce::String(); };
-    const auto mine = lib.userValues(); const TagKeys tk{key[0], key[1], key[5], {}, {}, {}};
+    const auto mine = lib.userValues(); TagKeys tk; tk.year = key[0]; tk.best = key[1]; tk.group = key[5];
     int tagged = 0;
     for (auto& m : matches) {
         if (m.row < 0 || m.row >= (int)rows.size()) continue;
@@ -224,14 +225,14 @@ static int sideOf(const Tag& t, Versus v)
 std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v)
 {
     std::vector<int> out(tags.size(), -1);
-    if (v != Versus::LongRun && v != Versus::StillPopular) { for (size_t i = 0; i < tags.size(); ++i) out[i] = sideOf(tags[i], v); return out; }
-    auto value = [v](const Tag& t) { return t.year <= 0 ? -1 : v == Versus::LongRun ? (t.weeks > 0 ? t.weeks : -1) : t.popularity; };
-    std::map<int, std::vector<int>> blocks; for (auto& t : tags) if (value(t) >= 0) blocks[blockOf(t.year)].push_back(value(t));
+    if (v != Versus::LongRun && v != Versus::ChartScore) { for (size_t i = 0; i < tags.size(); ++i) out[i] = sideOf(tags[i], v); return out; }
+    auto value = [v](const Tag& t) { return t.year <= 0 ? -1.0 : v == Versus::LongRun ? (t.weeks > 0 ? (double)t.weeks : -1.0) : t.score; };
+    std::map<int, std::vector<double>> blocks; for (auto& t : tags) if (value(t) >= 0) blocks[blockOf(t.year)].push_back(value(t));
     for (auto& b : blocks) std::sort(b.second.begin(), b.second.end());
     for (size_t i = 0; i < tags.size(); ++i) {
-        const int x = value(tags[i]); if (x < 0) continue;
+        const double x = value(tags[i]); if (x < 0) continue;
         const auto& b = blocks[blockOf(tags[i].year)]; if (b.size() < 9) continue;
-        const int low = b[(b.size() - 1)/3], high = b[b.size() - 1 - (b.size() - 1)/3]; if (low >= high) continue; //all much the same: nothing to tell apart
+        const double low = b[(b.size() - 1)/3], high = b[b.size() - 1 - (b.size() - 1)/3]; if (low >= high) continue; //all much the same: nothing to tell apart
         out[i] = x <= low ? 0 : x >= high ? 1 : -1;
     }
     return out;
@@ -239,7 +240,7 @@ std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v)
 Words wordsFor(Versus v)
 {
     if (v == Versus::LongRun) return {"long runner", "long runners", "short runner"};
-    if (v == Versus::StillPopular) return {"popular song", "popular songs", "forgotten song"};
+    if (v == Versus::ChartScore) return {"high scorer", "high scorers", "low scorer"};
     return {"bigger hit", "bigger hits", "other song"};
 }
 
@@ -306,12 +307,14 @@ Parts fastScore(const Trace& t, const ScoreParams& s, double traceBlackLine)
         const double now = plus/duration;
         if (now < nub) nub = now; else nub += std::min(now - nub, vol*vol*0.00618033988749894);
         durationUp += d; if (nub >= previous) up += 1.0; previous = nub;
-        number = (6.18033988749894/std::pow(std::pow(now, phi)*std::pow(up/durationUp, s.buildPower), phi))/std::pow(divisor, s.spreadPower);
+        const double rise = s.buildPower < 0.0 ? std::max(up/durationUp, 0.05) : up/durationUp;
+        number = (6.18033988749894/std::pow(std::pow(now, phi)*std::pow(rise, s.buildPower), phi))/std::pow(divisor, s.spreadPower);
         for (int i = 0; i <= bar; ++i) bins[i] += std::max(0.0, all[i] - left[i] - (i == B[c] ? K[c] : 0.0));
         out.energy += line*d; out.match += d/std::sqrt(a); weight += d;
     }
     if (weight > 0) {out.energy /= weight; out.match /= weight;}
-    out.number = std::isfinite(number) ? number : 1.0e12; out.build = up/durationUp; out.spread = divisor;
+    out.number = std::isfinite(number) ? std::pow(10.0, s.numSize)*std::pow(100.0, 1.0 - s.numPower)*std::pow(number, s.numPower) : 1.0e12; //(range works around the number 100)
+    out.build = up/durationUp; out.spread = divisor;
     return out;
 }
 
@@ -333,54 +336,75 @@ template <class F> void inParallel(size_t n, F f)
 }
 }
 
-TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& start, double traceBlackLine, int tries, std::function<void(double)> progress, std::function<bool()> shouldStop)
+TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& now, double traceBlackLine, int tries, std::function<void(double)> progress, std::function<bool()> shouldStop)
 {
-    TuneResult r; r.best = start; r.best.trace = nullptr;
+    //always from Chris's settings, never from the sliders: a search that starts where the last one ended drifts further every time, and flatters itself on songs it already knows
+    ScoreParams chris = now; const ScoreParams original; chris.trace = nullptr; chris.blackLine = original.blackLine; chris.numSize = 0.0; chris.numPower = 1.0; for (auto& k : knobs()) chris.*(k.m) = original.*(k.m);
+    TuneResult r; r.best = chris;
     std::map<int, std::pair<int, int>> have; //block -> how many of each side
     for (auto& t : tracks) if (t.side >= 0 && t.trace) (t.side ? have[blockOf(t.year)].first : have[blockOf(t.year)].second)++;
     std::vector<int> blocks; int big = 0, other = 0; for (auto& [b, c] : have) if (c.first && c.second) {blocks.push_back(b); big += c.first; other += c.second;}
-    if (big < 20 || other < 20) {r.problem = "It needs at least 20 songs on each side from the same years (now " + juce::String(big) + " bigger hits and " + juce::String(other) + " others)."; return r;}
+    if (big < 20 || other < 20) {r.problem = "It needs at least 20 songs on each side from the same years (now " + juce::String(big) + " and " + juce::String(other) + ")."; return r;}
     if (blocks.size() < 3) {r.problem = "The songs come from too few different years to test the result on years it has not seen."; return r;}
     std::map<int, int> foldOf; const int folds = (int)std::min<size_t>(4, blocks.size()); for (size_t i = 0; i < blocks.size(); ++i) foldOf[blocks[i]] = (int)i % folds;
     std::vector<const TuneTrack*> use; for (auto& t : tracks) if (t.side >= 0 && t.trace && foldOf.count(blockOf(t.year))) use.push_back(&t);
 
-    auto samples = [&](const ScoreParams& s) { //every track scored once; higher value = better grade
-        std::vector<Sample> v(use.size());
-        inParallel(use.size(), [&](size_t i) { v[i] = {blockOf(use[i]->year), use[i]->side, -fastScore(*use[i]->trace, s, traceBlackLine).number}; });
-        return v;
-    };
+    using Values = std::vector<double>; //one per track, higher = better grade
+    auto score = [&](const ScoreParams& s) { Values v(use.size()); inParallel(use.size(), [&](size_t i) { v[i] = -fastScore(*use[i]->trace, s, traceBlackLine).number; }); return v; };
+    auto pick = [&](const Values& v, int fold, bool held) { std::vector<Sample> o; for (size_t i = 0; i < use.size(); ++i) { const int b = blockOf(use[i]->year); if (fold == folds || (held ? foldOf[b] == fold : foldOf[b] != fold)) o.push_back({b, use[i]->side, v[i]}); } return o; };
+    auto on = [&](const Values& v, int fold) { return compare(pick(v, fold, false)); }; //on the years this fold may see (fold = `folds`: all)
+    auto distance = [&](const ScoreParams& s) { double d = 0; for (auto& k : knobs()) {const double c = chris.*(k.m), u = (s.*(k.m) - c)/std::max(k.hi - c, c - k.lo); d += u*u;} return d; };
+
     //Each fold has its own search and only ever learns from the years it may see: a step taken from one fold's best is offered to that fold alone, or the years held
     //back would leak in through the others. Only the blind guesses of the first third are shared. fold = `folds` sees every year.
-    struct Best { ScoreParams s; double value = -1; double step = 0.25; };
-    std::vector<Best> best((size_t)folds + 1); std::vector<std::vector<Sample>> heldBest((size_t)folds);
-    auto seen = [&](const std::vector<Sample>& v, int fold, bool held) { std::vector<Sample> o; for (auto& x : v) if (held ? foldOf[x.block] == fold : foldOf[x.block] != fold) o.push_back(x); return o; };
-    auto distance = [&](const ScoreParams& s) { double d = 0; for (auto& k : knobs()) {const double u = (s.*(k.m) - start.*(k.m))/(k.hi - k.lo); d += u*u;} return d; };
-    auto offer = [&](const ScoreParams& s, const std::vector<Sample>& v, int only = -1) {
+    struct Tried { ScoreParams s; Values v; double share, far; }; struct Best { ScoreParams s; double value = -1, top = 0, error = 0; std::vector<Tried> tried; };
+    std::vector<Best> best((size_t)folds + 1);
+    auto offer = [&](const ScoreParams& s, const Values& v, int only = -1) {
+        const double far = distance(s);
         for (int f = 0; f <= folds; ++f) {
             if (only >= 0 && f != only) continue;
-            const double got = compare(f == folds ? v : seen(v, f, false)).share - 0.01*distance(s); //of two that do equally well, the one closer to where you started
-            if (got > best[(size_t)f].value) { best[(size_t)f].s = s; best[(size_t)f].value = got; if (f < folds) heldBest[(size_t)f] = seen(v, f, true); }
+            Best& b = best[(size_t)f]; const auto got = on(v, f);
+            if (got.share > b.top) {b.top = got.share; b.error = got.error;}
+            if (got.share - 0.01*far > b.value) {b.value = got.share - 0.01*far; b.s = s;}
+            b.tried.push_back({s, v, got.share, far});
         }
     };
-    const auto first = samples(r.best); offer(r.best, first); r.before = compare(first);
+    const Values first = score(chris); offer(chris, first); r.before = compare(pick(first, folds, false));
+    { ScoreParams mine = now; mine.trace = nullptr; bool same = std::fabs(mine.blackLine - chris.blackLine) < 1.0e-9; for (auto& k : knobs()) same = same && std::fabs(mine.*(k.m) - chris.*(k.m)) < 1.0e-9; r.hasNow = !same; r.now = same ? r.before : compare(pick(score(mine), folds, false)); }
     std::mt19937 rng(12345); std::normal_distribution<double> bell(0, 1); std::uniform_real_distribution<double> flat(0, 1);
     for (int i = 0; i < tries; ++i) {
         if (shouldStop && shouldStop()) {r.problem = "Stopped."; return r;}
         //a third at random over the whole range, then ever smaller steps around each fold's own best in turn
         const bool wide = i < tries/3; const double step = 0.22*std::pow(0.12, (double)std::max(0, i - tries/3)/std::max(1, tries - tries/3));
-        ScoreParams s = wide ? start : best[(size_t)(i % (folds + 1))].s; s.trace = nullptr;
+        ScoreParams s = wide ? chris : best[(size_t)(i % (folds + 1))].s;
         for (auto& k : knobs()) if (wide || flat(rng) < 0.5) s.*(k.m) = juce::jlimit(k.lo, k.hi, wide ? k.lo + (k.hi - k.lo)*flat(rng) : s.*(k.m) + bell(rng)*step*(k.hi - k.lo));
-        offer(s, samples(s), wide ? -1 : i % (folds + 1));
-        if (progress) progress((i + 1)/(double)tries);
+        offer(s, score(s), wide ? -1 : i % (folds + 1));
+        if (progress) progress(0.85*(i + 1)/(double)tries);
     }
-    std::vector<Sample> held; for (auto& h : heldBest) held.insert(held.end(), h.begin(), h.end());
-    r.after = compare(held); r.best = best[(size_t)folds].s;
-    //Settings that sort the songs well can still squash every number to 1 (or push them all off the scale). "Size of the numbers" hardly changes the order, so it is set to
-    //put the middle song on the number it had before.
-    auto middle = [&](const ScoreParams& s) { auto v = samples(s); std::vector<double> n; for (auto& x : v) n.push_back(-x.value); std::nth_element(n.begin(), n.begin() + (long)(n.size()/2), n.end()); return n[n.size()/2]; };
-    const double want = middle(start); double lo = std::log(0.01), hi = std::log(3.0);
-    for (int i = 0; i < 24; ++i) { const double m = 0.5*(lo + hi); r.best.blackLine = std::exp(m); if (middle(r.best) > want) lo = m; else hi = m; } //a bigger line gives a smaller number
-    r.seenAfter = compare(samples(r.best)).share;
+    //Hundreds of settings do about as well as the very best one, which is only the luckiest. Of all that come within 1.5 errors of it, take the one NEAREST TO CHRIS, then put every
+    //setting back to his that can go back without falling out of that margin: what is left is what matters. Judged on the years each fold may see.
+    std::vector<Sample> held;
+    for (int f = 0; f <= folds; ++f) {
+        Best& b = best[(size_t)f]; const double enough = b.top - 1.5*b.error; const Tried* near = nullptr;
+        for (auto& t : b.tried) if (t.share >= enough && (near == nullptr || t.far < near->far)) near = &t;
+        ScoreParams s = near->s; Values v = near->v;
+        for (bool more = true; more;) {
+            if (shouldStop && shouldStop()) {r.problem = "Stopped."; return r;}
+            more = false; double top = 0; ScoreParams bs; Values bv;
+            for (auto& k : knobs()) if (std::fabs(s.*(k.m) - chris.*(k.m)) > 1.0e-9) { ScoreParams t = s; t.*(k.m) = chris.*(k.m); Values tv = score(t); const double got = on(tv, f).share; if (got >= enough && got > top) {top = got; bs = t; bv = std::move(tv); more = true;} }
+            if (more) {s = bs; v = std::move(bv);}
+        }
+        if (f < folds) { const auto h = pick(v, f, true); held.insert(held.end(), h.begin(), h.end()); } else {r.best = s; r.seenAfter = on(v, folds).share;}
+        b.tried.clear(); if (progress) progress(0.85 + 0.15*(f + 1)/(double)(folds + 1));
+    }
+    r.after = compare(held);
+    for (auto& k : knobs()) if (std::fabs(r.best.*(k.m) - chris.*(k.m)) > 1.0e-9) { ScoreParams t = r.best; t.*(k.m) = chris.*(k.m); r.why.push_back({k.m, r.seenAfter - on(score(t), folds).share}); }
+    std::sort(r.why.begin(), r.why.end(), [](const auto& a, const auto& b) {return a.second > b.second;});
+    //Settings that sort the songs well can still push every number to 1 or off the scale. The size and range of the finished number are set so that the middle half of these songs
+    //gets the numbers it gets from Chris; that changes nothing about their order.
+    auto quarters = [](const Values& v) { std::vector<double> n; for (double x : v) n.push_back(std::log(juce::jlimit(1.0e-9, 1.0e12, -x))); std::sort(n.begin(), n.end()); auto at = [&](double p) {return n[(size_t)(p*(double)(n.size() - 1))];}; return std::array<double, 3>{at(0.25), at(0.5), at(0.75)}; };
+    const auto want = quarters(first), got = quarters(score(r.best)); const double wide = got[2] - got[0];
+    r.best.numPower = wide > 1.0e-6 ? juce::jlimit(0.05, 5.0, (want[2] - want[0])/wide) : 1.0; r.best.numSize = juce::jlimit(-6.0, 6.0, (want[1] - r.best.numPower*got[1])/std::log(10.0) - 2.0*(1.0 - r.best.numPower));
     return r;
 }
 
@@ -422,15 +446,15 @@ int selfTest()
         { const auto x = readTag(tk, lib.userValues()["t2"]); check(x.best == 4 && !x.nearMiss, "a higher position you already had is kept"); }
         lib.setUserValue("t2", tk.year, "1999"); applyCharts(lib, rows, m.sure);
         { const auto x = readTag(tk, lib.userValues()["t2"]); check(x.best == 30 && x.year == 1981, "another year's position is not kept"); }
-        lib.addCustomColumn("UK weeks", true); lib.addCustomColumn("Tidal popularity", true); lib.setUserValue("t0", "c_uk_weeks", "12"); lib.setUserValue("t0", "c_tidal_popularity", "71");
-        { const auto x = readTag(tagKeys(lib.customColumns()), lib.userValues()["t0"]); check(x.weeks == 12 && x.popularity == 71, "weeks on the chart and popularity read back"); }
+        lib.addCustomColumn("UK weeks", true); lib.addCustomColumn("Chart score", true); lib.setUserValue("t0", "c_uk_weeks", "12"); lib.setUserValue("t0", "c_chart_score", "71.5");
+        { const auto x = readTag(tagKeys(lib.customColumns()), lib.userValues()["t0"]); check(x.weeks == 12 && x.score == 71.5, "weeks on the chart and chart score read back"); }
     }
     dir.deleteRecursively();
     //2. the comparison
-    { std::vector<Tag> t; for (int i = 0; i < 12; ++i) {Tag x; x.year = 1980 + i % 5; x.best = 1 + i; x.weeks = i + 1; x.popularity = 50; t.push_back(x);} for (int i = 0; i < 6; ++i) {Tag x; x.year = 1990; x.best = 5; x.weeks = 1 + i; t.push_back(x);} t.push_back({});
-      const auto run = sidesOf(t, Versus::LongRun), pop = sidesOf(t, Versus::StillPopular); int hi = 0, lo = 0, late = 0; for (size_t i = 0; i < run.size(); ++i) {hi += run[i] == 1; lo += run[i] == 0; late += i >= 12 && run[i] >= 0;}
+    { std::vector<Tag> t; for (int i = 0; i < 12; ++i) {Tag x; x.year = 1980 + i % 5; x.best = 1 + i; x.weeks = i + 1; x.score = 50; t.push_back(x);} for (int i = 0; i < 6; ++i) {Tag x; x.year = 1990; x.best = 5; x.weeks = 1 + i; t.push_back(x);} t.push_back({});
+      const auto run = sidesOf(t, Versus::LongRun), pop = sidesOf(t, Versus::ChartScore); int hi = 0, lo = 0, late = 0; for (size_t i = 0; i < run.size(); ++i) {hi += run[i] == 1; lo += run[i] == 0; late += i >= 12 && run[i] >= 0;}
       check(hi == 4 && lo == 4 && run[0] == 0 && run[11] == 1 && run[5] == -1 && late == 0, "long and short runs: the outer thirds of five years with enough songs");
-      check(std::all_of(pop.begin(), pop.end(), [](int s) {return s == -1;}), "all equally popular: nothing to compare");
+      check(std::all_of(pop.begin(), pop.end(), [](int s) {return s == -1;}), "all the same score: nothing to compare");
       const auto top = sidesOf(t, Versus::Top10Lower); check(top[0] == 1 && top[11] == -1 && top.back() == -1, "the chart comparisons go by position"); }
     //copies of the same song (what "one copy of each song" goes by)
     { check(songKey("03 - Alright (2015 - Remaster).wav") == "alright" && songKey("99 Problems.flac") == "99problems" && songKey("(Everything).wav") == "everything" && songKey("Feel Good Inc..wav") == "feelgoodinc", "song names");
@@ -455,8 +479,9 @@ int selfTest()
         check(!songs.back().empty() && traces.back().windows() > (size_t)(n*0.99), "a trace for every window");
     }
     double worst = 0;
-    for (int trial = 0; trial < 4; ++trial) {
-        ScoreParams s; if (trial > 0) for (auto& kn : knobs()) s.*(kn.m) = kn.lo + (kn.hi - kn.lo)*(0.15 + 0.6*u(rng));
+    for (int trial = 0; trial < 6; ++trial) {
+        ScoreParams s; if (trial > 0 && trial < 4) for (auto& kn : knobs()) s.*(kn.m) = kn.lo + (kn.hi - kn.lo)*(0.15 + 0.6*u(rng));
+        if (trial >= 4) {s.buildPower = trial == 4 ? -2.5 : -4.0; s.numPower = 0.6; s.numSize = trial == 4 ? 0.5 : -0.3;} //rising counts against a song; the number made bigger or smaller
         for (size_t k = 0; k < songs.size(); ++k) {
             ScoreParams& p = scoreParams(); const ScoreParams keep = p; p = s; auto run = createTunableRun(ver, 44100, 1); for (size_t w = 0; w + names.size() <= songs[k].size(); w += names.size()) run->feedWindow(names, &songs[k][w]); p = keep;
             const int real = run->result().bonusValue; const double fast = fastScore(traces[k], s).number;
@@ -471,10 +496,17 @@ int selfTest()
             for (int w = 0; w < 300; ++w) {const float b = 4.0f + 0.4f*nd(g); x.v.insert(x.v.end(), {b, b, std::max(0.1f, b - apart*0.25f), 0.8f, std::max(0.05f, line + 0.1f*nd(g))});}
             tr.push_back(std::move(x)); tt.push_back({1960 + (i/2 % 8)*5, side, nullptr}); }
         for (size_t i = 0; i < tt.size(); ++i) tt[i].trace = &tr[i];
-        return tune(tt, ScoreParams(), 0.3, 120);
+        const auto r = tune(tt, ScoreParams(), 0.3, 120);
+        auto middle = [&](const ScoreParams& sp) { std::vector<double> n; for (auto& t : tr) n.push_back(fastScore(t, sp).number); std::nth_element(n.begin(), n.begin() + (long)(n.size()/2), n.end()); return n[n.size()/2]; };
+        check(std::fabs(std::log(middle(r.best)/middle(ScoreParams()))) < 0.15, "the middle song's number stays where Chris has it (" + juce::String(middle(ScoreParams()), 1) + " -> " + juce::String(middle(r.best), 1) + ")");
+        return r;
     };
     { const auto r = planted(true, 3); std::cout << "Search, planted difference: " << r.before.share << " -> " << r.after.share << " on unseen years\n"; check(r.problem.isEmpty() && r.seenAfter > 0.8 && r.after.share > 0.8 && r.after.share >= r.before.share - 0.02, "finds a planted difference"); }
     { int claimed = 0; for (unsigned s = 1; s <= 4; ++s) {const auto r = planted(false, s); claimed += r.proven(); if (s == 1) std::cout << "Search, random data: " << r.before.share << " -> " << r.after.share << " on unseen years (" << r.seenAfter << " on the years it saw)\n";} check(claimed == 0, "claims nothing in random data (" + juce::String(claimed) + " of 4)"); }
+    { //the search never starts from the sliders, and the numbers it gives stay where Chris's are
+        std::vector<TuneTrack> tt; for (size_t i = 0; i < 48; ++i) tt.push_back({1960 + (int)(i/2 % 4)*5, (int)(i % 2), &traces[i % traces.size()]}); ScoreParams odd; odd.matchPower = 2.9; odd.buildPower = 0.05; odd.numSize = 1.6;
+        const auto a = tune(tt, ScoreParams(), 0.3, 60), b = tune(tt, odd, 0.3, 60); bool same = b.hasNow && !a.hasNow; for (auto& kn : knobs()) same = same && a.best.*(kn.m) == b.best.*(kn.m); check(same && a.best.numSize == b.best.numSize, "the same result wherever the sliders are");
+        check(!planted(true, 5).why.empty(), "says which settings mattered"); }
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;
 }

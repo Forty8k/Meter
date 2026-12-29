@@ -59,8 +59,11 @@ RULES = [
     ("gainBass",   "pow(bassScore, (float)P().gradeExp)*1.0879f", "pow(bassScore, (float)P().gradeExp)*(float)P().gainBass", "paint"),
     ("matchPower", "cumulativePlus += blackLine/cumulativeAmount;", "cumulativePlus += blackLine/pow(cumulativeAmount,P().matchPower);", "paint"),
     ("matchPower", "(blackLine*0.618033988749894)/cumulativeAmount,", "(blackLine*0.618033988749894)/pow(cumulativeAmount,P().matchPower),", "paint"),
-    ("buildPower", "pow(cumulativeUp/durationUp,1.618033988749894)", "pow(cumulativeUp/durationUp,P().buildPower)", "paint"),
+    ("buildPower", "pow(cumulativeUp/durationUp,1.618033988749894)", "pow(P().buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,P().buildPower)", "paint"),   # below 0: rising counts against a song
     ("spreadPower", "/outputDivisor;", "/pow(outputDivisor,P().spreadPower);", "paint"),
+    # the finished number, made bigger / smaller and closer together / further apart: never changes which song beats which
+    ("numPower",   "if (numberScore < 1.45)", "numberScore = pow(numberScore,P().numPower); if (numberScore < 1.45)", "paint"),
+    ("numSize",   "numberScore = pow(numberScore,P().numPower);", "numberScore = pow(10.0,P().numSize)*pow(100.0,1.0-P().numPower)*pow(numberScore,P().numPower);", "paint"),
     # not a setting: hands each window's five raw numbers to gradeLAB (HitLab.h), so it can try thousands of settings without replaying the whole meter
     ("",           "double diffA = fabs(peakBar - slewBar)+1.0;", "if (P().trace != nullptr) {P().trace->insert(P().trace->end(), {peakScore, slewScore, bassScore, (float)outputVol, (float)blackLine});}\n            double diffA = fabs(peakBar - slewBar)+1.0;", "paint"),
     ("toneDecay",  "*0.125f*meter.outputVol", "*(float)P().toneDecay*meter.outputVol", "editor"),

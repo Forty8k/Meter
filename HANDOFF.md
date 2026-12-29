@@ -1,5 +1,16 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 29 Dec 2026, a calmer search, Chart score as the target (Opus 5.6). analyser + meterdark. Built on his "Build as needed".
+- He found the first tuning runs went to the limits, left most Lab grades blank and graded worse than stock. Causes: the search started from the sliders (each run drifted further and flattered itself), took the luckiest of
+  hundreds of near-equal settings, and nothing kept the finished numbers in range ("size of the numbers" was really the black line, capped at 3).
+- `HitLab::tune` now always starts from Chris; per fold: of everything within 1.5 errors of the best, the one nearest to Chris, then every setting that can go back goes back. `TuneResult.why` = what each remaining setting is
+  worth, `.now` = the sliders' own score. On random data it claims a find in about 1 run in 60 to 400; a planted build difference is found every time with 1,600 songs (50% -> 61-65% unseen).
+- New ScoreParams numSize (powers of ten, 0 = stock) and numPower (range, works around 100), both under ADVANCED: tune() sets them so the quartiles land on Chris's. They never change the order. buildPower may be below 0
+  (then up/durationUp is floored at 0.05). All three exist in both generators; defaults are bit-exact Chris. numSize / numPower only on Meter versions with the single number.
+- Chart score (user column, 0-100, made outside the app; the chart data stays out of this public repo) = the main comparison. Tidal popularity is GONE from the app, his wish: never use it for grading.
+- gradelab-numbers.csv is written after step 2 so the link can be looked for offline. "1000+" replaces a blank for measured tracks (display only, the stored value stays empty). Moving a slider clears the Lab grades.
+- NOT built, needs his go: a slow "deep search" over the ADVANCED listening settings (each try re-measures every song).
+
 ## LATEST: 28 Dec 2026 (evening): newest Meter only, several songs at once, hidden songs back (Opus 5.6). Branch analyser only.
 - `Library::versionIds()` = ONLY THE NEWEST Meter (he does not want older grades). `knownIds()` = every version still in the code, used to read / remove old files and for windowSource families. The old
   versions stay compiled on purpose: --twin-test switches `Library::everyVersion` on and acts out an update from an old version to a new one. Ten versions took 170 s for a 200 s song, one takes 20 s.

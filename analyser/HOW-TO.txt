@@ -42,7 +42,7 @@ The Library tab
   - "Remove..." deletes a track's captured data and your values for it (the audio file itself is not touched).
 
 HOW TO READ A GRADE  (also behind the "How to read a grade" button)
-  One number: 1 is best, blank = 1000 or worse. It is good when the three meters stay balanced while their black lines are strong, when the score keeps climbing, and when the
+  One number: 1 is best, 1000+ = off the end of the scale, blank = not measured yet. It is good when the three meters stay balanced while their black lines are strong, when the score keeps climbing, and when the
   strong moments come at many different energy levels.
   My grade: the same with your own gradeLAB settings. The column appears in the Full table after "Re-score library" there (my-grades.csv); tracks added later are blank until you
   press it again. Re-scoring with Chris's settings takes the column away.
@@ -127,18 +127,23 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      own columns: Chart year, Chart best, Chart world, Chart US, Chart UK, Chart group. You can correct them in the Full table like any other value. Run it again whenever you
      have added songs. chart-missing.csv in the library folder lists the songs you don't have yet, starter songs first.
      This is separate from "Fill missing tags" (MusicBrainz / Discogs), and it never touches the audio files. Don't use "Import values" for the chart list: that expects your track ids.
-     More of the picture: chart_history_import.csv (weekly chart peaks) and tidal_info_import.csv (artists, popularity) go in through "Import values" in the Full table; they carry the
-     Analyser's own track ids. A song that only reached 41 or lower in the weekly charts counts as a near miss.
+     More of the picture: chart_score_import.csv (US weeks, UK weeks, Chart score) goes in through "Import values" in the Full table; it carries the Analyser's own track ids.
+     Chart score is 0 to 100: how high a song charted AND for how long, compared with the songs of the same five years. A song that only reached 41 or lower counts as a near miss.
   2. Compare the hits: shows which measurements differ between the bigger hits and the others. Songs are only compared with songs of the same five years, so sound changing over
      the decades does not count. The box beside it picks the two groups. A "near miss" charted but never reached the top 40.
-     "Long chart run against short" goes by the longest run on the US or UK chart (columns US weeks, UK weeks), "Popular today against forgotten" by the column Tidal popularity; both
-     compare the top third with the bottom third of the charted songs of the same five years. Careful with the last one: popular old songs are often on Tidal as louder remasters.
+     "High chart score against low" is the main one: the top third by Chart score against the bottom third, of the same five years. "Long chart run against short" does the same by the longest
+     run on the US or UK chart. The other three go by the highest position alone.
+     Each time it also writes gradelab-numbers.csv into the library folder: everything measured for each song, one row per song, for a closer look outside the app. With "High chart score
+     against low" the songs in between are measured and written too, though they are not compared.
      The bar goes right when the bigger hits have more of it; the grey zone is what luck alone can do. "Clear" means unlikely to be luck even with twelve measurements looked at.
-  3. Find better grade settings: tries hundreds of settings and tests the best ones on years the search did not see. Only that second number counts: any search looks good on the
-     songs it learned from. It needs at least 20 songs on each side. "Use these settings" puts them on the sliders; nothing else changes.
+  3. Find better grade settings: tries hundreds of settings and tests them on years the search did not see. It always starts from Chris's settings, wherever the sliders are, and of all the
+     settings that do about as well as the best it takes the ones closest to his. Only the "unseen years" line counts: any search looks good on the songs it learned from. It needs at least
+     20 songs on each side. "What matters most" names the settings that made the difference. "Use these settings" puts them on the sliders; nothing else changes.
+     It moves the seven settings shown first, plus "size of the numbers" and "range of the numbers" under ADVANCED, which keep the grades in their usual range and never change which song
+     beats which. It does not touch how the meters listen (the rest of ADVANCED).
   4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
-  score helps; spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
+  score helps (below 0 it counts against a song); spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
   tracks shared with you.
   gradeLAB always uses ONE COPY of each song, whatever the filters say, so nothing counts twice: the one with a chart position, then the higher sample rate, then the plainer name. The line
   above the list says how many tracks are used and why the others are not. Copies go by name and artist (brackets like "(2015 Remaster)" are ignored, "(Live)" or "(Remix)" is another
@@ -222,6 +227,7 @@ Full table additions
 
 gradeLAB scoring
   Moving a setting scores nothing. Press "Re-score selected" (click tracks in the list first; Ctrl/Shift-click for several) or "Re-score library" to see the result.
+  Lab grades disappear when a setting is moved, because they belong to the settings before; re-score to get new ones.
   Press the same button again while it runs ("Cancel") to stop it; the earlier results stay.
   Taken out on 28 December 2026 because they could not reach meterDARK's grade or did nothing you could see: Save settings, redraws per window, meter width, detail decay,
   fill gate, tone colour pull and the two clip allowances. All of them stay at Chris's values.

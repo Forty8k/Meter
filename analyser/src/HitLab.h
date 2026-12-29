@@ -26,14 +26,14 @@ struct Matches { std::vector<Match> sure, unsure; std::vector<int> missing; int 
 Matches matchCharts(Library& lib, const std::vector<ChartRow>& rows);
 // Writes the tags into your own columns "Chart year", "Chart best", "Chart world", "Chart US", "Chart UK" and "Chart group". Returns how many tracks.
 int applyCharts(Library& lib, const std::vector<ChartRow>& rows, const std::vector<Match>& matches);
-struct Tag { int year = 0, best = 0; bool nearMiss = false; int weeks = 0, popularity = -1; };   // weeks: the longest run on the US or UK chart; popularity: Tidal's 0-100 today (0 / -1 = not known)
-struct TagKeys { juce::String year, best, group, usWeeks, ukWeeks, popularity; };                // the keys of those columns ("" = not there yet)
+struct Tag { int year = 0, best = 0; bool nearMiss = false; int weeks = 0; double score = -1; };   // weeks: the longest run on the US or UK chart; score: 0-100, every week on the chart and how high, against its own five years (-1 = not known)
+struct TagKeys { juce::String year, best, group, usWeeks, ukWeeks, score; };                // the keys of those columns ("" = not there yet)
 TagKeys tagKeys(const std::vector<CustomColumn>& columns);
 Tag readTag(const TagKeys& k, const std::map<juce::String, juce::String>& values);
 
 //---------------------------------------------------------------- 2. the comparison
-enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3, LongRun = 4, StillPopular = 5 };
-// Which side each song is on: 1 = the bigger hits (or the longer runs, or the ones still popular today), 0 = the others, -1 = not in this comparison.
+enum class Versus { Top10NearMiss = 1, Top10Lower = 2, AllNearMiss = 3, LongRun = 4, ChartScore = 5 };
+// Which side each song is on: 1 = the bigger hits (or the longer runs, or the higher chart scores), 0 = the others, -1 = not in this comparison.
 // The last two compare the top third with the bottom third of the charted songs of the same five years (at least 9 of them).
 std::vector<int> sidesOf(const std::vector<Tag>& tags, Versus v);
 struct Words { const char *one, *many, *other; };                    // "bigger hit", "bigger hits", "other song"
@@ -58,12 +58,15 @@ struct TuneTrack { int year = 0, side = -1; const Trace* trace = nullptr; };
 struct TuneResult {
     juce::String problem;            // not empty = could not run
     ScoreParams best;                // the settings found with every year in use
-    Split before, after;             // on years the search had NOT seen (each year held back once)
+    Split before, after;             // before: Chris's settings. after: on years the search had NOT seen (each year held back once)
+    Split now; bool hasNow = false;  // the settings on the sliders, if they are not Chris's (they may have been tuned on these very songs)
+    std::vector<std::pair<double ScoreParams::*, double>> why;   // the settings that differ from Chris's, and how much of the share goes when that one is put back; biggest first
     double seenAfter = 0.5;          // on the years it was tuned on: flattering, for comparison only
     //three errors above guessing, not two: over 1500 searches in random data two let 3% through, three let 0.3% through (the folds are not independent, and the button gets pressed often)
     bool proven() const { return problem.isEmpty() && after.share - before.share > after.error && after.share - 0.5 > 3*after.error; }
 };
-TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& start, double traceBlackLine, int tries,
+// Always starts from Chris's settings. now: what is on the sliders (its ADVANCED settings are in the traces, so they stay).
+TuneResult tune(const std::vector<TuneTrack>& tracks, const ScoreParams& now, double traceBlackLine, int tries,
                 std::function<void(double)> progress = {}, std::function<bool()> shouldStop = {});
 
 int selfTest();   // --hit-test: returns how many checks failed

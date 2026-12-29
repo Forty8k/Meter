@@ -711,7 +711,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
             double outputDivisor = totalDotWeight / highestDotWeight;
             
             if (cumulativePlus > durationPlus) cumulativePlus = durationPlus;
-            numberScore = (6.18033988749894/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894))/pow(outputDivisor,P().spreadPower);
+            numberScore = (6.18033988749894/pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(P().buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,P().buildPower),1.618033988749894))/pow(outputDivisor,P().spreadPower);
             if (numberScore < 1000.0) bonusScore = juce::String((int)numberScore);
             else bonusScore = juce::String(" ");
             scoreNub = fmax(fmin(cumulativePlus/durationPlus,1.0),0.0); //only for uppies indication
@@ -841,7 +841,7 @@ void AirwindowsMeter::paint(juce::Graphics &g)
     g.setOpacity(1.0f);
     g.fillRect((int)dataPosition-(int)slewBarWidth, (int)((600.0f-slewBar)*vS), (int)(slewBarWidth*2.0), (int)(slewBar*vS));
     
-    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(cumulativeUp/durationUp,P().buildPower),1.618033988749894);
+    float scoreFactor = (float)pow(pow(cumulativePlus/durationPlus,1.618033988749894)*pow(P().buildPower < 0.0 ? fmax(cumulativeUp/durationUp,0.05) : cumulativeUp/durationUp,P().buildPower),1.618033988749894);
     float scaleNub = (float)sqrt(vS*animateUp*(cumulativePlus/durationPlus));
     g.setColour(backdropColour.interpolatedWith(juce::Colour::fromFloatRGBA(scoreFactor, scoreFactor, scoreFactor, 1.0f), scoreFactor));
     g.fillEllipse((float)dataPosition-scaleNub, (float)(getHeight()*numberScore*0.025f), scaleNub*2.0f, scaleNub*2.0f);

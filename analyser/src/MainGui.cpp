@@ -703,9 +703,11 @@ private:
                 return juce::String(juce::roundToInt(v.getDoubleValue())) + (unsure ? "?" : "");
             }
             case Kind::Key: unsure = v.isNotEmpty() && idx.get(r.row, "key_confidence").getDoubleValue() < 0.05; return v.isEmpty() ? v : v + (unsure ? "?" : "");
+            case Kind::Grade: return v.isEmpty() && (c.base.startsWith("m:") ? mine.count(r.id) > 0 : isMeasured(r.id)) ? juce::String("1000+") : v; //no number = 1000 or worse; blank = not measured yet
             default: return v;
         }
     }
+    bool isMeasured(const juce::String& id) const { auto g = gradeRow.find(gradeVersion); return g != gradeRow.end() && g->second.count(id) > 0; }
 
     //sort value: numbers sort as numbers, grades by the value behind them, blanks always last
     double sortNumber(const RowRef& r, const Column& c, bool& blank) const {
@@ -962,7 +964,7 @@ private:
 
     void showHowToRead() {
         const juce::String t =
-            "THE GRADE is one number: 1 is best, blank = 1000 or worse. It is good when the three meters (foundation, punch, detail) stay balanced\n"
+            "THE GRADE is one number: 1 is best, 1000+ = off the end of the scale, blank = not measured yet. It is good when the three meters (foundation, punch, detail) stay balanced\n"
             "while their black lines are strong, when the score keeps climbing, and when the strong moments come at many different energy levels.\n\n"
             "MY GRADE: the same with your own settings from gradeLAB. The column appears after you press \"Re-score library\" there; tracks added since then are\n"
             "blank until you press it again. Re-scoring with Chris's settings takes the column away.\n\n"

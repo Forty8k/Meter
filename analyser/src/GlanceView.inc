@@ -339,7 +339,7 @@ public:
         if (col == 2) { drawBar(g, juce::Rectangle<int>(4, 3, w - 8, h - 6), it.rec, 0); return; }
         g.setColour(kText); g.setFont(juce::Font(14.0f));
         if (col >= 4) { g.drawText(cellText(it, col), 6, 0, w - 12, h, isNumericCol(col) ? juce::Justification::centredRight : juce::Justification::centredLeft, true); return; }
-        juce::String t = col == 1 ? it.name : it.grade;
+        juce::String t = col == 1 ? it.name : it.grade; if (col == 3 && t.isEmpty()) t = "1000+"; //no number = 1000 or worse (every track listed here has been graded)
         if (col == 1 && it.groupSize > 1) t << "   (" << it.groupSize << " versions" << (it.source.isNotEmpty() ? ", " + it.source : juce::String()) << ")";
         if (col == 3 && it.best) t << "  best";
         g.setColour(col == 3 && it.best ? kAccent : kText);
