@@ -155,6 +155,11 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      20 songs on each side. "What matters most" names the settings that made the difference. "Use these settings" puts them on the sliders; nothing else changes.
      It moves the seven settings shown first, plus "size of the numbers" and "range of the numbers" under ADVANCED, which keep the grades in their usual range and never change which song
      beats which. It does not touch how the meters listen (the rest of ADVANCED).
+  Deep search (under step 3; for research): 1. measures every song in a few hundred ways (rhythm, contrast, stereo, start and end, movement at different speeds). 2. Tries 600 other ways for
+     Chris's meters to listen (the settings under ADVANCED) on half of the chart songs and tests the best one once on the other half; an artist is only ever in one half. It always compares high
+     with low Chart scores. It changes no setting and no grade. It saves deep-songs.csv, deep-tries.csv and deep-result.txt in the library folder. "Stop" ends the search early and still tests
+     the best so far. The answer counts as better only from 63% on the songs it had not heard.
+  In step 2 the two grades stand apart, under THE RESULT: they show how well the grades do now, they are nothing to tune with. What a grade can be made from is listed below them.
   4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
   score helps (below 0 it counts against a song); spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
@@ -245,7 +250,8 @@ Full table additions
     Command line: --fill-tags [--folders-only] [--discogs-token T]; --tagfill-test checks the rules and parsers on sample data.
 
 gradeLAB scoring
-  Moving a setting scores nothing. Press "Re-score selected" (click tracks in the list first; Ctrl/Shift-click for several) or "Re-score library" to see the result.
+  Moving a slider changes the Lab grades of the tracks you have selected while you drag (click tracks in the list first; Ctrl/Shift-click for several, up to 300). With none selected, or more
+    than 300, it is the rows on the screen. The rows stay where they are while you drag. "Re-score library" does every track; the "My grade" column only changes with that one.
   Lab grades disappear when a setting is moved, because they belong to the settings before; re-score to get new ones.
   Press the same button again while it runs ("Cancel") to stop it; the earlier results stay.
   Taken out on 28 December 2026 because they could not reach meterDARK's grade or did nothing you could see: Save settings, redraws per window, meter width, detail decay,

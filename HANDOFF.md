@@ -1,5 +1,13 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 30 Dec 2026 (morning): DEEP SEARCH and LIVE LAB GRADES (Opus 5.6). Branch analyser only; the plugin is unchanged.
+- `src/DeepSearch.h/.cpp` (engine, no GUI): `prepare` + `quickTrace` = Chris's 0.6.8 scoring without the drawing, equal to traceOf() in every check, ~2000x quicker. A NEW METER VERSION: compare his paint() with prepare() / quickTrace(); --hit-test fails until they match, on purpose.
+- The black line does NOT depend on the listening settings (it comes from the windows only), so neither does the swing.
+- `LiveSong` = one song scored again at every slider move (1 ms for a weight, 3-7 ms for ADVANCED). LabView: startLive / followLive / dragEnded; one job at a time, `live` belongs to that job. Checked against run->result().grade in --hit-test.
+- `deepSearch`: half of the chart songs by artist hash (deepKeptAside) are only looked at once, at the end. Rule agreed beforehand: worth it only from 63% there (61% was the best so far). Files: deep-songs.csv (every track, ~400 columns), deep-tries.csv, deep-result.txt.
+  CLI: --library <folder> --deep-search <tries>. The self test needs random songs = nothing found, and a planted difference = found on the songs kept aside.
+- Step 2: Grade and Hit target stand apart as THE RESULT and no longer count in "N measurements differ clearly".
+
 ## 29 Dec 2026 (night): the balance line's movement (Opus 5.6). Branch analyser.
 - His observation (California Dreamin'): what counts is that the balance line moves, up or down, not that it rises. On his 2325 chart songs: build is LOWER for the high scorers in 60% of pairs, black line swing HIGHER in 61%
   (same for long against short chart runs). Balance of foundation / punch / detail alone 54%; the shipped hit target 56%, because movement is only a small nudge there. Weight .75 -> 4 would give 58%, hits <= 33 59%, near misses 48%.
