@@ -4,6 +4,13 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 30 Dec 2026 (noon): MOVEMENT IN THE HIT TARGET (Opus 5.6). HitTarget.h is identical in both branches; it now includes LevelMatch.h.
+- Readings: foundation, punch, detail, swing, build, beat, top (peaks went out). `Live::beat()` works them out window by window; --hit-test checks them against songFeatures (beat_strength / _x2 / _x4 averaged, peak_p90).
+- move = .65 beat + .35 own swing + .70 min(top, 0) - .20 build (in zone units, -1 / +1 = the edges); lack = clamp(1 - move, 0, 4); off = sqrt((balance^2 + 2 lack^2)/3)*size, size = 72% of the hits inside. Joins in between 60 and 150 s.
+- On the user's library: 63.6% (search half 65.4, kept aside 62.2 +-4.3) against 56% before. Weight 1:2 between the halves is a compromise: more movement gives +0.5 points but lets hip hop into rock's zone.
+- top (peak_p90, level-matched) goes with loudness (.83 with LUFS), still 56-57% with loudness taken off. Capped at the middle of the hits so a limiter earns nothing.
+- Files: hit-readings.csv key "2:" (everything is measured again once, now with quickTrace: well under a minute); hit-target.csv for meterDARK is version 2, an older meterDARK ignores it and an older file makes a new meterDARK use the built-in target. Both apps have to be updated together.
+
 ## 30 Dec 2026: foundation's oval, the wide map, genre (Opus 5.6). Branch meterdark.
 - The bar on foundation's map is an oval now (while tuning): `mapShape()` = mean and mean absolute deviation of the last 5 s of dots, sideways as the foundation bar measures, up and down as the punch bar does. Drawn at 2x that. The two rings are the marks of those two bars, so they follow years, genre and hintLAB. It changes no reading and no grade.
 - viewMode 2 = "wide map": both maps over the whole width under each other; `Layout::wide`. Their colour bars run in time, in line with the balance bar. Folding is shared with the map view.

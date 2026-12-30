@@ -9,6 +9,7 @@
 namespace {
 const juce::Colour kBack(14, 16, 20), kPanel(30, 33, 40), kPanelDark(24, 27, 33), kRail(36, 40, 48), kGrid(48, 52, 62), kEdge(120, 126, 140), kText(235, 238, 245), kSoft(190, 196, 208), kYellow(255, 225, 40);
 const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 110, 255), juce::Colour(255, 70, 60)};
+const juce::Colour kMovement(235, 170, 255); //the hit target's other half: beat, swing, spiky peaks
 const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
 const char* const kName[3] = {"foundation", "punch", "detail"};
 const char* const kLow[3] = {"steady", "dynamic", "warm"};
@@ -431,7 +432,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             text(genreText(), gx + 2.0f, gy, gw - 4.0f, fs*1.3f, juce::Justification::centred, few ? kYellow : kSoft, fs*0.85f); hit((int)gx, (int)gy, (int)gw, (int)(fs*1.3f), hitGenre);
             text(yearsText(), gx + 2.0f, ry, gw - 4.0f, fs*1.3f, juce::Justification::centred, few ? kYellow : kSoft, fs*0.85f); hit((int)gx, (int)ry, (int)gw, (int)(fs*1.35f), hitYears);
             const bool some = hitShown() > 0.0f; const int k = hitGrade.furthest;
-            text(!some ? "listening" : !hitGrade.settled ? "settling" : juce::String(hitGrade.word()), gx + 2.0f, ry + fs*1.35f, gw - 4.0f, fs*1.4f, juce::Justification::centred, !some || !hitGrade.settled ? kSoft.withAlpha(0.6f) : k < 0 ? juce::Colours::white : kSection[k].brighter(0.35f), fs*0.95f, some && hitGrade.settled);
+            text(!some ? "listening" : !hitGrade.settled ? "settling" : juce::String(hitGrade.word()), gx + 2.0f, ry + fs*1.35f, gw - 4.0f, fs*1.4f, juce::Justification::centred, !some || !hitGrade.settled ? kSoft.withAlpha(0.6f) : k < 0 ? juce::Colours::white : k > 2 ? kMovement : kSection[k].brighter(0.35f), fs*0.95f, some && hitGrade.settled);
             g.setColour(juce::Colours::white.withAlpha(0.16f)); g.fillRect(gx + 1.0f, Y(1.0), fs*0.5f, Y(mdhit::kEdge) - Y(1.0)); //the zone most hits are in
         }
         for (int q : {1, 2, 5, 10, 20, 33, 50, 99}) {
@@ -443,7 +444,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         //ONE SHAPE: the ring grows a point towards where the grade is heading; the point is longer the faster it moves, and never quite goes away
         const int needs = aims ? hitGrade.furthest : needsWork; //(the hit target: the section furthest from the hits, thicker the further)
         const float out = needs < 0 ? 0.0f : aims ? greater(((float)now - 20.0f)*0.4f, 4.0f) : outFor[needs], ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
-        const juce::Colour rc = now <= 0.0 ? kEdge : (needs >= 0 ? kSection[needs] : juce::Colours::white);
+        const juce::Colour rc = now <= 0.0 ? kEdge : (needs > 2 ? kMovement : needs >= 0 ? kSection[needs] : juce::Colours::white);
         juce::Path shape; shape.addEllipse(x - r, y - r, r*2.0f, r*2.0f);
         if (now > 0.0 && gradeDir != 0) {
             const float then = Y(gradeThen), sgn = gradeDir > 0 ? -1.0f : 1.0f;

@@ -331,10 +331,9 @@ void PluginEditor::idle()
             window.clear();
             meter.pushLevelGain((float)gain);
             const auto now = meter.dataPosition; hitLive.window(meter.dataPL[now], meter.dataPR[now], meter.dataSL[now], meter.dataSR[now], meter.dataZL[now], meter.dataZR[now]); //(the real values, as the Analyser stores them)
-            const double hadB = chrisMeter.outputB;
             chrisMeter.paint(noDraw); //his scoring for this window
-            if constexpr (requires { chrisMeter.blackLine; chrisMeter.cumulativeUp; }) if (chrisMeter.dataPosition > 0) //the hit target's movement: his peak score, black line and build, always from his own untouched meter
-                hitLive.scored((chrisMeter.outputB - hadB)/1.268, chrisMeter.blackLine, chrisMeter.cumulativeUp/chrisMeter.durationUp);
+            if constexpr (requires { chrisMeter.blackLine; chrisMeter.cumulativeUp; }) if (chrisMeter.dataPosition > 0) //the hit target's movement: his black line and build, always from his own untouched meter
+                hitLive.scored(chrisMeter.blackLine, chrisMeter.cumulativeUp/chrisMeter.durationUp);
             gradeHits();
             const bool gradeTick = meter.tune[12] > 0.5f;
             chrisTunedMeter.mdDecay = gradeTick ? meter.tune[6] : 0.0f; chrisTunedMeter.mdGate = gradeTick ? meter.tune[7] : 0.0f; //the Detail settings only reach the grade when "grade" is ticked

@@ -1,6 +1,6 @@
 #pragma once
 // THE HIT TARGET in meterDARK: which hits it aims for (the years and the genre you set), and what follows from them. The calculation is in HitTarget.h (the same file as the Analyser's).
-// The Analyser writes the hits' readings to <user app data>/meterDARK/hit-target.csv (year, genre, six numbers each; no titles). Without that file: the built-in target, all years.
+// The Analyser writes the hits' readings to <user app data>/meterDARK/hit-target.csv (year, genre, seven numbers each; no titles). Without that file: the built-in target, all years.
 #include "HitTarget.h"
 #include <juce_core/juce_core.h>
 #include <array>
@@ -11,7 +11,7 @@ struct HitTargetFile {
     bool reloadIfChanged() { //true when something changed
         const juce::File f = file(); if (!f.existsAsFile()) { if (!fromFile) return false; *this = HitTargetFile(); return true; }
         const juce::Time t = f.getLastModificationTime(); if (fromFile && t == loadedTime) return false;
-        juce::StringArray lines; lines.addLines(f.loadFileAsString()); if (lines.size() < 2 || lines[0].trim() != "meterDARK hit target 1") return false; //(half written, or from a newer Analyser)
+        juce::StringArray lines; lines.addLines(f.loadFileAsString()); if (lines.size() < 2 || lines[0].trim() != "meterDARK hit target 2") return false; //(half written, or from a newer Analyser)
         std::vector<mdhit::Song> in;
         for (int i = 2; i < lines.size(); ++i) {
             juce::StringArray c; c.addTokens(lines[i], ",", ""); if (c.size() < 2 + mdhit::kReadings) continue;
