@@ -30,3 +30,8 @@ Dull and still: a dry clave, shaker or woodblock doubling a part. Not enough pea
 - Agrees: a foundation that stands still is a weakness; variety over a song matters.
 - Differs: in the chart songs a steady build does not go with bigger hits.
 - Red dots against the RMS line, how evenly the dots are spread, how far the tonal centre moves, blue dots and clipping: "Chris's rules" in gradeLAB measures them.
+
+## What the library said (6,283 songs, 30 Dec 2026)
+- HIGHS: hits go past his limit MORE, not less: 61 % of pairs against low Chart scores (59 % at the same loudness, 60 % same genre and years), 63 % against never charted, 61 % (+-9) same artist. But only a little: the median hit has 1.4 % of its moments past it, a quarter of hits over 5.4 %, and the brightest 1 in 100 of the median hit sits 0.4 dB over the line. So the line is where highs should REACH, not a ceiling. Median brightest 1 in 100 by decade: 1960s -2.2 dB, 1970s -1.3, 1980s +0.5, 1990s +1.1, 2000s +2.1, 2010s +2.5, 2020s +3.2.
+- A taller detail cloud goes with bigger hits (61 % kept aside, same genre 61 %, same loudness 61 %). Even clouds, moving tonal centre: nothing. Blue dots and clipping: only against never charted, gone within an artist or at the same loudness.
+- Added to the hit target: 62.1 to 63.3 % (high v low), 66.6 to 67.3 % (v never charted), kept aside: inside the error, so not added.
