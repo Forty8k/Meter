@@ -191,3 +191,6 @@ never merge into `main`, never hand-edit generated files.
 3. Hints need a rethink (see above).
 4. Chris's own reference rate and loudness are unknown (96k and -11 LUFS are assumptions).
 5. He has a new idea for the Analyser library (to be discussed in the new chat).
+
+## Chris's own explanation of Meter 0.6.8
+`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line (not in meterDARK yet, not tested yet).
