@@ -14,6 +14,7 @@
 #include "HitStore.h"
 #include "DeepSearch.h"
 #include "ShapeTest.h"
+#include "RulesTest.h"
 #include "SameSong.h"
 #include <thread>
 #include <mutex>
@@ -1307,14 +1308,14 @@ public:
         if (!gradeLabView.readyForStep()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
         const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f);
         juce::FileOutputStream os(outDir.getChildFile("gradelab-" + juce::String(step) + ".png")); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);}
-        if (step >= 13) { //the Library again: re-scoring with found settings gave it the "My grade" column
+        if (step >= 14) { //the Library again: re-scoring with found settings gave it the "My grade" column
             tabs.setCurrentTabIndex(1); libraryView.reload(); libraryTab.showFull(true); const auto t = createComponentSnapshot(getLocalBounds(), true, 1.0f);
             juce::FileOutputStream o2(outDir.getChildFile("tab-table-mine.png")); if (o2.openedOk()) {o2.setPosition(0); o2.truncate(); juce::PNGImageFormat().writeImageToStream(t, o2);}
             libraryTab.showFull(false); libraryTab.glance.showAllColumns(); libraryTab.glance.reloadNow(); const auto v = createComponentSnapshot(getLocalBounds(), true, 1.0f);
             juce::FileOutputStream o3(outDir.getChildFile("tab-library-columns.png")); if (o3.openedOk()) {o3.setPosition(0); o3.truncate(); juce::PNGImageFormat().writeImageToStream(v, o3);}
             done(); return;
         }
-        const int next[] = {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}; gradeLabView.runStep(next[step - 1]);
+        const int next[] = {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 14}; gradeLabView.runStep(next[step - 1]);
         juce::Timer::callAfterDelay(400, [this, outDir, step, done] { snapshotHits(outDir, step + 1, done); });
     }
     void snapshotCheckList(const juce::File& charts, const juce::File& out) { const auto img = gradeLabView.checkListPicture(charts); juce::FileOutputStream os(out); if (img.isValid() && os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }

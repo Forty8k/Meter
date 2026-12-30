@@ -7,6 +7,7 @@
 #include "HitStore.h"
 #include "DeepSearch.h"
 #include "ShapeTest.h"
+#include "RulesTest.h"
 #include <iostream>
 #include <thread>
 #include <atomic>
@@ -38,6 +39,7 @@ int main(int argc, char* argv[])
         if (a == "--twin-test") {twinTest = true; continue;}
         if (a == "--hit-test") {hitTest = true; continue;}
         if (a == "--shape-test") {deepTries = -1; continue;}
+        if (a == "--rules-test") {deepTries = -2; continue;}
         if (a == "--deep-search" && i + 1 < argc) {deepTries = juce::String(argv[++i]).getIntValue(); continue;}
         if (a == "--hit-target") {hitTarget = true; if (i + 2 < argc && juce::String(argv[i+1]).containsOnly("0123456789") && juce::String(argv[i+2]).containsOnly("0123456789")) {hitYears = {juce::String(argv[i+1]).getIntValue(), juce::String(argv[i+2]).getIntValue(), hitYears.genre}; i += 2;} continue;}
         if (a == "--genre" && i + 1 < argc) {hitYears.genre = juce::String(argv[++i]).toLowerCase(); continue;}
@@ -368,6 +370,7 @@ int main(int argc, char* argv[])
         const auto side = sidesOf(tags, Versus::ChartScore); std::vector<DeepSong> songs;
         for (size_t r = 0; r < tags.size(); ++r) { auto w = std::make_shared<mdark::WindowData>(); if (!lib.readCoreAt(idx.get(r, "id"), ver, 96000, w->names, w->values) || w->names.empty()) continue;
             DeepSong s; s.id = idx.get(r, "id"); s.artist = idx.get(r, "artist"); s.year = songYear(tags[r]); s.side = side[r]; s.names = std::shared_ptr<const std::vector<std::string>>(w, &w->names); s.values = [w]() -> const std::vector<float>& {return w->values;}; s.info = {idx.get(r, "file"), juce::String(tags[r].score, 1)}; songs.push_back(std::move(s)); }
+        if (deepTries == -2) { const auto t1 = juce::Time::getMillisecondCounterHiRes(); const auto q = rulesTest(songs, {"file", "chart_score"}, lib.folder, [](double, const juce::String&) {}, [] {return 0;}); std::cout << lib.folder.getChildFile("rules-result.txt").loadFileAsString() << q.problem << "\n" << juce::String((juce::Time::getMillisecondCounterHiRes() - t1)/1000.0, 1) << " s\n"; return 0; }
         if (deepTries < 0) { const auto t1 = juce::Time::getMillisecondCounterHiRes(); const auto q = shapeTest(songs, {"file", "chart_score"}, lib.folder, [](double, const juce::String&) {}, [] {return 0;}); std::cout << lib.folder.getChildFile("shape-result.txt").loadFileAsString() << q.problem << "\n" << juce::String((juce::Time::getMillisecondCounterHiRes() - t1)/1000.0, 1) << " s\n"; return 0; }
         const auto t0 = juce::Time::getMillisecondCounterHiRes(); const auto r = deepSearch(songs, {"file", "chart_score"}, lib.folder, deepTries, [&](double d, const juce::String& what) {std::cerr << "\r" << juce::String(100*d, 1) << "%  " << what << "        ";}, [] {return 0;});
         std::cerr << "\n"; std::cout << lib.folder.getChildFile("deep-result.txt").loadFileAsString() << (r.problem.isEmpty() ? "" : r.problem + "\n") << juce::String((juce::Time::getMillisecondCounterHiRes() - t0)/1000.0, 1) << " s\n"; return 0;

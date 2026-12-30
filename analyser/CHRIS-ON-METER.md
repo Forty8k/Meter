@@ -20,7 +20,7 @@ Each moment: how well the three heights match x all three line thicknesses multi
 ## His rule for highs: RED DOTS STAY UNDER THE RMS LINE
 Dots past the top of the slew section carry on up into the peak section. He wants that cloud to reach up to the RMS line and stop there, so a louder mix may have more highs. Only s-sounds should poke through.
 - (code) a slew dot stands at `sqrt(slew)*300`, the RMS line at `sqrt(rms)*205` in the section above, so the limit is slew height 200 + 205*sqrt(rms).
-- On our "dB over full scale" (40*log10(height/200)): about 4.9 dB over at -20 dB RMS, 7.2 at -12, 8.3 at -9. meterDARK's overslew runs red to yellow over a FIXED 12 dB, so it does not know this rule.
+- On our "dB over full scale" (40*log10(height/200)): about 4.9 dB over at -20 dB RMS, 7.2 at -12, 8.3 at -9. meterDARK follows it since 30 Dec 2026: solid yellow = past the limit of that moment.
 - He also likes a clear split at the slew line: a sea of dots below, a separate sparse even cloud of bright ones above. Even one every 15 seconds or so counts ("Rhiannon").
 
 ## His mixing tips
@@ -29,4 +29,4 @@ Dull and still: a dry clave, shaker or woodblock doubling a part. Not enough pea
 ## Against our own tests
 - Agrees: a foundation that stands still is a weakness; variety over a song matters.
 - Differs: in the chart songs a steady build does not go with bigger hits.
-- Not tested yet: red dots against the RMS line, and how evenly the dots are spread. Both can be worked out from the stored windows, without scanning again.
+- Red dots against the RMS line, how evenly the dots are spread, how far the tonal centre moves, blue dots and clipping: "Chris's rules" in gradeLAB measures them.

@@ -467,4 +467,9 @@ in the plugin, if ever exported, DO count for the `*`.
 - The 25 GB library size is an estimate; stage 5 should report the real figure.
 
 ## Chris's own explanation of Meter 0.6.8
-`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line (not in meterDARK yet, not tested yet).
+`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line (in meterDARK since 30 Dec 2026).
+
+## Chris's rules, measured (30 Dec 2026)
+- gradeLAB button "Chris's rules" / CLI `--rules-test`: `RulesTest.h/.cpp`. 39 measurements a song from the stored windows (highs against the RMS line at real and matched level, evenness and size of the clouds per 8 s, red and blue dots, tonal centre, clipping) -> rules-songs.csv, rules-result.txt. Nothing is chosen in the app, so all songs count there; `kept_aside` is in the file for anything chosen later.
+- The Shape test's gain (63 to 68 % for hits against never charted, same genre) vanished within the same artist (63 % for the target alone, 51 % with the shapes; 97 artists): it was learning whose songs are in his collection. So it is not in the hit target. SAME ARTIST is now the check for anything that beats never charted songs.
+- To make that check stronger: album tracks that were never singles, 3 each from 250 artists with a hit (a playlist script he runs himself; not in the repo).

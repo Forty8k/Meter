@@ -167,6 +167,9 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      chance would give, and at which length that shows best. A short one means call and response, a long one verse against chorus. It also counts the shapes for finer and coarser steps in Hz, dB and
      slew, and looks for what comes back. Library filters play no part, and it changes nothing. The list gets a "Clearest at" column ("steady" = no contrast above chance). Files in the library folder:
      shape-songs.csv, shape-best.csv, shape-result.txt.
+  Chris's rules (beside Shape test; for research): what he says a hit record's sound does, measured in every song and held against the charts: highs that stay under the RMS line, clouds that are
+     broad and evenly spread, a tonal centre that moves about, big blue dots, no long clipping. Nothing is scanned again and nothing is changed. On screen: hits against never charted songs of the same
+     years. rules-result.txt in the library folder also has high against low Chart score and the same artist; rules-songs.csv has every measurement.
   3D view: the selected song's cloud over time as one body. Along: time. Across: foundation (Hz) or detail (warm to bright). Up: level. Wide and tall = it moves about, a thin red ribbon = crushed flat.
      The strip under it gives each shape a letter, the same letter when it comes back. "Clearest window" uses the length that shows most contrast in that song; choose another to see it blur or break
      up. Drag to turn it, double-click to turn it back.
