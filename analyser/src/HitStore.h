@@ -8,7 +8,7 @@
 namespace mdark { namespace hits {
 
 constexpr double kHitScore = 85.0;                                       // a hit = a Chart score of at least this (70 or 95 give almost the same target)
-struct HitYears { int from = 0, to = 0; };                               // 0 = open
+struct HitYears { int from = 0, to = 0; juce::String genre; bool operator== (const HitYears& o) const { return from == o.from && to == o.to && genre == o.genre; } };   // 0 = open; genre: "" = all, else as mdhit::genreGroup() writes it
 using HitReadings = std::map<juce::String, mdhit::Reading>;              // track id -> what was measured
 
 HitReadings loadHitReadings(const Library& lib);                         // empty when they were made by another Meter version

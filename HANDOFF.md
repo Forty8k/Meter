@@ -1,5 +1,11 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 30 Dec 2026: genre for the hit target, and what the deep search found (Opus 5.6). Branch analyser; the plugin half is on meterdark.
+- `HitYears` has a genre; the box beside the years lists genres with 50 hits or more. CLI: --hit-target [from to] --genre <name>. On the user's library every genre has 70-77% of its own hits inside.
+- DEEP SEARCH RESULT (6294 songs, 793 searched / 763 kept aside): other listening settings 60.0% against 62.8% for Chris's own. Finished: ADVANCED stays as it is.
+- NEW, held on the songs kept aside: beat strength (beat_strength, beat_x2: 63% -> 56%; hits v never charted 64%, same genre 61%) and tall peaks (peak_p90 on level-matched windows: 62% -> 60%). beat + swing + tall peaks 64%, logistic on everything 65% (+-4). NOT in the hit target yet: the user has been told it could join as a nudge, ask first.
+- The oval's shape (wide against tall) is nothing: 47% / 51%.
+
 ## 30 Dec 2026 (morning): DEEP SEARCH and LIVE LAB GRADES (Opus 5.6). Branch analyser only; the plugin is unchanged.
 - `src/DeepSearch.h/.cpp` (engine, no GUI): `prepare` + `quickTrace` = Chris's 0.6.8 scoring without the drawing, equal to traceOf() in every check, ~2000x quicker. A NEW METER VERSION: compare his paint() with prepare() / quickTrace(); --hit-test fails until they match, on purpose.
 - The black line does NOT depend on the listening settings (it comes from the windows only), so neither does the swing.

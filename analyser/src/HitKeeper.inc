@@ -12,7 +12,7 @@ public:
     const mdark::hits::HitResult* result() const { return latest.get(); }             // null until there is one
     const mdhit::Grade* of(const juce::String& id) const { if (!latest) return nullptr; const auto f = latest->grades.find(id); return f == latest->grades.end() ? nullptr : &f->second; }
     mdark::hits::HitYears years() const { return chosen; }
-    void setYears(mdark::hits::HitYears y) { if (y.from == chosen.from && y.to == chosen.to) return; chosen = y; if (auto lib = getLibrary()) mdark::hits::saveHitYears(*lib, y); dirty = true; soon = 0; }
+    void setYears(mdark::hits::HitYears y) { if (y == chosen) return; chosen = y; if (auto lib = getLibrary()) mdark::hits::saveHitYears(*lib, y); dirty = true; soon = 0; }
     int left() const { return work ? juce::jmax(0, work->total.load() - work->done.load()) : 0; }   // tracks still to be measured
     bool settled() const { return latest != nullptr && !running && !dirty && store != nullptr && getStore().get() == store; }
 private:

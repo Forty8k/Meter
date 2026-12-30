@@ -1006,7 +1006,7 @@ private:
     } report;
     //---------------------------------------------------------------- THE HIT TARGET: which hits it is made from. It keeps itself up to date (HitKeeper.inc); nothing here needs pressing.
     struct TargetBar : public juce::Component {
-        LabView* owner = nullptr; juce::TextEditor from, to; juce::TextButton all{"All"}; int seen = -1, seenLeft = -1; juce::String line, note; bool few = false;
+        LabView* owner = nullptr; juce::TextEditor from, to; juce::TextButton all{"All"}; juce::ComboBox genre; juce::StringArray genres; /*their names as stored; [0] = "" = every genre*/ juce::String genreList; int seen = -1, seenLeft = -1; juce::String line, note; bool few = false;
         TargetBar() {
             for (auto* e : {&from, &to}) {
                 addAndMakeVisible(e); e->setInputRestrictions(4, "0123456789"); e->setJustification(juce::Justification::centred); e->setSelectAllWhenFocused(true);
@@ -1015,22 +1015,31 @@ private:
             }
             from.setTextToShowWhenEmpty("first", kDim); to.setTextToShowWhenEmpty("last", kDim);
             addAndMakeVisible(all); styleButton(all); all.setTooltip("Every year: the broadest idea of a finished hit record."); all.onClick = [this] { from.clear(); to.clear(); use(); };
+            addAndMakeVisible(genre); genre.setTooltip("The genre of the hits you aim for. Only genres with at least 50 hits in your library are in the list: tag more songs and more of them appear. With all genres, each of them weighs the same.");
+            genre.setColour(juce::ComboBox::backgroundColourId, kPanel); genre.setColour(juce::ComboBox::textColourId, kText); genre.setColour(juce::ComboBox::outlineColourId, kDim.withAlpha(0.5f)); genre.onChange = [this] { use(); };
         }
         void use() {
             if (owner->hits == nullptr) return;
             auto y = mdark::hits::HitYears{from.getText().getIntValue(), to.getText().getIntValue()};
             for (int* v : {&y.from, &y.to}) if (*v > 0 && *v < 100) *v += *v < 30 ? 2000 : 1900; //"87" is 1987
             if (y.from > 0 && y.to > 0 && y.from > y.to) std::swap(y.from, y.to);
+            const int g = genre.getSelectedId() - 1; y.genre = g >= 0 && g < genres.size() ? genres[g] : owner->hits->years().genre;
             owner->hits->setYears(y); show(y);
         }
         void show(mdark::hits::HitYears y) { from.setText(y.from > 0 ? juce::String(y.from) : juce::String(), false); to.setText(y.to > 0 ? juce::String(y.to) : juce::String(), false); from.repaint(); to.repaint(); }
+        void listGenres(const mdark::hits::HitResult* r, const juce::String& now) {
+            juce::StringArray names{juce::String()}, words{"All genres"}; if (r != nullptr) for (auto& g : mdhit::genresOf(r->songs)) { const auto n = juce::String::fromUTF8(g.first.c_str()); names.add(n); words.add((n == "funk / soul" ? juce::String("Soul / funk") : n.substring(0, 1).toUpperCase() + n.substring(1)) + "  (" + juce::String(g.second) + ")"); }
+            if (names.indexOf(now) < 0) {names.add(now); words.add(now + "  (few)");}
+            const auto list = words.joinIntoString("|"); if (list != genreList) {genreList = list; genres = names; genre.clear(juce::dontSendNotification); for (int i = 0; i < words.size(); ++i) genre.addItem(words[i], i + 1);}
+            genre.setSelectedId(genres.indexOf(now) + 1, juce::dontSendNotification);
+        }
         void follow() { //called while gradeLAB shows
             auto& h = *owner->hits; const int left = h.left(); if (h.generation() == seen && left == seenLeft) return;
             const bool fresh = h.generation() != seen; seen = h.generation(); seenLeft = left; const auto y = h.years(); if (fresh && !from.hasKeyboardFocus(true) && !to.hasKeyboardFocus(true)) show(y);
-            const auto* r = h.result(); few = false;
+            const auto* r = h.result(); few = false; if (fresh) listGenres(r, y.genre);
             if (r == nullptr) {line = "Working it out ..."; note.clear();}
             else if (r->builtIn) {line = "Built-in target (1060 hits, all years)"; note = "Fewer than " + juce::String(mdhit::kFewHits) + " tracks here have a Chart score of 85 or more, so it uses the one meterDARK comes with."; few = r->songs.size() > 0;}
-            else if (!r->target.ok()) {line = "No hits in these years"; note = "Choose wider years, or All."; few = true;}
+            else if (!r->target.ok()) {line = y.genre.isEmpty() ? "No hits in these years" : "Too few hits in these years"; note = "Choose wider years, or All."; few = true;}
             else {
                 few = r->target.hits < mdhit::kFewHits; line = juce::String(r->target.hits) + " hits" + (few ? "  -  few, so read it loosely" : "");
                 note = "1 = the middle of these hits, 33 = the edge of their zone: " + juce::String(juce::roundToInt(100*r->inside)) + "% are inside (green). Hits = Chart score 85 or more. The number comes from the sound alone, so any song has one.";
@@ -1038,12 +1047,12 @@ private:
             if (left > 0) line << "      measuring new tracks: " << left << " to go";
             repaint(); if (fresh) owner->model.refresh();
         }
-        void resized() override { auto r = getLocalBounds().reduced(8, 0).withHeight(32).withTrimmedTop(5); r.removeFromLeft(100); from.setBounds(r.removeFromLeft(56)); r.removeFromLeft(22); to.setBounds(r.removeFromLeft(56)); r.removeFromLeft(8); all.setBounds(r.removeFromLeft(48)); }
+        void resized() override { auto r = getLocalBounds().reduced(8, 0).withHeight(32).withTrimmedTop(5); r.removeFromLeft(100); from.setBounds(r.removeFromLeft(56)); r.removeFromLeft(22); to.setBounds(r.removeFromLeft(56)); r.removeFromLeft(8); all.setBounds(r.removeFromLeft(48)); r.removeFromLeft(8); genre.setBounds(r.removeFromLeft(juce::jlimit(110, 150, r.getWidth()/3))); }
         void paint(juce::Graphics& g) override {
             g.fillAll(kPanel.darker(0.2f)); auto r = getLocalBounds().reduced(8, 0); auto top = r.removeFromTop(32).withTrimmedTop(5);
             g.setColour(kAccent); g.setFont(juce::Font(15.0f, juce::Font::bold)); g.drawText("HIT TARGET", top.removeFromLeft(100), juce::Justification::centredLeft);
             g.setColour(kDim); g.setFont(juce::Font(14.0f)); g.drawText("to", from.getRight(), top.getY(), 22, top.getHeight(), juce::Justification::centred);
-            const int x = all.getRight() + 14; g.setColour(few ? juce::Colour(0xffffc83d) : kText); g.drawText(line, x, top.getY(), getWidth() - x - 8, top.getHeight(), juce::Justification::centredLeft, true);
+            const int x = genre.getRight() + 14; g.setColour(few ? juce::Colour(0xffffc83d) : kText); g.drawText(line, x, top.getY(), getWidth() - x - 8, top.getHeight(), juce::Justification::centredLeft, true);
             g.setColour(kDim); g.setFont(juce::Font(12.5f)); g.drawText(note, r.withHeight(18), juce::Justification::centredLeft, true);
         }
     } target;

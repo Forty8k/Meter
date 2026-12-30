@@ -37,7 +37,8 @@ int main(int argc, char* argv[])
         if (a == "--twin-test") {twinTest = true; continue;}
         if (a == "--hit-test") {hitTest = true; continue;}
         if (a == "--deep-search" && i + 1 < argc) {deepTries = juce::String(argv[++i]).getIntValue(); continue;}
-        if (a == "--hit-target") {hitTarget = true; if (i + 2 < argc && juce::String(argv[i+1]).containsOnly("0123456789") && juce::String(argv[i+2]).containsOnly("0123456789")) {hitYears = {juce::String(argv[i+1]).getIntValue(), juce::String(argv[i+2]).getIntValue()}; i += 2;} continue;}
+        if (a == "--hit-target") {hitTarget = true; if (i + 2 < argc && juce::String(argv[i+1]).containsOnly("0123456789") && juce::String(argv[i+2]).containsOnly("0123456789")) {hitYears = {juce::String(argv[i+1]).getIntValue(), juce::String(argv[i+2]).getIntValue(), hitYears.genre}; i += 2;} continue;}
+        if (a == "--genre" && i + 1 < argc) {hitYears.genre = juce::String(argv[++i]).toLowerCase(); continue;}
         if (a == "--tag-charts" && i + 1 < argc) {charts = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
         if (a == "--help" || a == "-h") {
             std::cout << "Usage: meterDARKAnalyserCLI [--library <folder>] [--rescan] <audio files or folders...>\n"
@@ -47,7 +48,7 @@ int main(int argc, char* argv[])
                          "--fill-tags [--folders-only] [--discogs-token <token>] fills EMPTY artist / album / year / genre from the folder names, then from MusicBrainz (and Discogs with a token). Your own edits only; tagfill-log.csv in the library lists every fill.\n"
                          "--fit-hints prints the swing bar settings hintLAB's \"Set from my library\" would give (15% each side).\n"
                          "--tag-charts <analyser_tracks.csv> tags the library's tracks with their chart positions (sure matches only) and lists the ones to check; --hit-test checks gradeLAB's chart work.\n"
-                         "--hit-target [<start year> <end year>] grades every track against the hits in the library (Chart score 85 and up).\n"
+                         "--hit-target [<start year> <end year>] [--genre <name>] grades every track against the hits in the library (Chart score 85 and up).\n"
                          "--levels prints every track's grade as the file is and level-matched (the same however loud the file is).\n"
                          "Adds each track to the library (default: Documents/meterDARK Library). WAV, AIFF, FLAC, Ogg and MP3.\n";
             return 0;

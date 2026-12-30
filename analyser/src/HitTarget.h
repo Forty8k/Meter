@@ -114,11 +114,20 @@ inline std::string genreGroup(const std::string& genre) { //"Hip hop, Pop" -> "h
     const std::string g = lower(genre.substr(0, genre.find(','))); return g == "soul" || g == "funk" || g == "r&b" ? "funk / soul" : g == "hip-hop" || g == "rap" ? "hip hop" : g;
 }
 
-// from / to: 0 = open. Every genre with enough hits weighs the same, so a library full of rock does not make everything else look wrong.
-inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0)
+// The genres with enough hits to aim for by themselves, the biggest first, with how many there are. More songs in the library bring more of them.
+inline std::vector<std::pair<std::string, int>> genresOf(const std::vector<Song>& songs)
+{
+    std::map<std::string, int> n; for (auto& s : songs) if (s.r.ok) ++n[genreGroup(s.genre)];
+    std::vector<std::pair<std::string, int>> out; for (auto& g : n) if (!g.first.empty() && g.second >= kFewHits) out.push_back(g);
+    std::stable_sort(out.begin(), out.end(), [](const std::pair<std::string, int>& a, const std::pair<std::string, int>& b) { return a.second > b.second; }); return out;
+}
+inline bool chosen(const Song& s, int from, int to, const std::string& genre) { return s.r.ok && (from <= 0 || s.year >= from) && (to <= 0 || s.year <= to) && (genre.empty() || genreGroup(s.genre) == genre); }
+
+// from / to: 0 = open. genre: "" = all of them (as genreGroup() writes it). Every genre with enough hits weighs the same, so a library full of rock does not make everything else look wrong.
+inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, const std::string& genre = std::string())
 {
     Target t; t.from = from; t.to = to; std::vector<const Song*> in; std::map<std::string, int> count;
-    for (auto& s : songs) if (s.r.ok && (from <= 0 || s.year >= from) && (to <= 0 || s.year <= to)) { in.push_back(&s); ++count[genreGroup(s.genre)]; }
+    for (auto& s : songs) if (chosen(s, from, to, genre)) { in.push_back(&s); ++count[genreGroup(s.genre)]; }
     if (in.size() < 3) return t;
     std::vector<std::string> group; std::map<std::string, int> size; for (auto* s : in) { auto g = genreGroup(s->genre); if (g.empty() || count[g] < kGenreMin) g = "~"; group.push_back(g); ++size[g]; }
     std::vector<double> w; double all = 0; for (auto& g : group) {w.push_back(1.0/size[g]); all += w.back();} for (auto& x : w) x /= all;

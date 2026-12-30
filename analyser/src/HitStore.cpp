@@ -27,8 +27,8 @@ bool saveHitReadings(const Library& lib, const HitReadings& r)
     for (auto& [id, x] : r) { juce::StringArray row{id}; for (double v : x.v) row.add(x.ok ? juce::String(v, 6) : juce::String()); row.add(x.ok ? juce::String(x.seconds, 2) : juce::String()); row.add(key); t.rows.push_back(row); }
     return t.save(lib.folder.getChildFile("hit-readings.csv"));
 }
-HitYears loadHitYears(const Library& lib) { const auto v = juce::JSON::parse(lib.folder.getChildFile("hit-target.json")); return {(int)v.getProperty("from", 0), (int)v.getProperty("to", 0)}; }
-void saveHitYears(const Library& lib, HitYears y) { auto* o = new juce::DynamicObject(); const juce::var v(o); o->setProperty("from", y.from); o->setProperty("to", y.to); lib.folder.getChildFile("hit-target.json").replaceWithText(juce::JSON::toString(v)); }
+HitYears loadHitYears(const Library& lib) { const auto v = juce::JSON::parse(lib.folder.getChildFile("hit-target.json")); return {(int)v.getProperty("from", 0), (int)v.getProperty("to", 0), v.getProperty("genre", "").toString()}; }
+void saveHitYears(const Library& lib, HitYears y) { auto* o = new juce::DynamicObject(); const juce::var v(o); o->setProperty("from", y.from); o->setProperty("to", y.to); o->setProperty("genre", y.genre); lib.folder.getChildFile("hit-target.json").replaceWithText(juce::JSON::toString(v)); }
 
 mdhit::Reading measureHit(const std::string& ver, double sr, const std::vector<std::string>& names, const std::vector<float>& values)
 {
@@ -57,8 +57,9 @@ HitResult gradeByHits(const Table& idx, const std::map<juce::String, std::map<ju
     auto top = [&](size_t i) { while (root[i] != i) i = root[i]; return i; };
     for (auto& p : findCopies(info, true)) { const size_t a = top(p.first), b = top(p.second); if (a != b) root[std::max(a, b)] = std::min(a, b); }
     for (size_t i = 0; i < songs.size(); ++i) if (top(i) == i) out.songs.push_back(songs[i]);
-    out.builtIn = (int)out.songs.size() < mdhit::kFewHits; out.target = out.builtIn ? mdhit::builtIn() : mdhit::fit(out.songs, years.from, years.to);
-    int n = 0, in = 0; for (auto& s : out.songs) if ((years.from <= 0 || s.year >= years.from) && (years.to <= 0 || s.year <= years.to)) {++n; in += mdhit::grade(out.target, s.r).number <= (int)mdhit::kEdge;} out.inside = n > 0 ? (double)in/n : 0;
+    const auto genre = years.genre.toStdString();
+    out.builtIn = (int)out.songs.size() < mdhit::kFewHits; out.target = out.builtIn ? mdhit::builtIn() : mdhit::fit(out.songs, years.from, years.to, genre);
+    int n = 0, in = 0; for (auto& s : out.songs) if (mdhit::chosen(s, years.from, years.to, genre)) {++n; in += mdhit::grade(out.target, s.r).number <= (int)mdhit::kEdge;} out.inside = n > 0 ? (double)in/n : 0;
     for (auto& [id, r] : readings) { const auto g = mdhit::grade(out.target, r); if (g.number > 0) out.grades[id] = g; }
     return out;
 }
@@ -98,6 +99,9 @@ int hitTargetTest()
     const auto t = mdhit::fit(songs); auto inside = [&](const char* g) { int in = 0, n = 0; for (auto& s : songs) if (mdhit::genreGroup(s.genre) == g) {++n; in += mdhit::grade(t, s.r).number <= 33;} return (double)in/n; };
     check(t.hits == 469 && inside("rock") > 0.55 && inside("hip hop") > 0.55, "both a big and a small genre fit the target (rock " + juce::String(100*inside("rock"), 0) + "%, hip hop " + juce::String(100*inside("hip hop"), 0) + "% inside)");
     const auto old = mdhit::fit(songs, 1961, 1974); check(old.hits > 80 && old.hits < 110 && old.zone[0].high < t.zone[0].high && mdhit::fit(songs, 1900, 1910).hits == 0, "a start and an end year");
+    { const auto hip = mdhit::fit(songs, 0, 0, "hip hop"), late = mdhit::fit(songs, 1990, 2005, "hip hop"); const auto g = mdhit::genresOf(songs); auto in = [&](const mdhit::Target& x, const char* name) { int a = 0, n = 0; for (auto& s : songs) if (mdhit::genreGroup(s.genre) == name) {++n; a += mdhit::grade(x, s.r).number <= 33;} return (double)a/n; };
+      check(hip.hits == 60 && late.hits > 20 && late.hits < 40 && hip.zone[0].low > 0.3 && in(hip, "hip hop") > 0.55 && in(hip, "rock") < 0.15, "a genre by itself (hip hop " + juce::String(100*in(hip, "hip hop"), 0) + "% inside, rock " + juce::String(100*in(hip, "rock"), 0) + "%)");
+      check(g.size() == 2 && g[0].first == "rock" && g[1].second == 60 && mdhit::fit(songs, 0, 0, "polka").hits == 9 && mdhit::fit(songs, 0, 0, "none").hits == 0, "only genres with enough hits are offered"); }
     { mdhit::Reading r = songs[0].r; for (int k = 0; k < 3; ++k) r.v[k] = t.zone[k].middle; r.v[3] = t.swing0 + t.swingF*r.v[0] + t.swingD*r.v[2] + t.zone[3].middle; r.v[4] = t.zone[4].middle; r.v[5] = t.zone[5].middle;
       check(mdhit::grade(t, r).number == 1 && mdhit::grade(t, r).word() == "inside", "the middle of everything is a 1");
       auto w = r; w.v[0] = t.zone[0].high + 0.05; check(mdhit::grade(t, w).word() == "wild" && mdhit::grade(t, w).number > 15, "too lively a low end reads wild"); w = r; w.v[2] = t.zone[2].low - 0.05; check(mdhit::grade(t, w).word() == "warm", "too little brightness reads warm");

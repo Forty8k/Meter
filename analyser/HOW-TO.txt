@@ -126,6 +126,8 @@ THE HIT TARGET  ("this moves and balances like a finished hit record")
   The columns "Hit target" and "Furthest off" are in the Overview, the Full table and gradeLAB. Nothing needs pressing: new tracks are measured in the background (the first time that is your whole
   library, a few minutes), and tagging songs, adding a mix or changing the years updates it a moment later.
   Which hits: the HIT TARGET bar at the top of gradeLAB. Type a start and an end year (one may stay empty) and press Enter, or press All. Fewer than 50 hits shows in yellow: read it loosely.
+    The box beside the years chooses a genre: rock, electronic, soul / funk, pop or hip hop. A genre appears there once your library has 50 hits of it. meterDARK has the same choice (click the
+    genre or the years under "hit target"); each app keeps its own.
   A hit = a track of yours with a Chart score of 85 or more. Every genre weighs the same, however many songs of it you have.
   Mostly foundation, punch and detail; how the song moves (rise and fall) only nudges it, and never costs more than a few points.
   meterDARK gets the hits' readings by itself (hit-target.csv in its settings folder: year, genre and six numbers per hit, no titles). In meterDARK, click "grade" at the top right to show the hit
