@@ -64,7 +64,7 @@ never merge into `main`, never hand-edit generated files.
 - FOUNDATION: ring = moveMean, tuning gauge = the reading and its marks in moveRange units, both sides of the ring.
 - Overslew: red at 0 dB over, solid yellow at `overDb` (12; tuning: drag the yellow words, double-click = 12). The full scale line is cut out of the dots only, so it shows where something crosses it (his idea).
 - HOLDS (30 Dec 2026, his idea): eight named, coloured slots in a row under the balance bar (`paintHoldRow`, `Layout::holdY/holdH`, only while a map is open). Left click on an empty slot = `takeHold` + the names menu (`PluginEditor::nameHold`),
-  on a filled one = show / hide; right click = rename, hold again, clear; "clear all" asks through a one-line menu. A hold keeps ONLY the dots on screen (`trailWindows`): before, it always took the last 70 s, so a soloed part had the one before it mixed in.
+  on a filled one = show / hide; right click = rename, hold again, clear; "clear all" asks through a one-line menu. A hold keeps EVERYTHING since the start or the last double-click (`mapLog`), however short the dots stay on screen: he wants a 2 to 8 s tail and the whole part in the hold, and double-clicks when he changes solo. (It took the last 70 s at first, then for an hour only the dots on screen.)
   Each is two 64 x 64 grids as text (foundation on its whole Hz scale, detail; heights 0 to +12 dB), outlined by `outline()` (90 % and the densest 60 %) and drawn once into `holdLayer`. Saved as `awm_holds` = "slot shown name(base64) 3:grid;...", project only. An old `awm_hold` goes into slot 1.
   A text box opened from a menu does not get the keyboard by itself: `typeInto`.
 - Strips under the maps' swing bars = the same history squeezed in (hidden while tuning). Nothing scored changes: grades identical, timeline pixel-identical but for the new buttons.
@@ -193,4 +193,9 @@ never merge into `main`, never hand-edit generated files.
 5. He has a new idea for the Analyser library (to be discussed in the new chat).
 
 ## Chris's own explanation of Meter 0.6.8
-`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line (not in meterDARK yet, not tested yet).
+`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line.
+
+## Linked dots and the limit for highs (30 Dec 2026, his ideas and Chris's rule)
+- LINKED DOTS: `findHover` / `paintHover`. The dot under the mouse (either map, or a moment in punch) is one window: ring on both maps, line and ring in punch, box with time, Hz, level, detail. Kept as a number since the start (`mapGone` + index), so it stays the same dot while music plays; when it has faded, whatever is under the mouse takes over. Not in the timeline view, where everything lines up anyway.
+- LIMIT FOR HIGHS: every window keeps its own limit (`MapWin::limit`, dB past full scale = 40 log10((200 + 205 sqrt(rms))/200)). Under it a dot past full scale goes red to orange, past it solid yellow. The drawn line is the average limit of the dots on screen. `overDb` is now dB further than his (0; tuning: drag the yellow words, -6 to 12), saved as `overlimit` / `awm_overlimit`; the old fixed 12 dB (`overdb`) is no longer read.
+- Whether hits really stay under it: "Chris's rules" in gradeLAB (analyser `RulesTest`). Waiting for his library.

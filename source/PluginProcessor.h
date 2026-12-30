@@ -162,7 +162,7 @@ public:
     int hitBars = 7, userHitBars = 7; std::atomic<int> restores{0}; //which swing bars still have their factory limits (bit 0 foundation, 1 punch, 2 detail): those follow the years. restores: goes up when the host loads a project
     juce::int64 labApplied = 0, userLabApplied = 0; //which hintLAB export the tune settings already include (its stamp), so a newer export is taken over once and your own later changes stay
     int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
-    int viewMode = 0, mapFolded = 0, userMode = 0, userMapFolded = 0; float mapOverDb = 12.0f, userOverDb = 12.0f; int mapTrail = 2, userTrail = 2; float mapHz = 150.0f, userHz = 150.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
+    int viewMode = 0, mapFolded = 0, userMode = 0, userMapFolded = 0; float mapOverDb = 0.0f, userOverDb = 0.0f; int mapTrail = 2, userTrail = 2; float mapHz = 150.0f, userHz = 150.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
     //THE TIME SCALE: where the host was at the end of each finished window. A small ring the display reads by window number (never waits, never blocks the audio).
     struct TimeStamp {std::atomic<double> bar{-1.0}, sec{-1.0};};
     std::array<TimeStamp, 512> stamps; std::atomic<juce::int64> windowsDone{0};

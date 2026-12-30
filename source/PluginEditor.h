@@ -45,7 +45,7 @@ private:
    std::unique_ptr<IdleTimer> idleTimer;
    juce::Component::SafePointer<juce::DocumentWindow> ownWindow; //the standalone app's window (null in a DAW)
    float lastPeakTrimSeen = 0.0f;
-   int lastFoldedSeen = 0, lastTimeSeen = 0, lastModeSeen = 0, lastMapFoldedSeen = 0, lastTrailSeen = 2; float lastOverSeen = 12.0f, lastHzSeen = 150.0f, lastTopSeen = 1.1f, lastBottomSeen = 0.0f; juce::String lastHoldSeen; juce::int64 stateLabSeen = 0;
+   int lastFoldedSeen = 0, lastTimeSeen = 0, lastModeSeen = 0, lastMapFoldedSeen = 0, lastTrailSeen = 2; float lastOverSeen = 0.0f, lastHzSeen = 150.0f, lastTopSeen = 1.1f, lastBottomSeen = 0.0f; juce::String lastHoldSeen; juce::int64 stateLabSeen = 0;
    float lastTuneSeen[kTuneCount] = {0.130f, 0.183f, 0.311f, 0.211f, 0.246f, 0.174f, 0.00f, 0.00f, 0.10f, 0.313f, 0.30f, 0.678f, 0.00f, 1.00f, 1.00f, 0.00f, 0.00f, 0.00f, 0.516f};
    float lastSlewTrimSeen = 0.0f; //keeps the on-screen slew trim and the saved one in step, in both directions
     AirwindowsLookAndFeel airwindowsLookAndFeel;

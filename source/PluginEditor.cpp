@@ -299,7 +299,7 @@ void PluginEditor::nameHold(int slot)
 
 void PluginEditor::holdMenu(int slot)
 {
-    juce::PopupMenu m, names; addHoldNames(names); m.addSectionHeader(meter.holds[(size_t)slot].name); m.addSubMenu("Rename", names); m.addItem(1, "Hold again (the dots on screen now)", meter.canHold()); m.addSeparator(); m.addItem(2, "Clear");
+    juce::PopupMenu m, names; addHoldNames(names); m.addSectionHeader(meter.holds[(size_t)slot].name); m.addSubMenu("Rename", names); m.addItem(1, "Hold again (everything since the last double-click)", meter.canHold()); m.addSeparator(); m.addItem(2, "Clear");
     juce::Component::SafePointer<PluginEditor> sp(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, slot](int id) {
         if (sp == nullptr) return;

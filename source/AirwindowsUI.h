@@ -159,6 +159,7 @@ struct AirwindowsMeter : public juce::Component
     void mouseDrag(const juce::MouseEvent &event) override;
     void mouseUp(const juce::MouseEvent &event) override;
     void mouseMove(const juce::MouseEvent &event) override;
+    void mouseExit(const juce::MouseEvent &event) override;
     void paint(juce::Graphics &g) override;
     void paintSmall(juce::Graphics &g); //the tiny-window view (just the grade over the dots)
     void paintFull(juce::Graphics &g);  //the normal view, see MeterView.cpp
@@ -210,9 +211,9 @@ struct AirwindowsMeter : public juce::Component
         struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
-    //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
+    //It has its own folding. Chris's rule for highs (his 0.6.8 video): dots past full scale may go as high as the RMS line of the section above, so a louder mix may have more of them. A dot past its own limit is solid yellow, under it red. overDb: how many dB further than his you let them go.
     //viewMode 2 = the same maps, each over the whole width and under each other.
-    int viewMode = 0, mapFolded = 0; float overDb = 12.0f; static constexpr int viewModes = 3; bool mapView() const {return viewMode != 0;}
+    int viewMode = 0, mapFolded = 0; float overDb = 0.0f; static constexpr int viewModes = 3; bool mapView() const {return viewMode != 0;}
     int foldNow() const {return mapView() ? mapFolded : folded;}
     static constexpr float topUsual = 1.1f, topMost = 4.0f, pitchLow = -2.0f, pitchMost = 201.0f, pitchUsual = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB until you drag it, +24 dB at most), and foundation's bass position (199 - the timeline's), from 20 Hz; anything beyond an edge piles up there
     float mapTop = topUsual, mapBottom = 0.0f; //both maps' height range: drag the dB scale (its upper half moves the top, its lower half the bottom), double-click = the usual
@@ -221,20 +222,23 @@ struct AirwindowsMeter : public juce::Component
     float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over, pitch, tall;}; //x and y 0-1 (y up), over = dB past full scale (detail), pitch = foundation's position and tall = the height, not cut off at the edges
     //every window since the start (or the last double-click), so the dots can stay longer than the timeline is wide
-    struct MapWin {float peak[2], slew[2], zero[2], lift;}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
+    struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far past full scale the highs may go at that moment, in dB*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
     //HOW LONG THE DOTS STAY: 0 = all of them, for good (the "dots" marker: drag up or down, double-click = the usual). In bars while the time scale runs in bars, else seconds: 4 bars at 120 = 8 s
     static constexpr int trailSteps = 7, trailUsual = 2; static constexpr int trailSec[trailSteps] = {2, 4, 8, 15, 30, 60, 0}, trailBar[trailSteps] = {1, 2, 4, 8, 16, 32, 0}; double barStep = 0.0, barLast = -1.0; /*bars in one window, from the host*/ int trail = trailUsual;
     bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
     int trailWindows() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return 0; return trailInBars() ? juce::jlimit(12, 6000, juce::roundToInt((double)trailBar[t]/barStep)) : trailSec[t]*44100/1881;} //0 = all
     juce::String trailText() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return "dots: all"; return trailInBars() ? "dots: " + juce::String(trailBar[t]) + (trailBar[t] == 1 ? " bar" : " bars") : "dots: " + juce::String(trailSec[t]) + " s";}
     struct MapLayer {juce::Image image; size_t drawn = 0; std::array<float, 3> made{}; /*overDb or pitchTop, and the height range, when it was drawn*/} mapLayer[2]; //"all": the older dots are drawn once, into a picture
-    void clearMap() {mapLog.clear(); for (auto& m : mapLayer) m = MapLayer();}
+    //LINKED DOTS: the dot under the mouse, on either map or in punch, is the same 43 ms in all three. Kept by its number since the start, so it stays the same one while new ones arrive.
+    juce::int64 mapGone = 0, hoverWin = -1; juce::Point<float> hoverAt{-1.0f, -1.0f}; juce::Rectangle<float> mapBox[2], punchBox; int hoverIn = -1; /*0 foundation, 2 detail, 1 punch*/
+    void findHover(); void paintHover(juce::Graphics& g, const Layout& l); static float hzOf(float pitch); float highsLimit() const;
+    void clearMap() {mapGone = 0; hoverWin = -1; mapLog.clear(); for (auto& m : mapLayer) m = MapLayer();}
     bool mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const;
     void drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const;
     void mapRing(bool detail, float& x, float& y) const;
     //THE SHAPE of foundation's dots over the last few seconds: where their middle is (position, dB), and how far they stray from it on average, sideways (what the foundation bar reads) and in dB (what the punch bar reads)
     struct MapShape {float x = 0.0f, db = 0.0f, side = 0.0f, tall = 0.0f; bool ok = false;}; MapShape mapShape() const; static constexpr float shapeReach = 2.0f; /*the outline is drawn at twice that, so most of the dots are inside it*/
-    //THE HOLDS: up to eight shapes, each with a name and a colour, drawn behind both maps while they are switched on. A hold keeps the dots that are on screen at that moment, nothing older. All of them are saved with the project, as one text.
+    //THE HOLDS: up to eight shapes, each with a name and a colour, drawn behind both maps while they are switched on. A hold keeps everything since the start or the last double-click, however short the dots on screen are kept. All of them are saved with the project, as one text.
     static constexpr int holdSize = 64, holdMost = 8, holdNameMost = 24; static constexpr float holdTall = 2.0f; //the heights a hold covers: 0 to this
     struct Hold {juce::String data, name; bool shown = true; juce::Path shape[2], core[2]; /*foundation, detail: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[2]; float range = holdTall; bool used() const {return data.isNotEmpty();}};
     std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 4> made{};} holdLayer[2]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
@@ -428,8 +432,8 @@ struct AirwindowsMeter : public juce::Component
     void pushIncrement() {
         scoreColumn(dataPosition); //the window that just finished is scored here, not while painting
         const auto c = dataPosition;
-        if (mapLog.size() >= mapLogMost) {const size_t gone = mapLogMost/4; mapLog.erase(mapLog.begin(), mapLog.begin() + (std::ptrdiff_t)gone); for (auto& m : mapLayer) m.drawn -= std::min(m.drawn, gone);} //(what the picture holds stays)
-        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c]});
+        if (mapLog.size() >= mapLogMost) {const size_t gone = mapLogMost/4; mapLog.erase(mapLog.begin(), mapLog.begin() + (std::ptrdiff_t)gone); mapGone += (juce::int64)gone; for (auto& m : mapLayer) m.drawn -= std::min(m.drawn, gone);} //(what the picture holds stays)
+        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c], 40.0f*std::log10(1.0f + 1.025f*std::sqrt(juce::jmax(0.0f, dataBRL[c], dataBRR[c]))), (float)timeSec[c]}); //(slew height 200 is full scale; the RMS line stands 205 x its square root above that)
         dataPosition++;
         if (dataPosition >= (unsigned long)columns()) dataPosition = 0;
     }
