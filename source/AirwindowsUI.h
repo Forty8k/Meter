@@ -5,6 +5,7 @@
 #define AIRWINDOWSUI_H
 #include <functional>
 #include "HitTarget.h"
+#include "HitHighs.h"
 #include "PluginProcessor.h"
 
 
@@ -211,7 +212,7 @@ struct AirwindowsMeter : public juce::Component
         struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
-    //It has its own folding. Chris's rule for highs (his 0.6.8 video): dots past full scale may go as high as the RMS line of the section above, so a louder mix may have more of them. A dot past its own limit is solid yellow, under it red. overDb: how many dB further than his you let them go.
+    //It has its own folding. Chris's rule for highs (his 0.6.8 video): dots past full scale may go as high as the RMS line of the section above, so a louder mix may have more of them. Measured on the hits (30 Dec 2026) that line is where highs REACH, not a ceiling: the brightest 1 in 100 moments of the typical hit sit on it, lower in the 60s, higher now, and bigger hits go past it more. So the line is drawn where the hits of your years and genre reach (HitHighs.h), and dots past it only turn yellow while more of them are than in the hits. overDb: how many dB further than the hits you let them go.
     //viewMode 2 = the same maps, each over the whole width and under each other.
     int viewMode = 0, mapFolded = 0; float overDb = 0.0f; static constexpr int viewModes = 3; bool mapView() const {return viewMode != 0;}
     int foldNow() const {return mapView() ? mapFolded : folded;}
@@ -222,7 +223,7 @@ struct AirwindowsMeter : public juce::Component
     float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over, pitch, tall;}; //x and y 0-1 (y up), over = dB past full scale (detail), pitch = foundation's position and tall = the height, not cut off at the edges
     //every window since the start (or the last double-click), so the dots can stay longer than the timeline is wide
-    struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far past full scale the highs may go at that moment, in dB*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
+    struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far from full scale Chris's line for highs is at that moment, in dB, as if the music were at full level (so a quiet mix reads the same)*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
     //HOW LONG THE DOTS STAY: 0 = all of them, for good (the "dots" marker: drag up or down, double-click = the usual). In bars while the time scale runs in bars, else seconds: 4 bars at 120 = 8 s
     static constexpr int trailSteps = 7, trailUsual = 2; static constexpr int trailSec[trailSteps] = {2, 4, 8, 15, 30, 60, 0}, trailBar[trailSteps] = {1, 2, 4, 8, 16, 32, 0}; double barStep = 0.0, barLast = -1.0; /*bars in one window, from the host*/ int trail = trailUsual;
     bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
@@ -232,7 +233,8 @@ struct AirwindowsMeter : public juce::Component
     //LINKED DOTS: the dot under the mouse, on either map or in punch, is the same 43 ms in all three. Kept by its number since the start, so it stays the same one while new ones arrive.
     juce::int64 mapGone = 0, hoverWin = -1; juce::Point<float> hoverAt{-1.0f, -1.0f}; juce::Rectangle<float> mapBox[2], punchBox; int hoverIn = -1; /*0 foundation, 2 detail, 1 punch*/
     void findHover(); void paintHover(juce::Graphics& g, const Layout& l); static float hzOf(float pitch); float highsLimit() const;
-    void clearMap() {mapGone = 0; hoverWin = -1; mapLog.clear(); for (auto& m : mapLayer) m = MapLayer();}
+    hithighs::Zone highs; float highsShare = -1.0f; bool highsOver = false; float highsAt = 0.0f; juce::int64 highsSeen = 0; int highsMusic = 0, highsPast = 0; float highsLine() const {return highs.reach + overDb;} void measureHighs(); juce::String highsText(bool shorter) const; //the share of moments past the line since the last double-click (-1 = under 10 seconds of music), and whether that is more than in the hits
+    void clearMap() {mapGone = 0; hoverWin = -1; mapLog.clear(); highsSeen = 0; highsMusic = highsPast = 0; highsShare = -1.0f; highsOver = false; for (auto& m : mapLayer) m = MapLayer();}
     bool mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const;
     void drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const;
     void mapRing(bool detail, float& x, float& y) const;
@@ -433,7 +435,7 @@ struct AirwindowsMeter : public juce::Component
         scoreColumn(dataPosition); //the window that just finished is scored here, not while painting
         const auto c = dataPosition;
         if (mapLog.size() >= mapLogMost) {const size_t gone = mapLogMost/4; mapLog.erase(mapLog.begin(), mapLog.begin() + (std::ptrdiff_t)gone); mapGone += (juce::int64)gone; for (auto& m : mapLayer) m.drawn -= std::min(m.drawn, gone);} //(what the picture holds stays)
-        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c], 40.0f*std::log10(1.0f + 1.025f*std::sqrt(juce::jmax(0.0f, dataBRL[c], dataBRR[c]))), (float)timeSec[c]}); //(slew height 200 is full scale; the RMS line stands 205 x its square root above that)
+        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c], 40.0f*std::log10(1.0f/juce::jmax(0.1f, dataG[c]) + 1.025f*std::sqrt(juce::jmax(0.0f, dataBRL[c], dataBRR[c]))), (float)timeSec[c]}); measureHighs(); //(slew height 200 is full scale; the RMS line stands 205 x its square root above that)
         dataPosition++;
         if (dataPosition >= (unsigned long)columns()) dataPosition = 0;
     }

@@ -225,6 +225,7 @@ void PluginEditor::applyHitTarget(bool restored)
     for (int k = 0; k < 3; ++k) if (follow & (1 << k)) for (int i : hitlimits::bar[k]) meter.tune[i] = f[i];
     for (int k = 0; k < 3; ++k) if (processorRef.userHitBars & (1 << k)) for (int i : hitlimits::bar[k]) meter.tuneUser[i] = f[i]; //(what a double-click goes back to)
     for (int i = 0; i < kTuneCount; ++i) meter.factory[i] = f[i];
+    meter.highs = hithighs::zone(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.measureHighs();
     gradeHits(); meter.repaint();
 }
 
