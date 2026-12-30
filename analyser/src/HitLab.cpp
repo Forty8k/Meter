@@ -3,6 +3,7 @@
 #include "SameSong.h"
 #include "HitStore.h"
 #include "DeepSearch.h"
+#include "ShapeTest.h"
 #include "LabScore.h"
 #include "TagFill.h"
 #include <algorithm>
@@ -600,6 +601,7 @@ int selfTest()
     }
     bad += hitTargetTest();
     bad += deepSearchTest();
+    bad += shapeSelfTest();
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;
 }

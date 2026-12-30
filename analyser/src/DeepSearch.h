@@ -2,6 +2,10 @@
 // tested once on the other half; 2. a few hundred measurements of every song, for a look outside the app. It changes nothing: it writes three files and shows what it found.
 #pragma once
 #include "HitLab.h"
+#include <array>
+#include <functional>
+#include <map>
+#include <memory>
 
 namespace mdark { namespace hits {
 

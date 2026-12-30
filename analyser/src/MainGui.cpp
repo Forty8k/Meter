@@ -13,6 +13,7 @@
 #include "HitLab.h"
 #include "HitStore.h"
 #include "DeepSearch.h"
+#include "ShapeTest.h"
 #include "SameSong.h"
 #include <thread>
 #include <mutex>
@@ -352,7 +353,7 @@ public:
     }
     int tracksGeneration() const { return tracksGen; } //goes up every time this list is read again
     //gradeLAB's tracks: one copy of each song, whatever the filters say (null = this list has not been read yet)
-    std::shared_ptr<const std::set<juce::String>> gradeIds() const { if (all.empty()) return nullptr; return std::make_shared<const std::set<juce::String>>(labSet(true)); }
+    std::shared_ptr<const std::set<juce::String>> gradeIds(bool noFilters = false) const { if (all.empty()) return nullptr; return std::make_shared<const std::set<juce::String>>(labSet(true, nullptr, noFilters)); }
     juce::String leftOutText() const {
         if (all.empty()) return {};
         LeftOut n; const int used = (int)labSet(true, &n).size(); juce::StringArray why;
@@ -897,8 +898,8 @@ private:
     //The tracks a LAB uses. forGrade = gradeLAB: always one copy of each song, so nothing counts twice; the filter and the exclusions only when you switched them on.
     //left (optional) is told how many were left out and why.
     struct LeftOut { int filtered = 0, length = 0, quiet = 0, copies = 0, unmeasured = 0, total = 0; };
-    std::set<juce::String> labSet(bool forGrade = false, LeftOut* left = nullptr) const {
-        const bool filterOn = !forGrade || filters.labUses; const auto& f = filters.current; LeftOut n; n.total = (int)all.size();
+    std::set<juce::String> labSet(bool forGrade = false, LeftOut* left = nullptr, bool noFilters = false) const {
+        const bool filterOn = !noFilters && (!forGrade || filters.labUses); const auto& f = filters.current; LeftOut n; n.total = (int)all.size();
         const auto gr = gradeRow.find(gradeVersion);
         auto measured = [&](const RowRef& r) { return gr != gradeRow.end() && gr->second.count(r.id) > 0; }; //a grade of 1000 or worse is shown as nothing, but the track IS measured
         std::vector<size_t> keep; //indexes into `all`
@@ -1163,6 +1164,7 @@ static juce::String sharedRecordName(const mdark::LeanRecord& rec, const juce::S
     if (title.isNotEmpty()) return artist.isNotEmpty() ? artist + " - " + title : title;
     return "Shared track " + id.substring(0, 6);
 }
+#include "ShapeView.inc"
 #include "LabView.inc"
 #include "GlanceView.inc"
 
@@ -1212,6 +1214,7 @@ public:
         gradeLabView.getStore = [this] { return store; };
         gradeLabView.getMatched = [this] { return libraryView.levelMatched(); };
         gradeLabView.getAllowed = [this] { return libraryView.gradeIds(); };
+        gradeLabView.getEverySong = [this] { return libraryView.gradeIds(true); };
         gradeLabView.getLeftOut = [this] { return libraryView.leftOutText(); };
         gradeLabView.getTracksGen = [this] { return libraryView.tracksGeneration(); };
         gradeLabView.getFilterGen = [this] { return libraryView.filterGeneration(); };
@@ -1304,14 +1307,14 @@ public:
         if (!gradeLabView.readyForStep()) { juce::Timer::callAfterDelay(300, [this, outDir, step, done] { snapshotHits(outDir, step, done); }); return; }
         const auto img = createComponentSnapshot(getLocalBounds(), true, 1.0f);
         juce::FileOutputStream os(outDir.getChildFile("gradelab-" + juce::String(step) + ".png")); if (os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);}
-        if (step >= 11) { //the Library again: re-scoring with found settings gave it the "My grade" column
+        if (step >= 13) { //the Library again: re-scoring with found settings gave it the "My grade" column
             tabs.setCurrentTabIndex(1); libraryView.reload(); libraryTab.showFull(true); const auto t = createComponentSnapshot(getLocalBounds(), true, 1.0f);
             juce::FileOutputStream o2(outDir.getChildFile("tab-table-mine.png")); if (o2.openedOk()) {o2.setPosition(0); o2.truncate(); juce::PNGImageFormat().writeImageToStream(t, o2);}
             libraryTab.showFull(false); libraryTab.glance.showAllColumns(); libraryTab.glance.reloadNow(); const auto v = createComponentSnapshot(getLocalBounds(), true, 1.0f);
             juce::FileOutputStream o3(outDir.getChildFile("tab-library-columns.png")); if (o3.openedOk()) {o3.setPosition(0); o3.truncate(); juce::PNGImageFormat().writeImageToStream(v, o3);}
             done(); return;
         }
-        const int next[] = {2, 3, 5, 6, 7, 8, 9, 10, 11, 12}; gradeLabView.runStep(next[step - 1]);
+        const int next[] = {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}; gradeLabView.runStep(next[step - 1]);
         juce::Timer::callAfterDelay(400, [this, outDir, step, done] { snapshotHits(outDir, step + 1, done); });
     }
     void snapshotCheckList(const juce::File& charts, const juce::File& out) { const auto img = gradeLabView.checkListPicture(charts); juce::FileOutputStream os(out); if (img.isValid() && os.openedOk()) {os.setPosition(0); os.truncate(); juce::PNGImageFormat().writeImageToStream(img, os);} }

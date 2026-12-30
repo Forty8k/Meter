@@ -163,6 +163,13 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
      Chris's meters to listen (the settings under ADVANCED) on half of the chart songs and tests the best one once on the other half; an artist is only ever in one half. It always compares high
      with low Chart scores. It changes no setting and no grade. It saves deep-songs.csv, deep-tries.csv and deep-result.txt in the library folder. "Stop" ends the search early and still tests
      the best so far. The answer counts as better only from 63% on the songs it had not heard.
+  Shape test (beside Deep search; for research): looks at the shape of every song's cloud at window lengths from 1 to 64 seconds: how much it changes in Hz, in dB and in the slew meter, beyond what
+     chance would give, and at which length that shows best. A short one means call and response, a long one verse against chorus. It also counts the shapes for finer and coarser steps in Hz, dB and
+     slew, and looks for what comes back. Library filters play no part, and it changes nothing. The list gets a "Clearest at" column ("steady" = no contrast above chance). Files in the library folder:
+     shape-songs.csv, shape-best.csv, shape-result.txt.
+  3D view: the selected song's cloud over time as one body. Along: time. Across: foundation (Hz) or detail (warm to bright). Up: level. Wide and tall = it moves about, a thin red ribbon = crushed flat.
+     The strip under it gives each shape a letter, the same letter when it comes back. "Clearest window" uses the length that shows most contrast in that song; choose another to see it blur or break
+     up. Drag to turn it, double-click to turn it back.
   In step 2 the two grades stand apart, under THE RESULT: they show how well the grades do now, they are nothing to tune with. What a grade can be made from is listed below them.
   4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
   The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising

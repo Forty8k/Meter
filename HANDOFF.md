@@ -1,5 +1,12 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## 30 Dec 2026 (afternoon): SHAPE TEST and the 3D VIEW (Opus 5.6). Branch analyser only.
+- The user's idea: a song moves between a few cloud shapes, and the time window has to fit the song for that to show (Paranoid 2 s, Teen Spirit 16 s). `src/ShapeTest.h/.cpp` (engine) and `src/ShapeView.inc` (3D view, in gradeLAB).
+- `shapeSong` = running sums per half second (raw windows, NOT level-matched; loud windows count for more in Hz and slew). `shapeStats` = variance between windows of 1-64 s against the same half seconds shuffled; `contrast` = what is left, in visible steps (18/6 positions, 4/1.2 dB, 5/2 dB slew). `clearest` = the window with most of it. `countShapes` = shapes, share of the biggest, changes a minute.
+- Found before this was built, on 1556 chart songs (half-second sketch): bigger hits hold one shape for less of the song in 55% of pairs (both halves), whatever the window; the size of the contrast says nothing; a window fitted to each song is no better (53%). Rock is not faster than other genres (11% clearest at 4 s or less, pop 26%). Not in the hit target: it adds under half a point.
+- Files: shape-songs.csv (one row per track, ~440 columns), shape-best.csv (the "Clearest at" column reads it), shape-result.txt. CLI: --library <folder> --shape-test. Filters are ignored (`gradeIds(true)`).
+- Next idea, not agreed yet: a strip under meterDARK's balance bar that letters the shapes live.
+
 ## 30 Dec 2026 (noon): MOVEMENT IN THE HIT TARGET (Opus 5.6). HitTarget.h is identical in both branches; it now includes LevelMatch.h.
 - Readings: foundation, punch, detail, swing, build, beat, top (peaks went out). `Live::beat()` works them out window by window; --hit-test checks them against songFeatures (beat_strength / _x2 / _x4 averaged, peak_p90).
 - move = .65 beat + .35 own swing + .70 min(top, 0) - .20 build (in zone units, -1 / +1 = the edges); lack = clamp(1 - move, 0, 4); off = sqrt((balance^2 + 2 lack^2)/3)*size, size = 72% of the hits inside. Joins in between 60 and 150 s.
