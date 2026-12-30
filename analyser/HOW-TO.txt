@@ -121,16 +121,18 @@ The Library tab (overview)
   Command line: --lean (build records), --lean-check (rebuild all and prove each replay block regrades to the same grade), --export-pack [--full] [--no-names], --import-pack.
 
 THE HIT TARGET  ("this moves and balances like a finished hit record")
-  A second grade beside Chris's, for every track, your own mixes included. 1 = the middle of the hits, up to 33 = inside the zone most of them are in, higher = further out.
-  "Furthest off" says where to look first: steady / wild, dynamic / squashed, warm / bright, or "inside". It says how a track moves and balances, not whether it will be a hit.
+  A second grade beside Chris's, for every track, your own mixes included. 1 = balanced and moving like the best of the hits, up to 33 = inside the zone most of them are in, higher = further out.
+  "Furthest off" says where to look first: steady / wild, dynamic / squashed, warm / bright; weak beat, still (the balance line hardly swings) or spiky (a few peaks stick out above the rest); or "inside". It says how a track moves and balances, not whether it will be a hit.
   The columns "Hit target" and "Furthest off" are in the Overview, the Full table and gradeLAB. Nothing needs pressing: new tracks are measured in the background (the first time that is your whole
   library, a few minutes), and tagging songs, adding a mix or changing the years updates it a moment later.
   Which hits: the HIT TARGET bar at the top of gradeLAB. Type a start and an end year (one may stay empty) and press Enter, or press All. Fewer than 50 hits shows in yellow: read it loosely.
     The box beside the years chooses a genre: rock, electronic, soul / funk, pop or hip hop. A genre appears there once your library has 50 hits of it. meterDARK has the same choice (click the
     genre or the years under "hit target"); each app keeps its own.
   A hit = a track of yours with a Chart score of 85 or more. Every genre weighs the same, however many songs of it you have.
-  Mostly foundation, punch and detail; how the song moves (rise and fall) only nudges it, and never costs more than a few points.
-  meterDARK gets the hits' readings by itself (hit-target.csv in its settings folder: year, genre and six numbers per hit, no titles). In meterDARK, click "grade" at the top right to show the hit
+  Two halves. Balance: foundation, punch and detail. Movement, which joins in between one and two and a half minutes of music: a strong, even beat, how much the balance line swings, and loudest
+    moments that keep coming back to the same height. Movement is what tells hits apart: on 1,556 chart songs the number picks the bigger hit in 64% of pairs from the same years (balance alone: 54%,
+    guessing: 50%). Pushing a limiter harder also makes peaks steadier, so that earns nothing past the middle of the hits.
+  meterDARK gets the hits' readings by itself (hit-target.csv in its settings folder: year, genre and seven numbers per hit, no titles). In meterDARK, click "grade" at the top right to show the hit
   target, and click "all years" under it to choose the years. Each project keeps its own. On another computer: copy that file to the same folder there.
 
 Your own columns in the Overview: right-click the column titles to add them (Chart score, Chart year, anything you made). Click a title to sort, and play from there.

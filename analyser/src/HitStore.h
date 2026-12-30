@@ -21,7 +21,7 @@ struct HitResult { mdhit::Target target; std::map<juce::String, mdhit::Grade> gr
 // Your hits (one copy of each, 1 to 10 minutes long), the target of the chosen years, and the grade of every measured track. No filter plays a part.
 HitResult gradeByHits(const Table& index, const std::map<juce::String, std::map<juce::String, juce::String>>& mine, const std::vector<CustomColumn>& columns, const HitReadings& readings, HitYears years);
 bool saveHitGrades(const Library& lib, const HitResult& r);
-juce::File meterHitFile();                                               // <app data>/meterDARK/hit-target.csv: year, genre and the six numbers of each hit. No titles, no chart positions
+juce::File meterHitFile();                                               // <app data>/meterDARK/hit-target.csv: year, genre and the seven numbers of each hit. No titles, no chart positions
 bool sendHitsToMeter(const HitResult& r, const juce::File& to = meterHitFile());
 
 int hitTargetTest();                                                     // part of --hit-test

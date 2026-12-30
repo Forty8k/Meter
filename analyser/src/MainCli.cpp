@@ -374,7 +374,7 @@ int main(int argc, char* argv[])
         for (size_t r = 0; r < idx.rows.size(); ++r) { const auto id = idx.get(r, "id"); if (rd.count(id)) continue; std::vector<std::string> names; std::vector<float> values; if (!lib.readCoreAt(id, ver, 96000, names, values) || names.empty()) continue; rd[id] = measureHit(ver, 96000, names, values); ++done; }
         saveHitReadings(lib, rd); const auto res = gradeByHits(idx, lib.userValues(), lib.customColumns(), rd, hitYears); saveHitGrades(lib, res); const auto& t = res.target;
         std::cout << done << " tracks measured, " << res.grades.size() << " graded against " << t.hits << " hits (" << res.songs.size() << " in all), " << juce::roundToInt(100*res.inside) << "% of them inside.\n"; for (int k = 0; k < mdhit::kReadings; ++k) std::cout << "  " << t.zone[k].low << "  " << t.zone[k].middle << "  " << t.zone[k].high << "\n";
-        return 0;
+        std::cout << "  swing " << t.swing0 << " " << t.swingF << " " << t.swingD << "  size " << t.size << "\n"; return 0;
     }
     if (charts != juce::File()) {
         std::vector<mdark::hits::ChartRow> rows; const auto wrong = mdark::hits::loadCharts(charts, rows);

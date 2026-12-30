@@ -1,5 +1,6 @@
 #include "DeepSearch.h"
 #include "LevelMatch.h"
+#include "HitTarget.h"
 #include "LabHints.h"
 #include "LabScore.h"
 #include <atomic>
@@ -286,6 +287,10 @@ int deepSearchTest()
     { //2. the measurements: all there, and the level does not matter for the movement
         const auto v = song(3, 2700, 0.6, 0.5); Trace t; quickTrace(prepare(names, v), ScoreParams(), t); const auto f = songFeatures(names, v, t); int none = 0; for (double x : f) none += !std::isfinite(x); check(f.size() == songFeatureNames().size() && none == 0, "every measurement of a normal song has a value (" + juce::String(none) + " without)");
         const auto at = [&](const char* n) {return f[(size_t)(std::find(songFeatureNames().begin(), songFeatureNames().end(), n) - songFeatureNames().begin())];}; check(std::fabs(at("beat_s") - (9 + 3)/kPerSecond) < 0.03, "the beat is found (" + juce::String(at("beat_s"), 3) + " s)"); check(std::fabs(at("music_s") - 2700/kPerSecond) < 3, "the length of the music");
+        for (unsigned k = 0; k < 6; ++k) { //the hit target's beat and steady peaks, worked out window by window, are the ones that were found here
+            const auto one = song(20 + k, 2300 + 200*(int)k, 0.5 + 0.07*k, 0.4); const auto m = levelMatched(names, one); Trace tr; quickTrace(prepare(names, m), ScoreParams(), tr); const auto g = songFeatures(names, m, tr); auto val = [&](const char* n) {return g[(size_t)(std::find(songFeatureNames().begin(), songFeatureNames().end(), n) - songFeatureNames().begin())];};
+            mdhit::Live live; for (size_t w = 0; w + 18 <= one.size(); w += 18) live.window(one[w], one[w+1], one[w+2], one[w+3], one[w+4], one[w+5]); live.scored(0.3, 0.4); live.scored(0.2, 0.4); const auto r = live.get(); const double beat = (val("beat_strength") + val("beat_x2") + val("beat_x4"))/3;
+            check(std::fabs(r.v[mdhit::kBeat] - beat) < 0.03 && std::fabs(r.v[mdhit::kTop] - val("peak_p90")) < 0.12, "live beat " + juce::String(r.v[mdhit::kBeat], 3) + " = " + juce::String(beat, 3) + ", live top " + juce::String(r.v[mdhit::kTop], 2) + " = " + juce::String(val("peak_p90"), 2)); }
         const auto none2 = songFeatures(names, std::vector<float>(names.size()*2000, 0.0f), Trace()); check(!std::isfinite(none2[0]), "silence has no measurements"); check(!std::isfinite(songFeatures(names, song(4, 300, 0.6, 0), Trace())[0]), "a jingle neither"); }
     //3. the search claims nothing in random songs, and finds a real difference on the songs kept aside
     const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("mdark-deep-test"); folder.deleteRecursively(); folder.createDirectory();

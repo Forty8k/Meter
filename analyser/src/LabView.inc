@@ -847,9 +847,9 @@ private:
     void showComparison() {
         using namespace mdark::hits;
         struct M { const char *name, *more; };
-        static const M m[] = {{"Grade", "grades better"}, {"Hit target", "is nearer the hit target"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Balance range", "ranges further"}, {"Balance travel", "moves more, up or down"}, {"Spread", "uses more energy levels"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
+        static const M m[] = {{"Grade", "grades better"}, {"Hit target", "is nearer the hit target"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Balance range", "ranges further"}, {"Balance travel", "moves more, up or down"}, {"Spread", "uses more energy levels"}, {"Beat", "has the stronger, more even beat"}, {"Steady peaks", "keeps coming back to the same height"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
                               {"Detail", "is brighter"}, {"Loudness", "is louder"}, {"Dynamic range", "is more dynamic"}, {"Tempo", "is faster"}, {"Length", "is longer"}};
-        constexpr int kinds = 15; //the first two (Report::kResults) are results, the rest are what a grade can be made from
+        constexpr int kinds = 17; //the first two (Report::kResults) are results, the rest are what a grade can be made from
         constexpr int kResults = Report::kResults;
         findSides(); const auto say = wordsFor(versus()); std::vector<size_t> in; for (size_t i = 0; i < tracks.size(); ++i) if (sides[i] >= 0) in.push_back(i);
         std::vector<mdark::HintTrack> ht(in.size()); for (size_t k = 0; k < in.size(); ++k) if (!tracks[in[k]].core().empty()) ht[k] = {&tracks[in[k]].names(), &tracks[in[k]].core()};
@@ -859,7 +859,7 @@ private:
             const auto& t = tracks[in[k]]; const auto it = traces.find(t.id); const bool has = it != traces.end() && it->second.windows() > 0; const Parts p = has ? fastScore(it->second, score, traceLine) : Parts(); const auto& h = readings[k]; const bool heard = h.audible > 0;
             const auto* aim = hits != nullptr ? hits->of(t.id) : nullptr;
             const auto mv = has ? movementOf(balanceLine(it->second, traceLine)) : Movement();
-            const double v[kinds] = {has ? -p.number : none, aim != nullptr ? -(double)aim->number : none, has ? p.energy : none, has ? p.match : none, has ? p.build : none, mv.ok ? mv.range : none, mv.ok ? mv.travel : none, has ? p.spread : none, heard ? h.reading[0] : none, heard ? h.reading[1] : none, heard ? h.reading[2] : none, t.lufs, t.peakDb - t.lufs, t.bpm > 0 ? t.bpm : none, t.length};
+            const double v[kinds] = {has ? -p.number : none, aim != nullptr ? -(double)aim->number : none, has ? p.energy : none, has ? p.match : none, has ? p.build : none, mv.ok ? mv.range : none, mv.ok ? mv.travel : none, has ? p.spread : none, aim != nullptr ? aim->beat : none, aim != nullptr ? aim->top : none, heard ? h.reading[0] : none, heard ? h.reading[1] : none, heard ? h.reading[2] : none, t.lufs, t.peakDb - t.lufs, t.bpm > 0 ? t.bpm : none, t.length};
             for (int q = 0; q < kinds; ++q) smp[q].push_back({blockOf(songYear(t.chart)), sides[in[k]], v[q]});
         }
         report.lines.clear(); int clear = 0, maybe = 0; Split most;
@@ -1038,11 +1038,11 @@ private:
             const bool fresh = h.generation() != seen; seen = h.generation(); seenLeft = left; const auto y = h.years(); if (fresh && !from.hasKeyboardFocus(true) && !to.hasKeyboardFocus(true)) show(y);
             const auto* r = h.result(); few = false; if (fresh) listGenres(r, y.genre);
             if (r == nullptr) {line = "Working it out ..."; note.clear();}
-            else if (r->builtIn) {line = "Built-in target (1060 hits, all years)"; note = "Fewer than " + juce::String(mdhit::kFewHits) + " tracks here have a Chart score of 85 or more, so it uses the one meterDARK comes with."; few = r->songs.size() > 0;}
+            else if (r->builtIn) {line = "Built-in target (1067 hits, all years)"; note = "Fewer than " + juce::String(mdhit::kFewHits) + " tracks here have a Chart score of 85 or more, so it uses the one meterDARK comes with."; few = r->songs.size() > 0;}
             else if (!r->target.ok()) {line = y.genre.isEmpty() ? "No hits in these years" : "Too few hits in these years"; note = "Choose wider years, or All."; few = true;}
             else {
                 few = r->target.hits < mdhit::kFewHits; line = juce::String(r->target.hits) + " hits" + (few ? "  -  few, so read it loosely" : "");
-                note = "1 = the middle of these hits, 33 = the edge of their zone: " + juce::String(juce::roundToInt(100*r->inside)) + "% are inside (green). Hits = Chart score 85 or more. The number comes from the sound alone, so any song has one.";
+                note = "1 = balanced and moving like the best of these hits, 33 = the edge of their zone: " + juce::String(juce::roundToInt(100*r->inside)) + "% are inside (green). Hits = Chart score 85 or more.";
             }
             if (left > 0) line << "      measuring new tracks: " << left << " to go";
             repaint(); if (fresh) owner->model.refresh();
