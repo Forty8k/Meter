@@ -26,8 +26,8 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
     meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHold();
-    meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; restoresSeen = processorRef.restores.load();
-    meter.onYears = [this] { chooseYears(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
+    meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; meter.hitGenreName = lastHitGenreSeen = processorRef.hitGenre; restoresSeen = processorRef.restores.load();
+    meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     hitFile.reloadIfChanged(); applyHitTarget(true);
     for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
     meter.onSaveDefault = [this]() {
@@ -216,10 +216,10 @@ template <typename M> void PluginEditor::takeScores(const M& c)
     }
 }
 
-//THE HIT TARGET: made from the hits of the chosen years. The swing bars' factory limits come from the same hits, so every bar you have not set yourself follows (hintLAB's settings win while they are in use).
+//THE HIT TARGET: made from the hits of the chosen years and genre. The swing bars' factory limits come from the same hits, so every bar you have not set yourself follows (hintLAB's settings win while they are in use).
 void PluginEditor::applyHitTarget(bool restored)
 {
-    hitTarget = hitFile.target(meter.hitFrom, meter.hitTo); meter.hitCount = hitFile.fromFile ? hitFile.count(meter.hitFrom, meter.hitTo) : 0;
+    hitTarget = hitFile.target(meter.hitFrom, meter.hitTo, meter.hitGenreName); meter.hitCount = hitFile.fromFile ? hitFile.count(meter.hitFrom, meter.hitTo, meter.hitGenreName) : 0;
     float f[kTuneCount]; for (int i = 0; i < kTuneCount; ++i) f[i] = AirwindowsMeter::tuneDefault[i]; for (int k = 0; k < 3; ++k) hitlimits::apply(hitTarget, k, f);
     const int follow = meter.lab.fromFile ? 0 : restored ? processorRef.hitBars : hitlimits::followed(meter.tune, meter.factory);
     for (int k = 0; k < 3; ++k) if (follow & (1 << k)) for (int i : hitlimits::bar[k]) meter.tune[i] = f[i];
@@ -232,10 +232,10 @@ void PluginEditor::gradeHits() {const auto r = hitLive.get(); meter.hitGrade = m
 
 void PluginEditor::chooseYears()
 {
-    juce::PopupMenu m; auto item = [&](int id, const juce::String& t, int from, int to) {const int n = hitFile.count(from, to); m.addItem(id, t + (hitFile.fromFile ? "   (" + juce::String(n) + (n == 1 ? " hit)" : " hits)") : juce::String()), true, meter.hitFrom == from && meter.hitTo == to);};
-    m.addSectionHeader("Aim for the hits of"); item(1, "All years", 0, 0);
+    juce::PopupMenu m; auto item = [&](int id, const juce::String& t, int from, int to) {const int n = hitFile.count(from, to, meter.hitGenreName); m.addItem(id, t + (hitFile.fromFile ? "   (" + juce::String(n) + (n == 1 ? " hit)" : " hits)") : juce::String()), true, meter.hitFrom == from && meter.hitTo == to);};
+    m.addSectionHeader(meter.hitGenreName.isEmpty() ? juce::String("Aim for the hits of") : "Aim for the " + meter.genreText() + " hits of"); item(1, "All years", 0, 0);
     if (hitFile.fromFile) {
-        for (int d = 1950; d <= 2020; d += 10) if (hitFile.count(d, d + 9) > 0) item(d, "The " + juce::String(d) + "s", d, d + 9);
+        for (int d = 1950; d <= 2020; d += 10) if (hitFile.count(d, d + 9, meter.hitGenreName) >= 15) item(d, "The " + juce::String(d) + "s", d, d + 9);
         m.addSeparator(); m.addItem(2, "Choose the years...");
     } else {m.addSeparator(); m.addItem(3, "(To choose years, open gradeLAB in the Analyser once: it sends your hits here)", false);}
     juce::Component::SafePointer<PluginEditor> sp(this); auto set = [sp](int from, int to) {if (sp == nullptr) return; sp->meter.hitFrom = from; sp->meter.hitTo = to; sp->applyHitTarget(false);};
@@ -254,6 +254,17 @@ void PluginEditor::chooseYears()
             }), true);
         }
     });
+}
+
+void PluginEditor::chooseGenre()
+{
+    juce::PopupMenu m; m.addSectionHeader("Aim for the hits in"); const juce::String was = meter.hitGenreName; juce::StringArray names{juce::String()};
+    auto item = [&](const juce::String& name, const juce::String& shown) {const int n = hitFile.count(meter.hitFrom, meter.hitTo, name); m.addItem(names.size(), shown + (hitFile.fromFile ? "   (" + juce::String(n) + (n == 1 ? " hit)" : " hits)") : juce::String()), n > 2 || name.isEmpty(), was == name);};
+    item({}, "All genres");
+    if (hitFile.fromFile) for (auto& g : mdhit::genresOf(hitFile.songs)) {names.add(juce::String::fromUTF8(g.first.c_str())); const auto n = names[names.size() - 1]; item(n, n == "funk / soul" ? juce::String("Soul / funk") : n.substring(0, 1).toUpperCase() + n.substring(1));}
+    else {m.addSeparator(); m.addItem(1000, "(To choose a genre, open gradeLAB in the Analyser once: it sends your hits here)", false);}
+    juce::Component::SafePointer<PluginEditor> sp(this);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, names](int id) {if (sp == nullptr || id < 1 || id > names.size()) return; sp->meter.hitGenreName = names[id - 1]; sp->applyHitTarget(false);});
 }
 
 void PluginEditor::applyGradeLab()
@@ -365,7 +376,7 @@ void PluginEditor::idle()
     if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHold();
     {
         const int restores = processorRef.restores.load(); const bool restored = restores != restoresSeen; restoresSeen = restores;
-        keepView(meter.hitFrom, processorRef.hitFrom, lastHitFromSeen); keepView(meter.hitTo, processorRef.hitTo, lastHitToSeen); if (keepView(meter.hitMode, processorRef.hitMode, lastHitModeSeen)) meter.trendCount = 0;
+        keepView(meter.hitFrom, processorRef.hitFrom, lastHitFromSeen); keepView(meter.hitTo, processorRef.hitTo, lastHitToSeen); keepView(meter.hitGenreName, processorRef.hitGenre, lastHitGenreSeen); if (keepView(meter.hitMode, processorRef.hitMode, lastHitModeSeen)) meter.trendCount = 0;
         if (restored) { //the host loaded a project: its settings first, then the limits of the bars that follow the hits
             for (int i = 0; i < kTuneCount; ++i) meter.tune[i] = processorRef.hintTune[i];
             applyHitTarget(true); for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];

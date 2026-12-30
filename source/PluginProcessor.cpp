@@ -26,7 +26,7 @@ PluginProcessor::PluginProcessor():AudioProcessor (
     peakTrimDb = userPeakTrim;
     slewTrimDb = userSlewTrim;
     viewFolded = userFolded; viewTime = userTime; viewMode = userMode; mapFolded = userMapFolded; mapOverDb = userOverDb; mapTrail = userTrail; mapHz = userHz; mapTop = userTop; mapBottom = userBottom; labApplied = userLabApplied;
-    hitMode = userHitMode; hitFrom = userHitFrom; hitTo = userHitTo; hitBars = userHitBars;
+    hitMode = userHitMode; hitFrom = userHitFrom; hitTo = userHitTo; hitGenre = userHitGenre; hitBars = userHitBars;
  }
 
 juce::File PluginProcessor::userDefaultsFile()
@@ -69,14 +69,14 @@ void PluginProcessor::loadUserDefaults()
     if (fileVer < 11) {userTune[0] = 0.30f; userTune[1] = 0.30f; userTune[9] = 0.50f; userTune[4] = 0.30f; userTune[5] = 0.30f; userTune[18] = 0.50f;} //version 11: weight is thin <-> full and dark <-> bright is one gauge, so those settings measure something else and restart from the new defaults
     //version 17: the swing bars' factory limits come from the hits. A file that still holds the round numbers from before takes them; what you set yourself stays
     if (fileVer < 17) userHitBars = hitlimits::upgrade(userTune, AirwindowsMeter::tuneDefault); else userHitBars = xml->hasAttribute("hitbars") ? xml->getIntAttribute("hitbars") & 7 : hitlimits::followed(userTune, AirwindowsMeter::tuneDefault);
-    userHitMode = juce::jlimit(0, 1, xml->getIntAttribute("hit", 0)); userHitFrom = readYear(*xml, "hitfrom", 0); userHitTo = readYear(*xml, "hitto", 0);
+    userHitMode = juce::jlimit(0, 1, xml->getIntAttribute("hit", 0)); userHitFrom = readYear(*xml, "hitfrom", 0); userHitTo = readYear(*xml, "hitto", 0); userHitGenre = xml->getStringAttribute("hitgenre").substring(0, 40);
     const double pt = xml->getDoubleAttribute("peaktrim", 0.0);
     const double st = xml->getDoubleAttribute("slewtrim", 0.0);
     userPeakTrim = (pt <= 0.0 && pt >= -24.0) ? (float)pt : 0.0f;
     userSlewTrim = (st <= 0.0 && st >= -24.0) ? (float)st : 0.0f;
     userLabApplied = xml->getStringAttribute("labexport").getLargeIntValue();
     userFolded = xml->getIntAttribute("folded", 0) & 7; userTime = juce::jlimit(0, 2, xml->getIntAttribute("timescale", 0));
-    userMode = juce::jlimit(0, 1, xml->getIntAttribute("view", 0)); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 7; userOverDb = readOver(*xml, "overdb", 12.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f); userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
+    userMode = juce::jlimit(0, 2, xml->getIntAttribute("view", 0)); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 7; userOverDb = readOver(*xml, "overdb", 12.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f); userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
 }
 
 void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn, float topIn, float bottomIn)
@@ -87,7 +87,7 @@ void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, fl
     userFolded = foldedIn; userTime = timeIn; userMode = modeIn; userMapFolded = mapFoldedIn; userOverDb = overIn; userTrail = trailIn; userHz = hzIn; userTop = topIn; userBottom = bottomIn; userLabApplied = labApplied;
     juce::XmlElement xml("meterdefaults");
     for (int i = 0; i < kTuneCount; ++i) xml.setAttribute(juce::String("tune")+juce::String(i), (double)userTune[i]);
-    userHitMode = hitMode; userHitFrom = hitFrom; userHitTo = hitTo; userHitBars = hitBars; xml.setAttribute("hit", hitMode); xml.setAttribute("hitfrom", hitFrom); xml.setAttribute("hitto", hitTo); xml.setAttribute("hitbars", hitBars);
+    userHitMode = hitMode; userHitFrom = hitFrom; userHitTo = hitTo; userHitGenre = hitGenre; userHitBars = hitBars; xml.setAttribute("hitgenre", hitGenre); xml.setAttribute("hit", hitMode); xml.setAttribute("hitfrom", hitFrom); xml.setAttribute("hitto", hitTo); xml.setAttribute("hitbars", hitBars);
     xml.setAttribute("ver", 17); //version 17: the swing bars' factory limits come from the hits. version 16: detail reads its dots. version 15: detail restarts. version 14: foundation (tune0, tune1, tune9) is static <-> busy and restarts, the swing bars show. version 12: level matching (tune14) is on by default. Version 11: weight is thin <-> full (tune0, tune1, tune9 restart), dark <-> bright is one gauge with a balance point tune18 (tune4, tune5 are distances from it); tune10 is retired. Version 10: tune17 = hide hints (0 = shown, stock). Version 9: the 96 kHz anchor rate is on by default. Version 8: tune13 anchor rate, tune14 level mode, tune15/16 their LUFS (0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 2: dark level reads dark<. Version 3: weight is a mass reading with a balance point. Version 4: the mass scale is stretched and balanced reads .50. Version 5: the bright reading is spread so its threshold sits like squashed (bright>.70). Version 6: dynamics is a spread reading with a balance point (tune 2, 3, 11)
     xml.setAttribute("peaktrim", (double)userPeakTrim);
     xml.setAttribute("slewtrim", (double)userSlewTrim);
@@ -220,7 +220,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
     xml->setAttribute("awm_labexport", juce::String(labApplied));
     xml->setAttribute("awm_folded", viewFolded); xml->setAttribute("awm_timescale", viewTime);
     xml->setAttribute("awm_view", viewMode); xml->setAttribute("awm_mapfolded", mapFolded); xml->setAttribute("awm_overdb", (double)mapOverDb); xml->setAttribute("awm_dots", mapTrail); xml->setAttribute("awm_hztop", (double)mapHz); xml->setAttribute("awm_maptop", (double)mapTop); xml->setAttribute("awm_mapbottom", (double)mapBottom); if (mapHold.isNotEmpty()) xml->setAttribute("awm_hold", mapHold);
-    xml->setAttribute("awm_hit", hitMode); xml->setAttribute("awm_hitfrom", hitFrom); xml->setAttribute("awm_hitto", hitTo); xml->setAttribute("awm_hitbars", hitBars);
+    xml->setAttribute("awm_hit", hitMode); xml->setAttribute("awm_hitfrom", hitFrom); xml->setAttribute("awm_hitto", hitTo); xml->setAttribute("awm_hitgenre", hitGenre); xml->setAttribute("awm_hitbars", hitBars);
     xml->setAttribute("awm_tunever", 17); //version 17: the swing bars' factory limits come from the hits. version 16: detail reads its dots, version 15: detail restarts. version 14: foundation is static <-> busy, the swing bars show. version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
     copyXmlToBinary(*xml, destData);
 }
@@ -250,7 +250,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
             labApplied = xmlState->getStringAttribute("awm_labexport").getLargeIntValue();
             viewFolded = xmlState->getIntAttribute("awm_folded", userFolded) & 7; viewTime = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_timescale", userTime));
-            viewMode = juce::jlimit(0, 1, xmlState->getIntAttribute("awm_view", userMode)); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 7;
+            viewMode = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_view", userMode)); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 7;
             mapOverDb = readOver(*xmlState, "awm_overdb", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); mapHz = readHz(*xmlState, "awm_hztop", userHz); mapTop = userTop; mapBottom = userBottom; readHeights(*xmlState, "awm_maptop", "awm_mapbottom", mapTop, mapBottom); mapHold = xmlState->getStringAttribute("awm_hold");
             const int stateVer = xmlState->getIntAttribute("awm_tunever", 1);
             if (xmlState->hasAttribute("awm_tune4") && stateVer < 2) hintTune[4] = 1.0f - hintTune[4]; //older project: dark> level becomes dark<
@@ -268,7 +268,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             hintTune[13] = hintTune[14] = 1.0f; //rate and level have no controls any more: whatever was clicked before, a file now holds the values in use (96 kHz, matched)
             if (stateVer < 11) {hintTune[18] = 0.5f; if (xmlState->hasAttribute("awm_tune0")) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[4] = 0.30f; hintTune[5] = 0.30f;}} //version 11: those settings measure something else now, so an older project restarts them
             if (stateVer < 17) hitBars = hitlimits::upgrade(hintTune, AirwindowsMeter::tuneDefault); else hitBars = xmlState->getIntAttribute("awm_hitbars", 0) & 7; //version 17: see loadUserDefaults
-            hitMode = juce::jlimit(0, 1, xmlState->getIntAttribute("awm_hit", 0)); hitFrom = readYear(*xmlState, "awm_hitfrom", 0); hitTo = readYear(*xmlState, "awm_hitto", 0); //(a project from before keeps Chris's grade)
+            hitMode = juce::jlimit(0, 1, xmlState->getIntAttribute("awm_hit", 0)); hitFrom = readYear(*xmlState, "awm_hitfrom", 0); hitTo = readYear(*xmlState, "awm_hitto", 0); hitGenre = xmlState->getStringAttribute("awm_hitgenre").substring(0, 40); //(a project from before keeps Chris's grade)
             ++restores;
         }
         updateHostDisplay();

@@ -1,5 +1,5 @@
 #pragma once
-// THE HIT TARGET in meterDARK: which hits it aims for (the years you set), and what follows from them. The calculation is in HitTarget.h (the same file as the Analyser's).
+// THE HIT TARGET in meterDARK: which hits it aims for (the years and the genre you set), and what follows from them. The calculation is in HitTarget.h (the same file as the Analyser's).
 // The Analyser writes the hits' readings to <user app data>/meterDARK/hit-target.csv (year, genre, six numbers each; no titles). Without that file: the built-in target, all years.
 #include "HitTarget.h"
 #include <juce_core/juce_core.h>
@@ -20,11 +20,11 @@ struct HitTargetFile {
         if ((int)in.size() < mdhit::kFewHits) return false;
         songs = std::move(in); loadedTime = t; fromFile = true; return true;
     }
-    mdhit::Target target(int from, int to) const { //the hits of these years; none there, or no file: the built-in one
-        if (fromFile) {const auto t = mdhit::fit(songs, from, to); if (t.ok()) return t;}
+    mdhit::Target target(int from, int to, const juce::String& genre) const { //the hits of these years and this genre; none there: the genre in all years; no file: the built-in one
+        if (fromFile) for (int all = 0; all < 2; ++all) {const auto t = mdhit::fit(songs, all ? 0 : from, all ? 0 : to, genre.toStdString()); if (t.ok()) return t;}
         return mdhit::builtIn();
     }
-    int count(int from, int to) const { int n = 0; for (auto& s : songs) n += (from <= 0 || s.year >= from) && (to <= 0 || s.year <= to); return n; }
+    int count(int from, int to, const juce::String& genre) const { int n = 0; const auto g = genre.toStdString(); for (auto& s : songs) n += mdhit::chosen(s, from, to, g); return n; }
 };
 
 // THE SWING BARS' FACTORY LIMITS, taken from the same hits: the balance point is the middle of the hits, and each end sits past the edge of their zone by what a song swings about on its

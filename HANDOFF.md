@@ -4,6 +4,12 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 30 Dec 2026: foundation's oval, the wide map, genre (Opus 5.6). Branch meterdark.
+- The bar on foundation's map is an oval now (while tuning): `mapShape()` = mean and mean absolute deviation of the last 5 s of dots, sideways as the foundation bar measures, up and down as the punch bar does. Drawn at 2x that. The two rings are the marks of those two bars, so they follow years, genre and hintLAB. It changes no reading and no grade.
+- viewMode 2 = "wide map": both maps over the whole width under each other; `Layout::wide`. Their colour bars run in time, in line with the balance bar. Folding is shared with the map view.
+- Genre: `hitGenre` / `hitGenreName` ("" = all; else mdhit::genreGroup()). Offered: genres with 50 hits or more in the file from the Analyser (`mdhit::genresOf`). Saved with the project (awm_hitgenre) and the default (hitgenre). HitTarget.h is identical in both branches.
+- The menus cannot be opened in the headless test program (X error); they were checked in the standalone.
+
 ## 29 Dec 2026 (evening): THE HIT TARGET in the grade column, and swing bar limits from the hits (Opus 5.6). Branch meterdark.
 - A click on "grade" (top right) shows the hit target instead of Chris's grade; a click on the years under it opens the menu. Off by default. Mode and years are saved with the project and the default preset.
   "listening" until 15 s of music, "settling" (dim number) until 90 s, then inside / steady / wild / dynamic / squashed / warm / bright.

@@ -207,12 +207,13 @@ struct AirwindowsMeter : public juce::Component
     int folded = 0, timeMode = 0;
     struct Layout {
         float u = 1.0f, fs = 13.0f; bool any = true; int x0 = 0, x1 = 0, balY = 0, balH = 0, rulerY = 0, rulerH = 0, footY = 0, footH = 0;
-        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0; //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
+        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0; bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
     //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
-    int viewMode = 0, mapFolded = 0; float overDb = 12.0f;
-    int foldNow() const {return viewMode == 1 ? mapFolded : folded;}
+    //viewMode 2 = the same maps, each over the whole width and under each other.
+    int viewMode = 0, mapFolded = 0; float overDb = 12.0f; static constexpr int viewModes = 3; bool mapView() const {return viewMode != 0;}
+    int foldNow() const {return mapView() ? mapFolded : folded;}
     static constexpr float topUsual = 1.1f, topMost = 4.0f, pitchLow = -2.0f, pitchMost = 201.0f, pitchUsual = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB until you drag it, +24 dB at most), and foundation's bass position (199 - the timeline's), from 20 Hz; anything beyond an edge piles up there
     float mapTop = topUsual, mapBottom = 0.0f; //both maps' height range: drag the dB scale (its upper half moves the top, its lower half the bottom), double-click = the usual
     float pitchTop = pitchUsual; //foundation's right edge: about 1.3 kHz; drag the Hz scale (100 = 220 Hz, pitchMost = everything), double-click = the usual
@@ -231,6 +232,8 @@ struct AirwindowsMeter : public juce::Component
     bool mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const;
     void drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const;
     void mapRing(bool detail, float& x, float& y) const;
+    //THE SHAPE of foundation's dots over the last few seconds: where their middle is (position, dB), and how far they stray from it on average, sideways (what the foundation bar reads) and in dB (what the punch bar reads)
+    struct MapShape {float x = 0.0f, db = 0.0f, side = 0.0f, tall = 0.0f; bool ok = false;}; MapShape mapShape() const; static constexpr float shapeReach = 2.0f; /*the outline is drawn at twice that, so most of the dots are inside it*/
     //HOLD: the shape of what is on screen now, kept behind both maps until you let go of it. Saved with the project as text.
     static constexpr int holdSize = 64; static constexpr float holdTall = 2.0f; float holdRange = holdTall; /*the heights it covers: 0 to this*/ juce::String holdText; juce::Image holdPicture[2];
     bool canHold() const; void takeHold(); void readHold(); void clearHold() {holdText = {}; readHold();}
@@ -240,7 +243,7 @@ struct AirwindowsMeter : public juce::Component
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitHold = 132, hitOver = 133, hitTrail = 134, hitHz = 135, hitDb = 136, hitGradeKind = 137, hitYears = 138};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitHold = 133, hitOver = 134, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -251,7 +254,7 @@ struct AirwindowsMeter : public juce::Component
     ColumnView viewColumn(unsigned long col, float peakScale, float slewScale) const;
     float rangeLo[4] = {}, rangeHi[4] = {}; //the height range of the lines on the colour bars (balance, foundation, punch, detail), eased
     float peakTrimDb = 0.0f; //the same kind of display-only trim for the peak meter (drawn positions only; clip detection and scores stay at full level)
-    float dbGrabbed = 0.0f, dbAbove = 0.0f, dbTall = 1.0f; bool dbUpper = true; //the same for the dB scale: the height you took hold of, where the maps are, and in which half
+    float dbGrabbed = 0.0f, dbAbove = 0.0f, dbTall = 1.0f, mapAbove[2] = {0.0f, 0.0f}, mapTall[2] = {1.0f, 1.0f}; /*where each map is*/ bool dbUpper = true; //the same for the dB scale: the height you took hold of, where the maps are, and in which half
     float hzGrabbed = 0.0f, hzLeft = 0.0f, hzWide = 1.0f; //the position on the Hz scale you took hold of, and where the map is
     int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb, 4 = trail, 5 = pitchTop (sideways), 6 = mapTop / mapBottom
     float trimDragStart = 0.0f;
@@ -342,7 +345,8 @@ struct AirwindowsMeter : public juce::Component
     bool hintLabDisabled = false, hintLabFile = false, gradeLabDisabled = false; int gradeLabState = 0;
     //THE HIT TARGET ("this moves and balances like a finished hit record", see HitTarget.h): hitMode 1 = the grade column shows it instead of Chris's grade. The years are the hits it aims for (0 = open).
     //All of it is set by the editor, once per window; Chris's own grade keeps running underneath, so switching is instant.
-    int hitMode = 0, hitFrom = 0, hitTo = 0, hitCount = 0; /*how many hits; 0 = the built-in target*/ mdhit::Grade hitGrade; double hitSeconds = 0.0; std::function<void()> onYears;
+    int hitMode = 0, hitFrom = 0, hitTo = 0, hitCount = 0; /*how many hits; 0 = the built-in target*/ mdhit::Grade hitGrade; double hitSeconds = 0.0; std::function<void()> onYears, onGenre;
+    juce::String hitGenreName; /*"" = every genre, else as mdhit::genreGroup() writes it*/ juce::String genreText() const {return hitGenreName.isEmpty() ? juce::String("all genres") : hitGenreName == "funk / soul" ? juce::String("soul / funk") : hitGenreName;}
     static constexpr double hitFirst = 15.0; //seconds of music before a number shows at all
     float hitShown() const {return hitSeconds >= hitFirst ? (float)hitGrade.number : 0.0f;}
     juce::String yearsText() const {auto two = [](int y) {return "'" + juce::String(y%100).paddedLeft('0', 2);}; return hitFrom <= 0 && hitTo <= 0 ? juce::String("all years") : hitFrom <= 0 ? "to " + juce::String(hitTo) : hitTo <= 0 ? "from " + juce::String(hitFrom) : hitFrom == hitTo ? juce::String(hitFrom) : two(hitFrom) + " - " + two(hitTo);}

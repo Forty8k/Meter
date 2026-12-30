@@ -55,8 +55,8 @@ private:
     GradeTuning gradeLab; int gradeLabCounter = 0; bool gradeLabDisabledSeen = false; bool gradeLabActive = false;
     mddsp::LevelMatch levelMatch;                                 //the same music scores the same however loud it is
     std::vector<chris::PluginProcessor::AudioToUIMessage> window; //the window still coming in
-    HitTargetFile hitFile; mdhit::Target hitTarget; mdhit::Live hitLive; int lastHitModeSeen = 0, lastHitFromSeen = 0, lastHitToSeen = 0, restoresSeen = -1; //the hit target, see HitLimits.h
-    void applyHitTarget(bool restored); void gradeHits(); void chooseYears();
+    HitTargetFile hitFile; mdhit::Target hitTarget; mdhit::Live hitLive; int lastHitModeSeen = 0, lastHitFromSeen = 0, lastHitToSeen = 0, restoresSeen = -1; juce::String lastHitGenreSeen; //the hit target, see HitLimits.h
+    void applyHitTarget(bool restored); void gradeHits(); void chooseYears(); void chooseGenre();
     void applyGradeLab(); //puts the gradeLAB constants (or the originals) into chrisTunedMeter and sets the marker
     chris::juce::Graphics noDraw;        //where its drawing goes (nowhere)
     
