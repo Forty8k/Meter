@@ -1094,14 +1094,18 @@ private:
                     if (key != liveKey || scoreResults.size() != tracks.size()) {scoreResults.assign(tracks.size(), {}); labRanks.clear(); liveKey = key;} //the grades of the settings before
                     for (auto& j : *jobs) if (j.i < (int)tracks.size() && tracks[(size_t)j.i].id == j.id) {auto& r = scoreResults[(size_t)j.i]; r.grade = r.bonus = j.grade; r.done = true;}
                     if (!liveAgain) status.setText(picked ? "Live: the Lab grades of your " + juce::String((int)jobs->size()) + " selected track" + (jobs->size() == 1 ? "" : "s") + " follow the sliders. Re-score library does them all." : juce::String("Live: the Lab grades of the rows on the screen follow the sliders. Re-score library does them all."), juce::dontSendNotification);
-                    if (picked && !dragging && !liveAgain && model.sortCol == 3) model.refresh(); else table.repaint(); //rows stay where they are while you drag
+                    if (picked && !dragging && !liveAgain && model.sortCol == 3) sortInPlace(); else table.repaint(); //rows stay where they are while you drag
                 }
                 if (liveAgain) {liveAgain = false; if (liveOn && canLive()) startLive();}
             });
         });
     }
     void followLive() { if (!liveOn || liveBusy || dragging || !canLive()) return; bool picked = false; const auto now = rowsForLive(picked); bool gone = now != liveRows; for (int i : now) if (!gone && tracks[(size_t)i].w2 != nullptr) gone = i >= (int)scoreResults.size() || !scoreResults[(size_t)i].done; if (gone) startLive(); } //scrolled, or other tracks selected
-    void dragEnded() { dragging = false; if (liveOn && !liveBusy && canLive() && liveKey.size() > 0 && model.sortCol == 3 && table.getNumSelectedRows() > 0 && table.getNumSelectedRows() <= kLiveMost) model.refresh(); }
+    void dragEnded() { dragging = false; if (liveOn && !liveBusy && canLive() && liveKey.size() > 0 && model.sortCol == 3 && table.getNumSelectedRows() > 0 && table.getNumSelectedRows() <= kLiveMost) sortInPlace(); }
+    void sortInPlace() { //sorted by Lab grade: the list goes in order again, and the selected tracks stay where you were looking at them
+        auto* v = table.getViewport(); const int h = juce::jmax(1, table.getRowHeight()), offset = v != nullptr ? table.getSelectedRow(0)*h - v->getViewPositionY() : 0;
+        model.refresh(); if (v != nullptr && table.getNumSelectedRows() > 0) v->setViewPosition(v->getViewPositionX(), juce::jmax(0, table.getSelectedRow(0)*h - offset));
+    }
     void buildSettings() {
         dragging = false;
         blocksToggle.setVisible(false); //it lives under gradeLAB's ADVANCED
@@ -1289,6 +1293,7 @@ private:
             const bool textCol = sortCol == 1 || sortCol == kArtist || sortCol == kOff || sortCol == 2 || (mode == 1 && sortCol == 3);
             std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
                 if (sortCol == 2 || (mode == 1 && sortCol == 3)) { //grades by their TEXT (like Finder), ungraded / not yet scored last; ties by name
+                    if (mode == 1 && sortCol == 3) { auto scored = [&](int i) {return i < (int)owner->scoreResults.size() && owner->scoreResults[(size_t)i].done;}; const bool sa = scored(a), sb = scored(b); if (sa != sb) return sa; } //1000+ comes before "not scored"
                     const int c = mdark::compareGradeTextDir(text(a, sortCol).toStdString(), text(b, sortCol).toStdString(), fwd);
                     if (c != 0) return c < 0;
                     return owner->tracks[(size_t)a].file.compareNatural(owner->tracks[(size_t)b].file) < 0;
