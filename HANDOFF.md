@@ -465,3 +465,6 @@ in the plugin, if ever exported, DO count for the `*`.
 ## Still open
 - Chris's own reference rate and loudness are unknown (96k and -11 LUFS are assumptions).
 - The 25 GB library size is an estimate; stage 5 should report the real figure.
+
+## Chris's own explanation of Meter 0.6.8
+`analyser/CHRIS-ON-METER.md` on the analyser branch: notes from his video, with his rule that red slew dots stay under the RMS line (not in meterDARK yet, not tested yet).
