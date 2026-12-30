@@ -207,7 +207,7 @@ struct AirwindowsMeter : public juce::Component
     int folded = 0, timeMode = 0;
     struct Layout {
         float u = 1.0f, fs = 13.0f; bool any = true; int x0 = 0, x1 = 0, balY = 0, balH = 0, rulerY = 0, rulerH = 0, footY = 0, footH = 0;
-        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0; bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
+        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
     //It has its own folding. overDb: a detail dot this many dB over full scale is solid yellow (red just past the line).
@@ -234,16 +234,19 @@ struct AirwindowsMeter : public juce::Component
     void mapRing(bool detail, float& x, float& y) const;
     //THE SHAPE of foundation's dots over the last few seconds: where their middle is (position, dB), and how far they stray from it on average, sideways (what the foundation bar reads) and in dB (what the punch bar reads)
     struct MapShape {float x = 0.0f, db = 0.0f, side = 0.0f, tall = 0.0f; bool ok = false;}; MapShape mapShape() const; static constexpr float shapeReach = 2.0f; /*the outline is drawn at twice that, so most of the dots are inside it*/
-    //HOLD: the shape of what is on screen now, kept behind both maps until you let go of it. Saved with the project as text.
-    static constexpr int holdSize = 64; static constexpr float holdTall = 2.0f; float holdRange = holdTall; /*the heights it covers: 0 to this*/ juce::String holdText; juce::Image holdPicture[2];
-    bool canHold() const; void takeHold(); void readHold(); void clearHold() {holdText = {}; readHold();}
+    //THE HOLDS: up to eight shapes, each with a name and a colour, drawn behind both maps while they are switched on. A hold keeps the dots that are on screen at that moment, nothing older. All of them are saved with the project, as one text.
+    static constexpr int holdSize = 64, holdMost = 8, holdNameMost = 24; static constexpr float holdTall = 2.0f; //the heights a hold covers: 0 to this
+    struct Hold {juce::String data, name; bool shown = true; juce::Path shape[2], core[2]; /*foundation, detail: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[2]; float range = holdTall; bool used() const {return data.isNotEmpty();}};
+    std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 4> made{};} holdLayer[2]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
+    bool canHold() const; void takeHold(int slot); void readHolds(); void writeHolds(); static bool shapeHold(Hold& h); void clearHold(int slot); int holdCount() const {int n = 0; for (const Hold& h : holds) if (h.used()) ++n; return n;}
+    void paintHoldRow(juce::Graphics& g, const Layout& l); std::function<void(int)> onHoldName, onHoldMenu; std::function<void()> onHoldClear;
     void paintMap(juce::Graphics& g, const Layout& l, int k);
     int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
     bool isFull() const {return sqrt(displayHeight/600.0f*61.8f)*1.618f > 10.0f;}
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitHold = 133, hitOver = 134, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitOver = 134, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141, hitHold = 150 /*to 157*/, hitHoldClear = 158};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.

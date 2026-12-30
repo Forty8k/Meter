@@ -25,7 +25,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.labApplied = stateLabSeen = processorRef.labApplied;
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
     meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
-    meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHold();
+    meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHolds(); meter.onHoldName = [this](int i) { nameHold(i); }; meter.onHoldMenu = [this](int i) { holdMenu(i); }; meter.onHoldClear = [this] { clearHolds(); };
     meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; meter.hitGenreName = lastHitGenreSeen = processorRef.hitGenre; restoresSeen = processorRef.restores.load();
     meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     hitFile.reloadIfChanged(); applyHitTarget(true);
@@ -230,6 +230,8 @@ void PluginEditor::applyHitTarget(bool restored)
 
 void PluginEditor::gradeHits() {const auto r = hitLive.get(); meter.hitGrade = mdhit::grade(hitTarget, r); meter.hitSeconds = r.ok ? r.seconds : 0.0;}
 
+static void typeInto(juce::AlertWindow* w, const juce::String& box);
+
 void PluginEditor::chooseYears()
 {
     juce::PopupMenu m; auto item = [&](int id, const juce::String& t, int from, int to) {const int n = hitFile.count(from, to, meter.hitGenreName); m.addItem(id, t + (hitFile.fromFile ? "   (" + juce::String(n) + (n == 1 ? " hit)" : " hits)") : juce::String()), true, meter.hitFrom == from && meter.hitTo == to);};
@@ -251,7 +253,7 @@ void PluginEditor::chooseYears()
                 if (r != 1) return; int y[2] = {w->getTextEditorContents("from").getIntValue(), w->getTextEditorContents("to").getIntValue()};
                 for (int& v : y) {if (v > 0 && v < 100) v += v < 30 ? 2000 : 1900; if (v < 1900 || v > 2100) v = 0;} //"87" is 1987
                 if (y[0] > 0 && y[1] > 0 && y[0] > y[1]) std::swap(y[0], y[1]); set(y[0], y[1]);
-            }), true);
+            }), true); typeInto(w, "from");
         }
     });
 }
@@ -265,6 +267,51 @@ void PluginEditor::chooseGenre()
     else {m.addSeparator(); m.addItem(1000, "(To choose a genre, open gradeLAB in the Analyser once: it sends your hits here)", false);}
     juce::Component::SafePointer<PluginEditor> sp(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, names](int id) {if (sp == nullptr || id < 1 || id > names.size()) return; sp->meter.hitGenreName = names[id - 1]; sp->applyHitTarget(false);});
+}
+
+//(a box that opens from a menu does not get the keyboard by itself)
+static void typeInto(juce::AlertWindow* w, const juce::String& box) {juce::Component::SafePointer<juce::AlertWindow> sp(w); juce::Timer::callAfterDelay(60, [sp, box] {if (sp != nullptr) if (auto* t = sp->getTextEditor(box)) {t->grabKeyboardFocus(); t->selectAll();}});}
+
+//THE HOLDS: a name to pick or type, and the right button's menu
+static const char* const holdNames[2][11] = {{"drums", "kick", "snare", "bass", "vocals", "backing vocals", "guitar", "acoustic guitar", "keys", "synth", "strings"}, {"intro", "verse", "pre-chorus", "chorus", "bridge", "breakdown", "drop", "solo", "outro", "full mix", "reference"}};
+
+static void addHoldNames(juce::PopupMenu& m)
+{
+    for (int c = 0; c < 2; ++c) {if (c > 0) m.addColumnBreak(); m.addSectionHeader(c == 0 ? "Parts" : "Sections"); for (int i = 0; i < 11; ++i) m.addItem(100 + c*20 + i, holdNames[c][i]); if (c == 0) m.addItem(99, "Type a name...");}
+}
+
+void PluginEditor::pickedHoldName(int slot, int id)
+{
+    auto put = [slot](PluginEditor* e, const juce::String& name) {auto& h = e->meter.holds[(size_t)slot]; if (!h.used() || name.isEmpty()) return; h.name = name.substring(0, AirwindowsMeter::holdNameMost); e->meter.writeHolds(); e->meter.repaint();};
+    if (id >= 100 && id < 140 && (id - 100)%20 < 11) put(this, holdNames[(id - 100)/20][(id - 100)%20]);
+    if (id != 99) return;
+    juce::Component::SafePointer<PluginEditor> sp(this); auto* w = new juce::AlertWindow("Name this hold", {}, juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor("name", meter.holds[(size_t)slot].name); if (auto* t = w->getTextEditor("name")) {t->setInputRestrictions(AirwindowsMeter::holdNameMost); t->selectAll();}
+    w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    w->enterModalState(true, juce::ModalCallbackFunction::create([w, sp, put](int r) {if (r == 1 && sp != nullptr) put(sp, w->getTextEditorContents("name").trim());}), true); typeInto(w, "name");
+}
+
+void PluginEditor::nameHold(int slot)
+{
+    juce::PopupMenu m; addHoldNames(m); juce::Component::SafePointer<PluginEditor> sp(this);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, slot](int id) {if (sp != nullptr) sp->pickedHoldName(slot, id);});
+}
+
+void PluginEditor::holdMenu(int slot)
+{
+    juce::PopupMenu m, names; addHoldNames(names); m.addSectionHeader(meter.holds[(size_t)slot].name); m.addSubMenu("Rename", names); m.addItem(1, "Hold again (the dots on screen now)", meter.canHold()); m.addSeparator(); m.addItem(2, "Clear");
+    juce::Component::SafePointer<PluginEditor> sp(this);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, slot](int id) {
+        if (sp == nullptr) return;
+        if (id == 1) sp->meter.takeHold(slot); else if (id == 2) sp->meter.clearHold(slot); else sp->pickedHoldName(slot, id);
+        sp->meter.repaint();
+    });
+}
+
+void PluginEditor::clearHolds()
+{
+    const int n = meter.holdCount(); juce::PopupMenu m; m.addItem(1, n == 1 ? juce::String("Clear the hold and its name") : "Clear all " + juce::String(n) + " holds and their names"); juce::Component::SafePointer<PluginEditor> sp(this);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp](int id) {if (sp == nullptr || id != 1) return; for (int i = 0; i < AirwindowsMeter::holdMost; ++i) sp->meter.clearHold(i); sp->meter.repaint();});
 }
 
 void PluginEditor::applyGradeLab()
@@ -372,7 +419,7 @@ void PluginEditor::idle()
     auto keepView = [this](auto& shown, auto& saved, auto& seen) {if (shown != seen) {saved = seen = shown; return false;} if (saved == seen) return false; shown = seen = saved; meter.repaint(); return true;}; //true = a project was loaded
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
     keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
-    if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHold();
+    if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHolds();
     {
         const int restores = processorRef.restores.load(); const bool restored = restores != restoresSeen; restoresSeen = restores;
         keepView(meter.hitFrom, processorRef.hitFrom, lastHitFromSeen); keepView(meter.hitTo, processorRef.hitTo, lastHitToSeen); keepView(meter.hitGenreName, processorRef.hitGenre, lastHitGenreSeen); if (keepView(meter.hitMode, processorRef.hitMode, lastHitModeSeen)) meter.trendCount = 0;

@@ -63,7 +63,10 @@ never merge into `main`, never hand-edit generated files.
   Idea for later if that confuses him: let the swing bar read the dots' own brightness instead (needs LabHints changed too, and a new fit).
 - FOUNDATION: ring = moveMean, tuning gauge = the reading and its marks in moveRange units, both sides of the ring.
 - Overslew: red at 0 dB over, solid yellow at `overDb` (12; tuning: drag the yellow words, double-click = 12). The full scale line is cut out of the dots only, so it shows where something crosses it (his idea).
-- HOLD: `takeHold` keeps the shape of what is on screen (two 40 x 40 grids as text, project only, not in the defaults). In real dB: a louder reference sits higher.
+- HOLDS (30 Dec 2026, his idea): eight named, coloured slots in a row under the balance bar (`paintHoldRow`, `Layout::holdY/holdH`, only while a map is open). Left click on an empty slot = `takeHold` + the names menu (`PluginEditor::nameHold`),
+  on a filled one = show / hide; right click = rename, hold again, clear; "clear all" asks through a one-line menu. A hold keeps ONLY the dots on screen (`trailWindows`): before, it always took the last 70 s, so a soloed part had the one before it mixed in.
+  Each is two 64 x 64 grids as text (foundation on its whole Hz scale, detail; heights 0 to +12 dB), outlined by `outline()` (90 % and the densest 60 %) and drawn once into `holdLayer`. Saved as `awm_holds` = "slot shown name(base64) 3:grid;...", project only. An old `awm_hold` goes into slot 1.
+  A text box opened from a menu does not get the keyboard by itself: `typeInto`.
 - Strips under the maps' swing bars = the same history squeezed in (hidden while tuning). Nothing scored changes: grades identical, timeline pixel-identical but for the new buttons.
 - NOT built: auto mode.
 
