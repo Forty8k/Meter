@@ -5,6 +5,7 @@
 #include "TrackStore.h"
 #include "HitLab.h"
 #include "HitStore.h"
+#include "DeepSearch.h"
 #include <iostream>
 #include <thread>
 #include <atomic>
@@ -13,7 +14,7 @@ int main(int argc, char* argv[])
 {
     juce::File library = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("meterDARK Library");
     juce::Array<juce::File> inputs;
-    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false, hitTest = false, hitTarget = false; juce::File charts, valuesCsv; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
+    bool rescan = false; bool fillTags = false, foldersOnly = false, tagTest = false, storeTest = false, twinTest = false, hitTest = false, hitTarget = false; int deepTries = 0; juce::File charts, valuesCsv; juce::String discogsToken; int levels = 0, fitHints = 0; int lean = 0; juce::String exportPack, importPack; bool fullPack = false, packNoNames = false;
     mdark::hits::HitYears hitYears;
     for (int i = 1; i < argc; ++i) {
         const juce::String a(argv[i]);
@@ -35,6 +36,7 @@ int main(int argc, char* argv[])
         if (a == "--store-test") {storeTest = true; continue;}
         if (a == "--twin-test") {twinTest = true; continue;}
         if (a == "--hit-test") {hitTest = true; continue;}
+        if (a == "--deep-search" && i + 1 < argc) {deepTries = juce::String(argv[++i]).getIntValue(); continue;}
         if (a == "--hit-target") {hitTarget = true; if (i + 2 < argc && juce::String(argv[i+1]).containsOnly("0123456789") && juce::String(argv[i+2]).containsOnly("0123456789")) {hitYears = {juce::String(argv[i+1]).getIntValue(), juce::String(argv[i+2]).getIntValue()}; i += 2;} continue;}
         if (a == "--tag-charts" && i + 1 < argc) {charts = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]); continue;}
         if (a == "--help" || a == "-h") {
@@ -357,6 +359,15 @@ int main(int argc, char* argv[])
         std::cout << "Pack: " << n << " records written to " << out.getFullPathName() << " (" << (fullPack ? "full" : "display") << (packNoNames ? ", no names" : ", with names") << ", " << juce::String((double)out.getSize()/1024.0, 1) << " KB)\n";
     }
     if (valuesCsv != juce::File()) std::cout << lib.importCsv(valuesCsv) << "\n"; //the Library's "Import CSV"
+    if (deepTries > 0) { //gradeLAB's deep search, on every track with the newest Meter's windows (level-matched)
+        using namespace mdark::hits; mdark::Table idx; idx.load(lib.folder.getChildFile("index.csv")); const auto ver = mdark::tunableVersionId(); const auto keys = tagKeys(lib.customColumns()); const auto user = lib.userValues();
+        std::vector<Tag> tags(idx.rows.size()); for (size_t r = 0; r < tags.size(); ++r) {const auto u = user.find(idx.get(r, "id")); if (u != user.end()) tags[r] = readTag(keys, u->second);}
+        const auto side = sidesOf(tags, Versus::ChartScore); std::vector<DeepSong> songs;
+        for (size_t r = 0; r < tags.size(); ++r) { auto w = std::make_shared<mdark::WindowData>(); if (!lib.readCoreAt(idx.get(r, "id"), ver, 96000, w->names, w->values) || w->names.empty()) continue;
+            DeepSong s; s.id = idx.get(r, "id"); s.artist = idx.get(r, "artist"); s.year = songYear(tags[r]); s.side = side[r]; s.names = std::shared_ptr<const std::vector<std::string>>(w, &w->names); s.values = [w]() -> const std::vector<float>& {return w->values;}; s.info = {idx.get(r, "file"), juce::String(tags[r].score, 1)}; songs.push_back(std::move(s)); }
+        const auto t0 = juce::Time::getMillisecondCounterHiRes(); const auto r = deepSearch(songs, {"file", "chart_score"}, lib.folder, deepTries, [&](double d, const juce::String& what) {std::cerr << "\r" << juce::String(100*d, 1) << "%  " << what << "        ";}, [] {return 0;});
+        std::cerr << "\n"; std::cout << lib.folder.getChildFile("deep-result.txt").loadFileAsString() << (r.problem.isEmpty() ? "" : r.problem + "\n") << juce::String((juce::Time::getMillisecondCounterHiRes() - t0)/1000.0, 1) << " s\n"; return 0;
+    }
     if (hitTarget) { //measures what is new and grades every track against the hits in the library
         using namespace mdark::hits; auto rd = loadHitReadings(lib); const auto ver = mdark::tunableVersionId(); mdark::Table idx; idx.load(lib.folder.getChildFile("index.csv")); int done = 0;
         for (size_t r = 0; r < idx.rows.size(); ++r) { const auto id = idx.get(r, "id"); if (rd.count(id)) continue; std::vector<std::string> names; std::vector<float> values; if (!lib.readCoreAt(id, ver, 96000, names, values) || names.empty()) continue; rd[id] = measureHit(ver, 96000, names, values); ++done; }

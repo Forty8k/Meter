@@ -2,6 +2,7 @@
 #include <array>
 #include "SameSong.h"
 #include "HitStore.h"
+#include "DeepSearch.h"
 #include "LabScore.h"
 #include "TagFill.h"
 #include <algorithm>
@@ -598,6 +599,7 @@ int selfTest()
         check(swing.travel > 3*up.travel, "swinging travels more than climbing"); check(unpackSketch(packLine(std::vector<float>(1200, 0.5f))).size() == 200, "the balance line as text");
     }
     bad += hitTargetTest();
+    bad += deepSearchTest();
     { const auto r = tune({}, ScoreParams(), 0.3, 10); check(r.problem.isNotEmpty(), "says so when there are too few songs"); }
     return bad;
 }
