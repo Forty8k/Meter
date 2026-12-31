@@ -39,8 +39,15 @@ static void readHeights(const juce::XmlElement& x, const char* topKey, const cha
 static float readHz(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= 100.0 && v <= 201.0 ? (float)v : other;}
 static float readOver(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= -6.0 && v <= 12.0 ? (float)v : other;}
 
-static CubeLook readCube(const juce::XmlElement& x, const char* key, CubeLook c) {const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() == 4) {c.main = juce::jlimit(0, 3, t[0].getIntValue()); c.show = t[1].getIntValue() & 3; c.yaw = t[2].getFloatValue(); c.pitch = t[3].getFloatValue(); if (!(c.yaw >= 0.0f && c.yaw <= 90.0f && c.pitch >= 0.0f && c.pitch <= 90.0f)) {c.yaw = 45.0f; c.pitch = 24.0f;} /*(the first build turned all the way round)*/} return c;}
-static juce::String cubeText(const CubeLook& c) {return juce::String(c.main) + " " + juce::String(c.show) + " " + juce::String(c.yaw, 2) + " " + juce::String(c.pitch, 2);}
+static CubeLook readCube(const juce::XmlElement& x, const char* key, CubeLook c)
+{
+    const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() >= 4) c.main = juce::jlimit(0, 3, t[0].getIntValue());
+    if (t.size() == 5) { //(four values: from before his default view, which then takes over)
+        c.show = t[1].getIntValue() & 3; const float yaw = t[2].getFloatValue(), pitch = t[3].getFloatValue(); if (yaw >= 0.0f && yaw <= 90.0f && pitch >= 0.0f && pitch <= 90.0f) {c.yaw = yaw; c.pitch = pitch;} const int len = t[4].getIntValue(); c.len = len < 12 ? 0 : juce::jmin(len, 5150);
+    }
+    return c;
+}
+static juce::String cubeText(const CubeLook& c) {return juce::String(c.main) + " " + juce::String(c.show) + " " + juce::String(c.yaw, 2) + " " + juce::String(c.pitch, 2) + " " + juce::String(c.len);}
 
 static int readYear(const juce::XmlElement& x, const char* key, int other) {const int v = x.getIntAttribute(key, other); return v >= 1900 && v <= 2100 ? v : 0;}
 

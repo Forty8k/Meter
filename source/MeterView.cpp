@@ -477,7 +477,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         const juce::Colour dim = kSoft.withAlpha(0.45f);
         if (lab.fromFile || (hintLabDisabled && hintLabFile)) marker(hintLabDisabled ? "hintLAB off" : (juce::Time::getMillisecondCounter() - labSyncedAtMs < 4000u ? "synced" : "hintLAB"), hintLabDisabled ? dim : kYellow, hitHintLab);
         if (gradeLabState != 0) marker(gradeLabState == 1 ? "gradeLAB" : (gradeLabState == 2 ? "gradeLAB off" : "gradeLAB (old)"), gradeLabState == 1 ? kYellow : dim, gradeLabState != 3 ? (int)hitGradeLab : -1);
-        if (mapView()) marker(cubeView() ? focusText() : trailText(), parked() ? kYellow : trail == trailUsual && focusLen == 0 ? kSoft : juce::Colours::white, parked() ? (int)hitLive : (int)hitTrail); //how long they stay: press and drag, double-click = 4 bars / 8 s
+        if (mapView()) marker(cubeView() ? focusText() : trailText(), parked() ? kYellow : trail == trailUsual && look.len == 0 ? kSoft : juce::Colours::white, parked() ? (int)hitLive : (int)hitTrail); //how long they stay: press and drag, double-click = 4 bars / 8 s
         marker("tune", kSoft.withAlpha(tuneOpen ? 1.0f : 0.6f), hitTune);
     }
 
@@ -594,7 +594,14 @@ void AirwindowsMeter::takeHold(int slot)
         }
         for (float v : soft) {const auto q = (juce::uint8)juce::roundToInt(255.0f*v/most); all.append(&q, 1);}
     }
-    Hold& h = holds[(size_t)slot]; h.data = "4:" + juce::Base64::toBase64(all.getData(), all.getSize()); h.shown = true; if (h.name.isEmpty()) h.name = "hold " + juce::String(slot + 1);
+    { //and in 3D
+        constexpr int b = blobSize; std::vector<float> v((size_t)(b*b*b), 0.0f), w; MapDot f, d; auto at = [](float x) {return juce::jlimit(0, b - 1, (int)(x*(float)b));};
+        for (int c = r.from; c < r.to; ++c) for (int ch = 0; ch < 2; ++ch) if (mapDot(mapLog[(size_t)c], ch, 0, f) && mapDot(mapLog[(size_t)c], ch, 1, d) && f.tall > 0.0f) v[(size_t)((at(d.x)*b + at(f.tall/blobTall))*b + at((f.pitch - pitchLow)/(pitchMost - pitchLow)))] += 1.0f;
+        for (int step : {1, b, b*b}) {w.assign(v.size(), 0.0f); for (int i = 0; i < b*b*b; ++i) {const int here = i/step%b; for (int k = -3; k <= 3; ++k) if (here + k >= 0 && here + k < b) w[(size_t)i] += v[(size_t)(i + k*step)]*std::exp(-(float)(k*k)/1.4f);} v.swap(w);} //softened in each direction
+        const float most = greater(*std::max_element(v.begin(), v.end()), 1.0e-6f); for (float x : v) {const auto q = (juce::uint8)juce::roundToInt(255.0f*x/most); all.append(&q, 1);}
+    }
+    juce::MemoryBlock small; {juce::MemoryOutputStream out(small, false); juce::GZIPCompressorOutputStream zip(out, 9); zip.write(all.getData(), all.getSize()); zip.flush();} //(mostly empty space, so it packs well)
+    Hold& h = holds[(size_t)slot]; h.data = "5:" + juce::Base64::toBase64(small.getData(), small.getSize()); h.shown = true; if (h.name.isEmpty()) h.name = "hold " + juce::String(slot + 1);
     if (!shapeHold(h)) h = Hold(); writeHolds();
     if (h.used() && !part) startAgain(); //so the next hold holds only what is played next
 }
@@ -658,8 +665,10 @@ static juce::Path outline(const juce::uint8* p, int n, float over, juce::Point<f
 
 bool AirwindowsMeter::shapeHold(Hold& h)
 {
-    const bool older = h.data.startsWith("2:"), three = h.data.startsWith("4:"); const int many = three ? maps : 2; /*(3 = from meterDARK, or before the third map: nothing to show there)*/ const int n = older ? 40 : holdSize; h.range = older ? topUsual : holdTall; juce::MemoryOutputStream bytes; //(2 = the first build with holds: coarser, and only as high as the map was)
-    if ((!older && !three && !h.data.startsWith("3:")) || !juce::Base64::convertFromBase64(bytes, h.data.substring(2)) || (int)bytes.getDataSize() != many*n*n) return false;
+    const bool older = h.data.startsWith("2:"), solid = h.data.startsWith("5:"), three = solid || h.data.startsWith("4:"); const int many = three ? maps : 2; /*(3 = from meterDARK, or before the third map: nothing to show there)*/ const int n = older ? 40 : holdSize; h.range = older ? topUsual : holdTall; juce::MemoryOutputStream bytes; //(2 = the first build with holds: coarser, and only as high as the map was)
+    if ((!older && !three && !h.data.startsWith("3:")) || !juce::Base64::convertFromBase64(bytes, h.data.substring(2))) return false;
+    if (solid) {juce::MemoryInputStream in(bytes.getMemoryBlock(), true); juce::GZIPDecompressorInputStream zip(in); bytes.reset(); juce::HeapBlock<char> part(65536); for (int got; (got = zip.read(part, 65536)) > 0 && bytes.getDataSize() < 200000;) bytes.write(part, (size_t)got);} //(5 = packed, with the 3D shape after the three flat ones)
+    if ((int)bytes.getDataSize() != many*n*n + (solid ? blobSize*blobSize*blobSize : 0)) return false;
     bool any = false; for (int m = many; m < maps; ++m) h.shape[m] = h.core[m] = juce::Path();
     for (int m = 0; m < many; ++m) {
         const auto* p = static_cast<const juce::uint8*>(bytes.getData()) + m*n*n; h.shape[m] = h.core[m] = juce::Path();
@@ -668,7 +677,7 @@ bool AirwindowsMeter::shapeHold(Hold& h)
         for (int v : order) {sum += (float)v; if (sum < total*0.9f) most = greater(v, 1.0f); if (sum < total*0.6f) dense = greater(v, 1.0f);}
         h.shape[m] = outline(p, n, most, &h.tip[m]); h.core[m] = outline(p, n, dense, nullptr); any = any || !h.shape[m].isEmpty();
     }
-    return any;
+    h.blob.clear(); if (any && three) {const auto* p = static_cast<const juce::uint8*>(bytes.getData()); shapeBlob(h, p, solid ? p + many*n*n : nullptr);} return any;
 }
 
 //The row under the balance bar. A click on an empty place holds everything since the last hold or double-click and starts the meter again, on a filled one shows or hides it; the right button has the rest.
@@ -1043,7 +1052,7 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
     if (id == hitLive) {backToLive(); return;}
     if (id == hitPunch && !twice) {focusGrab = 4; focusFrom = event.position.x; focusWas = {}; pressPause = true; return;} //a click pauses, a drag marks a part
     if (id == hitTurn && !twice) {focusGrab = 5; turnFrom[0] = look.yaw; turnFrom[1] = look.pitch; pressPause = true; return;} //a click pauses, a drag turns
-    if (id == hitStraight) {look.yaw = 45.0f; look.pitch = 24.0f; repaint(); return;}
+    if (id == hitStraight) {look.yaw = CubeLook().yaw; look.pitch = CubeLook().pitch; repaint(); return;}
     if (id == hitLines || id == hitRed) {look.show ^= id == hitLines ? 1 : 2; repaint(); return;}
     if (id >= hitSwap && id < hitSwap + 4) {const int which = id - hitSwap; look.main = look.main == which ? 0 : which; repaint(); return;}
     if (id >= hitTimeline && id <= hitCubeView) {viewMode = id - hitTimeline; repaint(); return;}
@@ -1066,7 +1075,7 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
         else {trimDragging = 5; hzGrabbed = pitchLow + ((float)event.x - hzLeft[hzOn])/hzWide[hzOn]*(pitchTop - pitchLow);}
         return;
     }
-    if (id == hitTrail) {if (twice) {trail = trailUsual; focusLen = 0; repaint();} else {trimDragging = 4; trimDragStart = (float)trail;} return;}
+    if (id == hitTrail) {if (twice) {trail = trailUsual; look.len = 0; repaint();} else {trimDragging = 4; trimDragStart = (float)trail;} return;}
     if (id == hitOver) {if (twice) {overDb = 0.0f; measureHighs(); repaint();} else {trimDragging = 3; trimDragStart = overDb;} return;}
     if (id == hitTrimPeak || id == hitTrimSlew) {
         float& trim = id == hitTrimPeak ? peakTrimDb : slewTrimDb;
@@ -1115,7 +1124,7 @@ void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
     } else if (trimDragging == 5) { //the place you hold stays under the mouse: pull left and the highs come in
         const float at = juce::jmax(0.05f, ((float)event.x - hzLeft[hzOn])/hzWide[hzOn]), v = juce::jlimit(100.0f, pitchMost, pitchLow + (hzGrabbed - pitchLow)/at); if (v != pitchTop) {pitchTop = v; repaint();}
     } else if (trimDragging == 4) {
-        const int v = juce::jlimit(0, trailSteps - 1, juce::roundToInt(trimDragStart + up/18.0f)); if (v != trail || focusLen != 0) {trail = v; focusLen = 0; repaint();}
+        const int v = juce::jlimit(0, trailSteps - 1, juce::roundToInt(trimDragStart + up/18.0f)); if (v != trail || look.len != 0) {trail = v; look.len = 0; repaint();}
     } else if (trimDragging != 0) {
         float& trim = trimDragging == 1 ? peakTrimDb : slewTrimDb;
         const float v = juce::jlimit(-24.0f, 0.0f, std::round((trimDragStart + up*0.12f)*10.0f)/10.0f); //drag down to pull the picture down and see above the ceiling

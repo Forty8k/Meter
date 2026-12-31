@@ -225,3 +225,6 @@ never merge into `main`, never hand-edit generated files.
 - LIT SECTIONS (`litNow`): while a swing bar is lit its colour also glows round its wall in the cube and runs round its square as a border (foundation green, tone red; Hz v tone has no bar). White lines start switched off: he found them distracting.
 - Over 2500 windows only every 2nd, 3rd... is drawn in the cube.
 - Checked with the harness: 7 ms a picture at 1500 x 821, 13 at 2540 x 1390.
+- HIS DEFAULT VIEW (31 Dec, his video default_view): yaw 45, pitch 40, white lines and red area off (`CubeLook`); "corner view" goes back to it. A project saved before that (four values in `awm_cube`) takes it over too.
+- The focus keeps its length when it goes back to live, through a restart and in the project (`look.len`; a double-click on the "dots" marker = as long as the dots stay).
+- HOLDS IN 3D (`shapeBlob`, `paintBlobs`): hold data "5:" = packed: the three flat shapes and a 24 x 24 x 24 grid (Hz, height to about +3 dB, tone). In the cube each hold is an outline worked out for the angle you look from, with thin rings through it along the Hz scale; turned straight to a side it gives way to the flat shape on that wall. A "4:" hold (before this) gets its 3D shape from where its three flat ones overlap, which can include space that was never used; "3:" has none.
