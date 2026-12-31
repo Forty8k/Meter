@@ -65,11 +65,10 @@ void AirwindowsMeter::focusDrag(float x)
     if (parked() || focusLen > 0) hoverWin = -1; repaint();
 }
 
-//What a swing bar reads over the focus: the average of its history there
+//What a swing bar reads over the focus: the average of what it read then (kept with each window, so it still holds when the music has written over that part of punch)
 float AirwindowsMeter::readingNow(int k) const
 {
-    const Range r = shown(); double sum = 0.0; int n = 0; for (int i = juce::jmax(r.from, (int)mapLog.size() - columns() + 1); i < r.to; ++i) if (const int c = colOf(i); c >= 0) {sum += readHist[k][(size_t)c]; ++n;}
-    return n > 0 ? (float)(sum/n) : hintUpperAvg[k];
+    const Range r = shown(); double sum = 0.0; for (int i = r.from; i < r.to; ++i) sum += mapLog[(size_t)i].read[k]; return r.size() > 0 ? (float)(sum/r.size()) : hintUpperAvg[k];
 }
 
 AirwindowsMeter::CubeStats AirwindowsMeter::measureCube(Range r, bool withLine) const

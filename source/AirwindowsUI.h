@@ -226,7 +226,7 @@ struct AirwindowsMeter : public juce::Component
     float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
     struct MapDot {float x, y, over, pitch, tall;}; //x and y 0-1 (y up), over = dB past full scale (detail), pitch = foundation's position and tall = the height, not cut off at the edges
     //every window since the start (or the last double-click), so the dots can stay longer than the timeline is wide
-    struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far from full scale Chris's line for highs is at that moment, in dB, as if the music were at full level (so a quiet mix reads the same)*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
+    struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far from full scale Chris's line for highs is at that moment, in dB, as if the music were at full level (so a quiet mix reads the same)*/ float read[3]; /*what the three swing bars read then*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
     //HOW LONG THE DOTS STAY: 0 = all of them, for good (the "dots" marker: drag up or down, double-click = the usual). In bars while the time scale runs in bars, else seconds: 4 bars at 120 = 8 s
     static constexpr int trailSteps = 7, trailUsual = 2; static constexpr int trailSec[trailSteps] = {2, 4, 8, 15, 30, 60, 0}, trailBar[trailSteps] = {1, 2, 4, 8, 16, 32, 0}; double barStep = 0.0, barLast = -1.0; /*bars in one window, from the host*/ int trail = trailUsual;
     bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
@@ -461,7 +461,7 @@ struct AirwindowsMeter : public juce::Component
         scoreColumn(dataPosition); //the window that just finished is scored here, not while painting
         const auto c = dataPosition;
         if (mapLog.size() >= mapLogMost) {const size_t gone = mapLogMost/4; mapLog.erase(mapLog.begin(), mapLog.begin() + (std::ptrdiff_t)gone); mapGone += (juce::int64)gone; for (auto& m : mapLayer) m.drawn -= std::min(m.drawn, gone);} //(what the picture holds stays)
-        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c], 40.0f*std::log10(1.0f/juce::jmax(0.1f, dataG[c]) + 1.025f*std::sqrt(juce::jmax(0.0f, dataBRL[c], dataBRR[c]))), (float)timeSec[c]}); measureHighs(); {const CubeStats s = measureCube({juce::jmax(0, (int)mapLog.size() - 94), (int)mapLog.size()}, false); stripTone[c] = s.tone; stripBox[c] = s.ok ? s.volume : -1.0f;} //(slew height 200 is full scale; the RMS line stands 205 x its square root above that)
+        mapLog.push_back({{dataPL[c], dataPR[c]}, {dataSL[c], dataSR[c]}, {dataZL[c], dataZR[c]}, dataG[c], 40.0f*std::log10(1.0f/juce::jmax(0.1f, dataG[c]) + 1.025f*std::sqrt(juce::jmax(0.0f, dataBRL[c], dataBRR[c]))), (float)timeSec[c], {readHist[0][c], readHist[1][c], readHist[2][c]}}); measureHighs(); {const CubeStats s = measureCube({juce::jmax(0, (int)mapLog.size() - 94), (int)mapLog.size()}, false); stripTone[c] = s.tone; stripBox[c] = s.ok ? s.volume : -1.0f;} //(slew height 200 is full scale; the RMS line stands 205 x its square root above that)
         dataPosition++;
         if (dataPosition >= (unsigned long)columns()) dataPosition = 0;
     }
