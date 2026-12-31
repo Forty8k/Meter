@@ -505,3 +505,8 @@ in the plugin, if ever exported, DO count for the `*`.
 - Within 1 LU (281 pairs): red area 53.5 +-6.9, red_2s 52.4 +-7.1. In a paired model with LUFS red area keeps a little (z 2.3), red_2s not (z 1.2). So red mostly says "the fullest, most forward song of the album".
 - LOCK (red_2s under 10%): 1.2% of hits, 4.6% of their album mates (gap 3.4 points, 1.4 to 5.6), 12.5% of the never charted. CLAMP: over 30 s past Chris's line 5.3% of hits, 5.0% of album mates: nothing.
 - Not done: the hit target itself on these pairs (needs hit-target.csv with the album tracks in it).
+
+## The hit target on hits against their own album's tracks, 31 Dec 2026: IT HOLDS
+- 246 hits, 738 album tracks by the same artists (hit-target.csv with all 7,043 songs): the hit has the better number in 66.2% +-4.4 (every artist counts once); 60.2 +-6.7 within 1 LU; 66.4 on artists kept aside when the weights were chosen; 66 to 67% in every era, 64 to 65 in rock, electronic, soul / funk, pop, 79 +-19 in hip hop (14 artists). Middle number 23 against 28; inside 33: 82% against 68%. Best of four (hit + 3) 40%, luck gives 25%. The zones come from all 1,064 hits, these included, so slightly flattered.
+- What sets the album tracks apart most: weak beat furthest off in 14% against 6% of the hits.
+- His key as a cap (number no better than 40 under 10% of `red_2s`): 66.2 stays 66.2, it touches 7 of 738 album tracks. Red AMOUNT on top: 69.8 +-4.5, but with LUFS in it is not separate (z 1.3), so it would mostly pay for loudness. NOT BUILT, his words: no clear gain, no need for further builds, it is working well.
