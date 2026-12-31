@@ -10,8 +10,8 @@
 
 namespace mdark { namespace hits {
 
-static const char* const kColumns[mdhit::kReadings] = {"foundation", "punch", "detail", "swing", "build", "beat", "top"};
-static juce::String readingsKey() { return "2:" + juce::String(tunableVersionId()); }   // goes up when the measuring changes: everything is then measured again
+static const char* const kColumns[mdhit::kReadings] = {"foundation", "punch", "detail", "swing", "build", "beat", "top", "blob"};
+static juce::String readingsKey() { return "3:" + juce::String(tunableVersionId()); }   // goes up when the measuring changes: everything is then measured again
 
 HitReadings loadHitReadings(const Library& lib)
 {
@@ -73,7 +73,7 @@ juce::File meterHitFile() { return juce::File::getSpecialLocation(juce::File::us
 bool sendHitsToMeter(const HitResult& r, const juce::File& to)
 {
     if ((int)r.songs.size() < mdhit::kFewHits) return false; //its own target is the better one
-    juce::String s = "meterDARK hit target 2\nyear,genre,foundation,punch,detail,swing,build,beat,top\n";
+    juce::String s = "meterDARK hit target 2\nyear,genre,foundation,punch,detail,swing,build,beat,top,blob\n";
     for (auto& x : r.songs) { s << x.year << "," << juce::String::fromUTF8(mdhit::genreGroup(x.genre).c_str()).removeCharacters(",\"\r\n"); for (double v : x.r.v) s << "," << juce::String(v, 6); s << "\n"; }
     to.getParentDirectory().createDirectory(); return to.existsAsFile() && to.loadFileAsString() == s ? true : to.replaceWithText(s);
 }
@@ -93,7 +93,7 @@ int hitTargetTest()
         }
         check(worst < 1.0e-6, "the target reads foundation, punch and detail exactly as the swing bars do (difference " + juce::String(worst, 9) + ")");
     }
-    std::vector<mdhit::Song> songs; auto song = [&](int year, const char* genre, double f, double p, double d) { mdhit::Song s; s.year = year; s.genre = genre; const double v[mdhit::kReadings] = {f, p, d, 0.13 + 0.5*f + 0.6*d + 0.05*nd(rng), 0.37 + 0.03*nd(rng), 0.31 + 0.09*nd(rng), std::min(-1.0, -1.6 + 0.8*nd(rng))}; for (int k = 0; k < mdhit::kReadings; ++k) s.r.v[k] = v[k]; s.r.seconds = 200; s.r.ok = true; return s; };
+    std::vector<mdhit::Song> songs; auto song = [&](int year, const char* genre, double f, double p, double d) { mdhit::Song s; s.year = year; s.genre = genre; const double v[mdhit::kReadings] = {f, p, d, 0.13 + 0.5*f + 0.6*d + 0.05*nd(rng), 0.37 + 0.03*nd(rng), 0.31 + 0.09*nd(rng), std::min(-1.0, -1.6 + 0.8*nd(rng)), nd(rng)}; for (int k = 0; k < mdhit::kReadings; ++k) s.r.v[k] = v[k]; s.r.seconds = 200; s.r.ok = true; return s; };
     for (int i = 0; i < 400; ++i) songs.push_back(song(1960 + i % 60, "Rock", 0.24 + 0.03*nd(rng), 0.74 + 0.06*nd(rng), 0.5 + 0.08*nd(rng)));
     for (int i = 0; i < 60; ++i) songs.push_back(song(1990 + i % 30, i % 2 ? "Hip hop" : "Hip Hop, Pop", 0.42 + 0.05*nd(rng), 0.62 + 0.06*nd(rng), 0.5 + 0.08*nd(rng)));
     for (int i = 0; i < 9; ++i) songs.push_back(song(1990 + i, "Polka", 0.9, 0.1, 0.9));
@@ -103,13 +103,14 @@ int hitTargetTest()
     { const auto hip = mdhit::fit(songs, 0, 0, "hip hop"), late = mdhit::fit(songs, 1990, 2005, "hip hop"); const auto g = mdhit::genresOf(songs); auto in = [&](const mdhit::Target& x, const char* name) { int a = 0, n = 0; for (auto& s : songs) if (mdhit::genreGroup(s.genre) == name) {++n; a += mdhit::grade(x, s.r).number <= 33;} return (double)a/n; };
       check(hip.hits == 60 && late.hits > 20 && late.hits < 40 && hip.zone[0].low > 0.3 && in(hip, "hip hop") > 0.55 && in(hip, "rock") < 0.45, "a genre by itself (hip hop " + juce::String(100*in(hip, "hip hop"), 0) + "% inside, rock " + juce::String(100*in(hip, "rock"), 0) + "%)");
       check(g.size() == 2 && g[0].first == "rock" && g[1].second == 60 && mdhit::fit(songs, 0, 0, "polka").hits == 9 && mdhit::fit(songs, 0, 0, "none").hits == 0, "only genres with enough hits are offered"); }
-    { mdhit::Reading r = songs[0].r; for (int k = 0; k < 3; ++k) r.v[k] = t.zone[k].middle; r.v[3] = t.swing0 + t.swingF*r.v[0] + t.swingD*r.v[2] + t.zone[3].middle; for (int k : {4, 5, 6}) r.v[k] = t.zone[k].middle; const auto usual = mdhit::grade(t, r); check(usual.number > 1 && usual.number < 33 && usual.word() == "inside", "the middle of everything is inside (" + juce::String(usual.number) + ")"); r.v[3] += 0.1; r.v[5] = t.zone[5].high;
+    { mdhit::Reading r = songs[0].r; for (int k = 0; k < 3; ++k) r.v[k] = t.zone[k].middle; r.v[3] = t.swing0 + t.swingF*r.v[0] + t.swingD*r.v[2] + t.zone[3].middle; for (int k : {4, 5, 6, 7}) r.v[k] = t.zone[k].middle; const auto usual = mdhit::grade(t, r); check(usual.number > 1 && usual.number < 33 && usual.word() == "inside", "the middle of everything is inside (" + juce::String(usual.number) + ")"); r.v[3] += 0.1; r.v[5] = t.zone[5].high;
       check(mdhit::grade(t, r).number == 1 && mdhit::grade(t, r).word() == "inside", "balanced, and moving like the liveliest hits, is a 1");
       auto w = r; w.v[0] = t.zone[0].high + 0.05; check(mdhit::grade(t, w).word() == "wild" && mdhit::grade(t, w).number > 15, "too lively a low end reads wild"); w = r; w.v[2] = t.zone[2].low - 0.05; check(mdhit::grade(t, w).word() == "warm", "too little brightness reads warm");
       w = r; w.v[4] = t.zone[4].high; w.v[3] -= 0.2; w.v[5] = t.zone[5].low; const int late = mdhit::grade(t, w).number; w.seconds = 40; const auto early = mdhit::grade(t, w); check(late > 5 && early.number == 1 && !early.settled, "movement only counts once enough has played (1 -> " + juce::String(late) + ")");
       w = r; w.v[4] = 0; w.v[3] += 1; w.v[5] = 9; check(mdhit::grade(t, w).number == 1, "more movement than the hits costs nothing");
       w = r; w.v[5] = t.zone[5].low - 0.2; check(mdhit::grade(t, w).word() == "weak beat" && mdhit::grade(t, w).number > 33, "no beat reads weak beat"); w = r; w.v[6] = t.zone[6].low - 3; w.v[5] = t.zone[5].middle; check(mdhit::grade(t, w).word() == "spiky", "a few peaks that stick out read spiky");
-      w = r; w.v[5] = t.zone[5].middle; auto limited = w; limited.v[6] = -1.0; w.v[6] = t.zone[6].middle; check(mdhit::grade(t, w).number == mdhit::grade(t, limited).number, "limiting harder than the hits earns nothing"); }
+      w = r; w.v[5] = t.zone[5].middle; auto limited = w; limited.v[6] = -1.0; w.v[6] = t.zone[6].middle; check(mdhit::grade(t, w).number == mdhit::grade(t, limited).number, "limiting harder than the hits earns nothing");
+      w = r; w.v[mdhit::kBlob] = t.zone[mdhit::kBlob].low - 1; const auto far = mdhit::grade(t, w); w.v[mdhit::kBlob] = t.zone[mdhit::kBlob].high + 2; check(far.word() == "shape" && far.number > 33 && mdhit::grade(t, w).number == 1, "dots that are not where the hits' are read shape (" + juce::String(far.number) + "), and more than the hits earns nothing"); }
     { const juce::TemporaryFile f(".csv"); HitResult h; h.songs = songs; check(sendHitsToMeter(h, f.getFile()), "the file for meterDARK is written"); juce::StringArray l; l.addLines(f.getFile().loadFileAsString()); std::vector<mdhit::Song> back;
       for (int i = 2; i < l.size(); ++i) { juce::StringArray c; c.addTokens(l[i], ",", ""); if (c.size() < 2 + mdhit::kReadings) continue; mdhit::Song s; s.year = c[0].getIntValue(); s.genre = c[1].toStdString(); for (int k = 0; k < mdhit::kReadings; ++k) s.r.v[k] = c[2 + k].getDoubleValue(); s.r.ok = true; s.r.seconds = 200; back.push_back(s); }
       const auto b = mdhit::fit(back); double worst = std::fabs(b.size - t.size); for (int k = 0; k < mdhit::kReadings; ++k) worst = std::max({worst, std::fabs(b.zone[k].low - t.zone[k].low), std::fabs(b.zone[k].high - t.zone[k].high)}); check(b.hits == t.hits && worst < 1.0e-5, "meterDARK gets the same target from it"); }

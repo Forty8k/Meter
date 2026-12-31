@@ -1,5 +1,17 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## THE BLOB IS IN THE HIT TARGET (31 Dec 2026, Opus 5.6). Analyser and meterDARK 3D only; the original meterDARK keeps the old number until he has tried it
+- He sent the new files; the blob won over the cube, so the cube step was skipped, as he had decided. HitTarget.h and the GENERATED HitBlob.h are identical in `analyser/src/` and in `source/` of branch meterdark-3d. Branch meterdark still has the HitTarget.h of 30 Dec: when he says yes, copy both files there.
+- What is used: the FLAT blob (Hz x tone: whole song 10 x 12, shape of 4 s and 16 s stretches 9 x 9 each, 282 weights). Level is added up on purpose: with level in it a limiter moves the blob (LUFS .53 against .31) and it is no better (73.5 against 74.4 with the grade).
+- Weights: `analyser/tools/make_hit_blob.py rules-songs.csv blob-songs.csv HitBlob.h` (logistic within five-year blocks, ONE HALF of the artists; hits it learnt from and hits it did not score the same, so the library's own hits do not look too good).
+- In the grade: reading 8, `kBlob`, its own zone from the chosen hits; only falling short of their middle costs (0-3), kBlobPart 1.8 inside wholeOff, joins in with movement at 60-150 s. Word when it is what is furthest off: "shape". Built-in size .5024.
+- Hits v never charted, artists kept aside (old / cube / blob): 66.5 / 71.7 / 74.4; same genre 63.2 / 69.3 / 73.3; same loudness 62.5 / 67.0 / 71.5; genre and loudness 60.9 / 67.8 / 73.1. Blob minus old +7.9 (3.7 to 12.4), minus cube +2.8 (0.6 to 5.4). Halves swapped 72.5. Weight and form were chosen while looking at the kept-aside half, so say "about 73".
+- No harm: long v short chart run 64.3 (was 64.0), Chart score 62.6 (62.1), own album's tracks 65.1 +-4.5 (66.2). The blob adds NOTHING within an album: it says "sounds like charting records", not "the best track of this album".
+- Best for electronic (61 to 80%) and 1950-70 and 2000 on; hip hop within the error (60.9 to 58.5 +-18).
+- Teen Spirit: 13. Limited 9 dB harder: blob .50 to .59, number 30 (squashed). 12 dB quieter: blob the same. Treble +-6 dB both cost. Steady from 45 s.
+- Mistake to avoid: his 738 album tracks have NO YEAR in rules-songs.csv, so anything corrected per era gives nonsense there (2%).
+- Files: hit-readings.csv key "3:" (all measured once more by itself); hit-target.csv for meterDARK stays version 2 with an eighth number the old meterDARK skips; meterDARK 3D needs a file from this Analyser, else it uses the built-in target.
+
 ## THE BLOB in the Analyser (31 Dec 2026, his question: is the blob a better tool than the box, and should the cube step be skipped for it)
 - `src/BlobShape.h/.cpp`. The space a song's dots fill, kept as it is: the whole song as a 10 x 8 x 12 grid (Hz, level under its loud moments, tone), the shape of a 4 s and a 16 s stretch round its own middle (9 x 9 x 9 each), and numbers for 2 to 32 s: space filled, space shared with the next stretch and with any other.
 - "Chris's rules" measures it with the rest, learns on half of the artists which places are more the hits' than the never charted songs' (same five years), checks on the other half (last row in the panel, end of rules-result.txt), and writes blob-songs.csv (about 13 MB for his library; grids = roots 0-255, zlib, base64: `unpackBlob`).
