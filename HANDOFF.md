@@ -477,3 +477,12 @@ in the plugin, if ever exported, DO count for the `*`.
 ## To measure with the next Analyser build (30 Dec 2026, he said: bear it in mind, no build yet)
 - Do quieter moments in hits lean brighter or warmer than their loud ones? Add to the "Chris's rules" test, per song: the slope of tone (slew dot over peak dot, in dB) against level (level-matched peak, in dB), and the median tone in a few level bands. Compare hits by genre and decade.
 - Why: he asked whether warm / balanced / bright (areas and colours) on meterDARK's detail map should curve like the highs line. Kept straight for now: tone is relative to the moment's own loudness, so it does not change with level; the curve is an absolute amount of highs. Only a consistent lean in the hits would justify leaning the areas.
+
+## Idea to test: red area as a key, yellow as a clamp (31 Dec 2026, his idea, NOT approved to build)
+- His idea: a song that never reaches the red area of detail (highs past full scale, under the hits' line) cannot get the top grades; reaching it persistently (perhaps by shape, as in foundation) grades well; long stretches past the yellow line push the grade down again.
+- Checked on rules-songs.csv, each song placed among the hits within 5 years of it (`in_band` = red, `past_limit` = Chris's line, not the moved one):
+  - KEY, some support: below the red that 19 in 20 hits have: 5% of the big hits, 9% of the smaller hits, 20% of the never charted. Mostly loudness (red v LUFS .81): as a yes/no at the 10% mark it wins .54 at the same loudness, .51 for big v small hits. Exceptions are ballads and quiet masters (My Heart Will Go On has none).
+  - CLAMP, no support: above the level only 1 in 10 hits pass: 10% of big hits, 6% of smaller, 11% of never charted. Keep it as a mix warning, not from the hits.
+  - Both on top of the hit target: hits v never .633 to .645 (same genre and years), big v small .605 to .600, same artist .717 to .69: nothing outside the error.
+  - Persistence not measured yet for the red AREA. `red_even` (red DOTS spread evenly over the song, not the same thing) .64 for hits v never, .63 at the same loudness: worth a proper look.
+- To measure next: per song, level-matched, the share of 2 s and 8 s stretches that reach the red area, longest gap without it, longest stretch past the line. The red area on the map is at real level while the hits' line is level-matched: a key would need both level-matched, or a mix with headroom could never open the lock.
