@@ -498,3 +498,10 @@ in the plugin, if ever exported, DO count for the `*`.
 - CLAMP, not supported: stretches over 30 s past Chris's line: 8% of hits, 14% never, 4% smaller hits; no difference within the same years and genre. Billie Jean is past it nearly the whole song (283 s). Leave it as a mix hint.
 - LEAN: hits get 2.6 dB WARMER for every 10 dB quieter (never charted 2.3; 2.2 in the 60s, 4.6 now), the opposite way from the highs line and small on a map 48 dB wide: warm / balanced / bright stay straight.
 - Album tracks (750): no artist or year in index/user yet, so side = -1. Rough look, as one group against 402 hits by the same pool of artists: red_2s 56% +-3.5 (same at equal loudness), highs 54%. Needs album_tracks_found.csv (written by make_album_tracks_playlist.py) for the paired check by artist; match on title + length_s.
+
+## The fair test: 246 hits against 738 tracks of (mostly) their own album, 31 Dec 2026
+- All 750 album tracks matched to artist through album_tracks_found.csv (title + length_s; `/tmp/a7.py`, not kept). Same album name for 199 artists, and those give the same results as the rest, so it is not the mastering.
+- Hit wins on: red area amount 63.4% +-4.6, `red_2s` 58.4 +-4.8, `red_8s` 58.8 +-4.0, red_swing 62.1, LUFS 62.7 +-4.7 (the hit is about 0.6 LU louder than its album mates), highs (margin_p99_matched) 59.6. Punch dots LESS evenly spread (even_peak 40.0), length 56.4 (longer). Tempo, tonal centre, cloud size, blue: nothing.
+- Within 1 LU (281 pairs): red area 53.5 +-6.9, red_2s 52.4 +-7.1. In a paired model with LUFS red area keeps a little (z 2.3), red_2s not (z 1.2). So red mostly says "the fullest, most forward song of the album".
+- LOCK (red_2s under 10%): 1.2% of hits, 4.6% of their album mates (gap 3.4 points, 1.4 to 5.6), 12.5% of the never charted. CLAMP: over 30 s past Chris's line 5.3% of hits, 5.0% of album mates: nothing.
+- Not done: the hit target itself on these pairs (needs hit-target.csv with the album tracks in it).
