@@ -56,7 +56,7 @@ add_subdirectory(modules/clap-juce-extensions EXCLUDE_FROM_ALL)
 juce_add_plugin("${PROJECT_NAME}"
     # Icons for the standalone app
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon.png"
-    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon-small.png" # the taskbar and the title bar: bolder, without the dots
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon-small.png" # the taskbar and the title bar: the same with bolder edges
 
     # Change me!
     COMPANY_NAME "${COMPANY_NAME}"
