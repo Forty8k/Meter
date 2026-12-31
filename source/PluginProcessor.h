@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "chris/Current.h"
 #include "Resampler.h"
+#include "CubeLook.h"
 #include <array>
 #include <atomic>
 //meterDARK's tune settings: 0-11 the hint and Detail controls, 12 = "grade" (1 = the Detail decay and fill gate also change the grade and tone colours),
@@ -162,7 +163,7 @@ public:
     int hitBars = 7, userHitBars = 7; std::atomic<int> restores{0}; //which swing bars still have their factory limits (bit 0 foundation, 1 punch, 2 detail): those follow the years. restores: goes up when the host loads a project
     juce::int64 labApplied = 0, userLabApplied = 0; //which hintLAB export the tune settings already include (its stamp), so a newer export is taken over once and your own later changes stay
     int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
-    int viewMode = 3, mapFolded = 0, userMode = 3, userMapFolded = 0; float mapOverDb = 0.0f, userOverDb = 0.0f; int mapTrail = 2, userTrail = 2; float mapHz = 150.0f, userHz = 150.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
+    int viewMode = 4, mapFolded = 0, userMode = 4, userMapFolded = 0; float mapOverDb = 0.0f, userOverDb = 0.0f; int mapTrail = 2, userTrail = 2; float mapHz = 201.0f, userHz = 201.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; CubeLook cube, userCube; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
     //THE TIME SCALE: where the host was at the end of each finished window. A small ring the display reads by window number (never waits, never blocks the audio).
     struct TimeStamp {std::atomic<double> bar{-1.0}, sec{-1.0};};
     std::array<TimeStamp, 512> stamps; std::atomic<juce::int64> windowsDone{0};

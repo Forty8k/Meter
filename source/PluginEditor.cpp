@@ -24,7 +24,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //pick up the slew trim saved with the project
     meter.labApplied = stateLabSeen = processorRef.labApplied;
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
-    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
+    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.look = lastCubeSeen = processorRef.cube; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHolds(); meter.onHoldName = [this](int i) { nameHold(i); }; meter.onHoldMenu = [this](int i) { holdMenu(i); }; meter.onHoldClear = [this] { clearHolds(); };
     meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; meter.hitGenreName = lastHitGenreSeen = processorRef.hitGenre; restoresSeen = processorRef.restores.load();
     meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
@@ -300,7 +300,7 @@ void PluginEditor::nameHold(int slot)
 
 void PluginEditor::holdMenu(int slot)
 {
-    juce::PopupMenu m, names; addHoldNames(names); m.addSectionHeader(meter.holds[(size_t)slot].name); m.addSubMenu("Rename", names); m.addItem(1, "Hold again (everything since the last hold or double-click)", meter.canHold()); m.addSeparator(); m.addItem(2, "Clear");
+    juce::PopupMenu m, names; addHoldNames(names); m.addSectionHeader(meter.holds[(size_t)slot].name); m.addSubMenu("Rename", names); m.addItem(1, meter.parked() ? "Hold again (the part in the focus window)" : "Hold again (everything since the last hold or double-click)", meter.canHold()); m.addSeparator(); m.addItem(2, "Clear");
     juce::Component::SafePointer<PluginEditor> sp(this);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&meter).withMousePosition(), [sp, slot](int id) {
         if (sp == nullptr) return;
@@ -419,7 +419,7 @@ void PluginEditor::idle()
     else if (meter.labApplied != stateLabSeen) processorRef.labApplied = stateLabSeen = meter.labApplied;
     auto keepView = [this](auto& shown, auto& saved, auto& seen) {if (shown != seen) {saved = seen = shown; return false;} if (saved == seen) return false; shown = seen = saved; meter.repaint(); return true;}; //true = a project was loaded
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
-    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
+    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.look, processorRef.cube, lastCubeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
     if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHolds();
     {
         const int restores = processorRef.restores.load(); const bool restored = restores != restoresSeen; restoresSeen = restores;
