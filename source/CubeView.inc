@@ -241,19 +241,19 @@ void AirwindowsMeter::paintCube(juce::Graphics& g, const Layout& l)
 //Turned straight to a side it gives way to the hold's flat shape on that wall, so the cube then says the same as the square.
 void AirwindowsMeter::paintBlobs(juce::Graphics& g, float strength, float fs, bool names)
 {
-    if (strength < 0.02f) return; constexpr int n = blobSize, m = 128; constexpr float reach = 0.92f; std::vector<juce::Rectangle<float>> taken;
+    if (strength < 0.02f) return; constexpr int n = blobSize, m = 96; constexpr float reach = 0.92f; std::vector<juce::Rectangle<float>> taken;
     for (int i = 0; i < holdMost; ++i) if (Hold& h = holds[(size_t)i]; h.used() && h.shown && !h.blob.empty()) {
         auto X = [&](float a) {return (a*(pitchMost - pitchLow))/(pitchTop - pitchLow);}; auto Y = [&](float b) {return (b*blobTall - mapBottom)/(mapTop - mapBottom);}; const juce::Colour c = kHold[i];
         const std::array<float, 5> made{look.yaw, look.pitch, pitchTop, mapTop, mapBottom};
         if (h.blobMade != made || !h.blobImage.isValid()) {
             h.blobMade = made; std::vector<float> flat((size_t)(m*m), 0.0f); constexpr float soft = 0.034f, step = 2.0f*reach/(float)m; const int wide = (int)std::ceil(2.6f*soft/step);
             for (int z = 0; z < n; ++z) for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
-                const float v = (float)h.blob[(size_t)((z*n + y)*n + x)]; if (v < h.blobOver*0.5f) continue; const float px = X(((float)x + 0.5f)/n), py = Y(((float)y + 0.5f)/n); if (px > 1.02f || py > 1.02f || py < -0.02f) continue;
-                const float a = px - 0.5f, b = py - 0.5f, d = ((float)z + 0.5f)/n - 0.5f, sx = (a*cam.ca + d*cam.sa + reach)/step - 0.5f, sy = (reach - b*cam.cb - (d*cam.ca - a*cam.sa)*cam.sb)/step - 0.5f, k = std::sqrt(v/255.0f); //(the root: so its thin parts still show)
+                const float v = (float)h.blob[(size_t)((z*n + y)*n + x)]; if (v < 5.0f) continue; const float px = X(((float)x + 0.5f)/n), py = Y(((float)y + 0.5f)/n); if (px > 1.02f || py > 1.02f || py < -0.02f) continue;
+                const float a = px - 0.5f, b = py - 0.5f, d = ((float)z + 0.5f)/n - 0.5f, sx = (a*cam.ca + d*cam.sa + reach)/step - 0.5f, sy = (reach - b*cam.cb - (d*cam.ca - a*cam.sa)*cam.sb)/step - 0.5f, k = v/255.0f;
                 for (int q = juce::jmax(0, (int)sy - wide); q <= juce::jmin(m - 1, (int)sy + wide + 1); ++q) for (int p = juce::jmax(0, (int)sx - wide); p <= juce::jmin(m - 1, (int)sx + wide + 1); ++p) flat[(size_t)(q*m + p)] += k*std::exp(-(((float)p - sx)*((float)p - sx) + ((float)q - sy)*((float)q - sy))*step*step/(2.0f*soft*soft));
             }
             const float most = greater(*std::max_element(flat.begin(), flat.end()), 1.0e-6f); h.blobImage = juce::Image(juce::Image::ARGB, m, m, true); h.blobTip = {0.5f, 0.5f}; bool top = false; juce::Image::BitmapData px(h.blobImage, juce::Image::BitmapData::writeOnly);
-            for (int q = 0; q < m; ++q) for (int p = 0; p < m; ++p) {const float v = flat[(size_t)(q*m + p)]/most, a = juce::jlimit(0.0f, 1.0f, (v - 0.02f)/0.98f); if (a <= 0.0f) continue; if (!top && v > 0.22f) {top = true; h.blobTip = {((float)p + 0.5f)/m, ((float)q + 0.5f)/m};} px.setPixelColour(p, q, c.withAlpha(0.52f*std::pow(a, 0.62f)));}
+            for (int q = 0; q < m; ++q) for (int p = 0; p < m; ++p) {const float v = flat[(size_t)(q*m + p)]/most, a = juce::jlimit(0.0f, 1.0f, (v - 0.012f)/0.988f); if (a <= 0.0f) continue; if (!top && v > 0.12f) {top = true; h.blobTip = {((float)p + 0.5f)/m, ((float)q + 0.5f)/m};} px.setPixelColour(p, q, c.withAlpha(0.80f*std::pow(a, 0.80f)));}
         }
         const juce::Rectangle<float> onto(cam.mx - reach*cam.s, cam.my - reach*cam.s, 2.0f*reach*cam.s, 2.0f*reach*cam.s);
         if (!names) {juce::Graphics::ScopedSaveState keep(g); g.setImageResamplingQuality(juce::Graphics::highResamplingQuality); g.setOpacity(strength); g.drawImage(h.blobImage, onto); continue;}
