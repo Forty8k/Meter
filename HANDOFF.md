@@ -1,5 +1,13 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## THE GRADE IS A RANKING NOW (31 Dec 2026 evening, his go). Analyser and meterDARK 3D; the original meterDARK still has the old scale
+- He noticed nearly everything read about 20. No bug: distances of seven things added up in quadrature bunch in the middle, a typical hit started at 14, nobody reached 1, one fault three edges out read 32.
+- Now: number = how many out of 100 hits are closer to the target (Ranks in HitTarget.h; past the 98% point it goes on in step with the distance, up to about 180). kEdge 70. The first minute (balance only) has its own ranking, so a typical hit reads 50 at any time.
+- kFault 3: what the worst of foundation, punch and tone is past its edge is added once more. Cost, kept aside, in the app: never charted 73.1 to 72.4, same genre 72.0 to 70.9, genre and loudness 72.4 to 71.9, long v short 65.4 to 64.0, own album 66.2 to 64.7. He said half a point is worth it.
+- 15 to 25 now holds 7% of all songs (was 30%). Teen Spirit 13; limited 3 / 6 / 9 dB harder 35 / 60 / 75 (was 30 at 9 dB). On target: 71% of hits, 48% of never charted.
+- "inside" is "on target". Scale in 3D is even (1 10 25 50 70 85 100). Old numbers: 12 = 10, 17 = 23, 20 = 33, 25 = 50, 33 = 68, 40 = 82, 50 = 92 (about).
+- THE UNSEEN TEST: only the order of a pair counts, so the ranking changes nothing; kFault does. Report both: with it (the grade as it is) and kFault 0 (as fixed beforehand), HitBlob.h untouched.
+
 ## THE UNSEEN TEST, fixed before the songs are in (31 Dec 2026)
 - Playlist "New test" (make_new_test_playlist.py + new-test-data.json, made in chat, not in the repo; he runs it): up to 200 pairs, half hip hop. Each a hit (Chart score 85 and up) by an artist the blob never learnt from, with a song of the same few years by a similar artist who never charted and is not in the library. new_test_found.csv says which is which.
 - Decided beforehand: HitBlob.h and kBlobPart stay as pushed today. The question is the share of pairs where the hit has the lower number, all of them and hip hop by itself, against the number without the blob. The songs get no Chart score until that is read, so they are not in the target. Expect about 73%; with 200 pairs +-7, hip hop alone +-10.

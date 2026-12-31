@@ -1099,7 +1099,7 @@ private:
             else if (!r->target.ok()) {line = y.genre.isEmpty() ? "No hits in these years" : "Too few hits in these years"; note = "Choose wider years, or All."; few = true;}
             else {
                 few = r->target.hits < mdhit::kFewHits; line = juce::String(r->target.hits) + " hits" + (few ? "  -  few, so read it loosely" : "");
-                note = "1 = balanced and moving like the best of these hits, 33 = the edge of their zone: " + juce::String(juce::roundToInt(100*r->inside)) + "% are inside (green). Hits = Chart score 85 or more.";
+                note = "How many out of 100 of these hits are closer to the target: 1 = the best, 50 = a typical hit, 100 = further off than nearly all of them. Green = on target (" + juce::String((int)mdhit::kEdge) + " or less). Hits = Chart score 85 or more.";
             }
             if (left > 0) line << "      measuring new tracks: " << left << " to go";
             repaint(); if (fresh) owner->model.refresh();
