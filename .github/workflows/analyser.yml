@@ -66,7 +66,7 @@ jobs:
       - name: End-to-end check (command line on generated tones)
         run: |
           python3 - <<'PY' || python - <<'PY2'
-          import wave, struct, math, random
+          import wave, struct, math, random; random.seed(1) # the same test sounds every time: once in a while new noise fell on the edge between two whole numbers
           def w(name, f, amp, sr=44100, secs=8, noise=0.0):
               with wave.open(name, "wb") as o:
                   o.setnchannels(2); o.setsampwidth(2); o.setframerate(sr)
@@ -87,7 +87,7 @@ jobs:
                   s = int(max(-1, min(1, v))*32767); fr += struct.pack("<hh", s, s)
               o.writeframes(bytes(fr))
           PY
-          import wave, struct, math, random
+          import wave, struct, math, random; random.seed(1) # the same test sounds every time: once in a while new noise fell on the edge between two whole numbers
           def w(name, f, amp, sr=44100, secs=8, noise=0.0):
               with wave.open(name, "wb") as o:
                   o.setnchannels(2); o.setsampwidth(2); o.setframerate(sr)
