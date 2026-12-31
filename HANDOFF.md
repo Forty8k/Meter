@@ -4,6 +4,9 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 31 Dec 2026, evening: THE HIT TARGET IS A RANKING (see HitTarget.h; the figures are in the notes of branch analyser)
+- 1 to 100 = how many out of 100 hits are closer; on target up to 70 (mdhit::kEdge); an even scale in the grade column (Y in MeterView.cpp), and the trend arrow counts points instead of ratios (updateGradeDot). Chris's grade keeps its own scale.
+
 ## 31 Dec 2026: THE BLOB IN THE HIT TARGET (Opus 5.6)
 - HitTarget.h and the generated HitBlob.h are the Analyser's (branch analyser, which holds the research and the generator). NOT the same as in branch meterdark, which keeps the older number until he has tried this one here.
 - Checked on four files: the same number as the Analyser on each (13, 19, 26, 15). One reading takes 0.0004 ms.

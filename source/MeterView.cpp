@@ -427,7 +427,8 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     {
         const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*(0.5f + 1.5f*(float)viewModes), rows = hitMode == 1 ? fs*6.0f : fs*1.9f, top = 2.0f + tabs + rows + arrows + r, markers = fs*1.5f*(float)(1 + (mapView() ? 1 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
         const float end = (float)l.footY - markers - r - arrows;
-        auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
+        const bool aims = hitMode == 1; //the hit target instead of Chris's grade: a click on the name switches. It is a ranking, so its scale is even: 1 to 100, and a little room below for what is further off than any hit
+        auto Y = [&](double q) {return top + (end - top)*(float)(aims ? (q <= 100.0 ? 0.93*greater(q - 1.0, 0.0)/99.0 : 0.93 + 0.07*lesser((q - 100.0)/60.0, 1.0)) : lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0));};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
         for (int m = 0; m < viewModes; ++m) { //which view: time running across, the maps side by side, or the maps over the whole width
             const juce::Rectangle<float> t(gx + fs*0.35f, 2.0f + fs*(0.35f + 1.5f*(float)m), gw - fs*0.7f, fs*1.4f); const bool on = viewMode == m;
@@ -435,7 +436,6 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             text(m == 0 ? "timeline" : m == 1 ? "map" : m == 2 ? "wide map" : m == 3 ? "3 maps" : "cube", t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, on ? juce::Colours::white : kSoft.withAlpha(0.7f), fs*0.85f, on);
             hit((int)gx, (int)t.getY(), (int)gw, (int)(fs*1.5f), hitTimeline + m);
         }
-        const bool aims = hitMode == 1; //the hit target instead of Chris's grade: a click on the name switches
         {
             const juce::Rectangle<float> t(gx + fs*0.35f, 2.0f + tabs + fs*0.35f, gw - fs*0.7f, fs*1.4f); g.setColour(juce::Colour(60, 66, 78)); g.drawRoundedRectangle(t.reduced(0.5f), 3.0f, 1.0f);
             text(aims ? "hit target" : (gradeTuned ? "grade *" : "grade"), t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, aims ? kYellow : juce::Colour(165, 171, 184), fs*0.82f); //* = tuned scoring
@@ -449,15 +449,14 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             text(!some ? "listening" : !hitGrade.settled ? "settling" : juce::String(hitGrade.word()), gx + 2.0f, ry + fs*1.35f, gw - 4.0f, fs*1.4f, juce::Justification::centred, !some || !hitGrade.settled ? kSoft.withAlpha(0.6f) : k < 0 ? juce::Colours::white : k > 2 ? kMovement : kSection[k].brighter(0.35f), fs*0.95f, some && hitGrade.settled);
             g.setColour(juce::Colours::white.withAlpha(0.16f)); g.fillRect(gx + 1.0f, Y(1.0), fs*0.5f, Y(mdhit::kEdge) - Y(1.0)); //the zone most hits are in
         }
-        for (int q : {1, 2, 5, 10, 20, 33, 50, 99}) {
-            if ((q == 33) != aims && (q == 33 || q == 20 || q == 50)) {if (q == 33) continue; if (aims && Y(50) - Y(33) < fs*1.3f) continue;}
+        for (int q : aims ? std::vector<int>{1, 10, 25, 50, 70, 85, 100} : std::vector<int>{1, 2, 5, 10, 20, 50, 99}) {
             g.setColour(juce::Colour(130, 136, 150)); g.fillRect(gx + 1.0f, std::floor(Y(q)), fs*0.5f, 1.0f);
             text(juce::String(q), gx + fs*0.75f, Y(q) - fs*0.7f, fs*2.0f, fs*1.4f, juce::Justification::centredLeft, juce::Colour(140, 146, 160), fs*0.82f);
         }
         const double now = aims ? (double)hitShown() : (double)dataGrade[(size_t)((pos + cols - 1)%cols)]; const float x = gx + gw - r - fs*0.3f, y = now > 0.0 ? Y(now) : end;
         //ONE SHAPE: the ring grows a point towards where the grade is heading; the point is longer the faster it moves, and never quite goes away
         const int needs = aims ? hitGrade.furthest : needsWork; //(the hit target: the section furthest from the hits, thicker the further)
-        const float out = needs < 0 ? 0.0f : aims ? greater(((float)now - 20.0f)*0.4f, 4.0f) : outFor[needs], ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
+        const float out = needs < 0 ? 0.0f : aims ? greater(((float)now - 50.0f)*0.4f, 4.0f) : outFor[needs], ring = fs*(0.16f + 0.42f*lesser(out/20.0f, 1.0f)); //full thickness after 20 seconds
         const juce::Colour rc = now <= 0.0 ? kEdge : (needs > 2 ? kMovement : needs >= 0 ? kSection[needs] : juce::Colours::white);
         juce::Path shape; shape.addEllipse(x - r, y - r, r*2.0f, r*2.0f);
         if (now > 0.0 && gradeDir != 0) {

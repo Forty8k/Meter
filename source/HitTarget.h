@@ -1,4 +1,4 @@
-// THE HIT TARGET: "this moves and balances like a finished hit record". One number, 1 = balanced and moving like the best of the hits, 33 = the edge of their zone, higher = further out.
+// THE HIT TARGET: "this moves and balances like a finished hit record". One number: HOW MANY OUT OF 100 HITS ARE CLOSER TO THE TARGET THAN THIS SONG. 1 = closer than nearly all of them, 50 = a typical hit, 100 = further off than practically any.
 // THE SAME FILE is in meterDARK 3D (source/HitTarget.h) and in the Analyser (analyser/src/HitTarget.h), like HitBlob.h: change both together, so both always give the same number. (The original meterDARK still has the one without the blob.)
 // It does not touch Chris's grade. No JUCE in here.
 //
@@ -10,6 +10,9 @@
 // Only falling short of the middle of the hits costs, nothing is earned past it, and the level is left out of it, so limiting harder does not help. Measured on 1064 hits and 2260 songs that never charted, on the
 // half of the artists kept aside: the number picks the hit in 74% of pairs from the same five years (66% without the blob; the box round the dots, tried first, 72%); long against short chart runs 64%, as before;
 // against tracks of the same album 65%, also as before: there it adds nothing.
+// THE RANKING (31 Dec 2026, his go): the number used to be the distance itself, with 33 at the edge. Three in ten of all songs landed at 15 to 25, a typical hit started at 14, and punch three times past its edge still
+// read 32. As a ranking the hits fill the scale evenly. The order of the songs is the same, so the ranking changes nothing in the figures above. The first minute (balance only) has a ranking of its own.
+// ONE BIG FAULT counts for more than several small ones: what foundation, punch or detail is past its edge is added once more (kFault). That costs about half a point (73.1 to 72.4% in the app), which he found worth it for a mixing tool.
 // Steady loudest moments are also what a limiter makes. So being less steady than most hits costs points, and being steadier earns none.
 #pragma once
 #include "HitBlob.h"
@@ -25,7 +28,8 @@ namespace mdhit {
 
 enum { kFoundation, kPunch, kDetail, kSwing, kBuild, kBeat, kTop, kBlob, kReadings };
 constexpr double kWindowSeconds = 4096.0/96000.0;
-constexpr double kEdge = 33.0;              // the grade at the edge of the zone
+constexpr double kEdge = 70.0;              // up to here a song is on target: 70 out of 100 hits are
+constexpr double kFault = 3.0;              // how much more the biggest fault in the balance counts, once it is past the edge
 constexpr double kSettled = 90.0;           // seconds of music before the grade can be trusted (punch is the slow one)
 constexpr double kMoveFrom = 60.0, kMoveFull = 150.0;   // movement joins in between these
 constexpr int kFewHits = 50;                // fewer hits than this in the chosen years: say so
@@ -131,7 +135,8 @@ private:
         }
     }
     double blobLike() const { // 0 = like the middle of the hits, -1 = their lower edge
-        if (dots < 300) return 0; auto like = [](const double* g, const float* w, int n) { double all = 0, sum = 0; for (int i = 0; i < n; ++i) all += g[i]; if (all <= 0) return 0.0; for (int i = 0; i < n; ++i) sum += w[i]*std::sqrt(g[i]/all); return sum; };
+        if (dots < 300) return 0;
+        auto like = [](const double* g, const float* w, int n) { double all = 0, sum = 0; for (int i = 0; i < n; ++i) all += g[i]; if (all <= 0) return 0.0; for (int i = 0; i < n; ++i) sum += w[i]*std::sqrt(g[i]/all); return sum; };
         return like(whole, kBlobWhole, kHz*kTone) + like(stretch[0].grid, kBlobForm4, kSide*kSide) + like(stretch[1].grid, kBlobForm16, kSide*kSide) - kBlobStart;
     }
     double whole[kHz*kTone] = {}, dots = 0, gainNow = 1; Stretch stretch[2] = {{94, 0, 0, {}, {}, {}}, {375, 0, 0, {}, {}, {}}};
@@ -143,10 +148,21 @@ private:
 struct Song { int year = 0; std::string genre; Reading r; };                // one hit
 struct Zone { double low = 0, middle = 0, high = 0;                         // where most of the hits are
               double at(double x) const { return x < middle ? (x - middle)/std::max(middle - low, 1.0e-9) : (x - middle)/std::max(high - middle, 1.0e-9); } };   // -1 / +1 = the edges
+// The hits' own distances from the target, from the closest to the furthest: what turns a distance into "how many out of 100 hits are closer".
+constexpr int kSteps = 22;
+struct Ranks {
+    double at[kSteps] = {};
+    static double share(int i) { return i == 0 ? 0.0 : i == 1 ? 2.0 : i == kSteps - 1 ? 98.0 : 5.0*(i - 1); }   // 0, 2, 5, 10, 15 ... 95, 98
+    double of(double x) const { // past nearly every hit it goes on in step with the distance, so far-off songs can still be told apart, and a mix that gets better shows it
+        if (x >= at[kSteps - 1]) return 98.0*x/std::max(at[kSteps - 1], 1.0e-9);
+        for (int i = 1; i < kSteps; ++i) if (x < at[i]) return x <= at[0] ? 0.0 : share(i - 1) + (share(i) - share(i - 1))*(x - at[i - 1])/std::max(at[i] - at[i - 1], 1.0e-12);
+        return 98.0;
+    }
+};
 struct Target {
     Zone zone[kReadings];                   // kSwing: of what is left once foundation and detail are taken off
     double swing0 = 0, swingF = 0, swingD = 0;   // the swing foundation and detail explain by themselves
-    double size = 1;                        // what puts the edge of the hits at 33 once movement counts
+    Ranks start, full;                      // the hits by balance alone (the first minute), and by everything
     int hits = 0, from = 0, to = 0;
     bool ok() const { return hits > 0; }
 };
@@ -154,12 +170,12 @@ struct Target {
 inline Target builtIn();
 
 struct Grade {
-    int number = 0;                         // 1 = balanced and moving like the best of the hits; 0 = none yet
+    int number = 0;                         // how many out of 100 hits are closer: 1 = the best, 50 = a typical hit, over 98 = further than practically any; 0 = none yet
     double off[3] = {};                     // foundation, punch, detail: -1 / +1 = the edge of the zone
     double beat = 0, top = 0;               // the two readings themselves, for the tables
-    int furthest = -1;                      // what is furthest off: 0-2 = foundation, punch, detail; 3-5 = movement (beat, swing, top); 6 = the blob; -1 = inside
+    int furthest = -1;                      // what is furthest off: 0-2 = foundation, punch, detail; 3-5 = movement (beat, swing, top); 6 = the blob; -1 = on target
     bool settled = false;
-    std::string word() const { static const char* const w[3][2] = {{"steady", "wild"}, {"dynamic", "squashed"}, {"warm", "bright"}}; static const char* const m[4] = {"weak beat", "still", "spiky", "shape"}; return number == 0 ? "" : furthest < 0 ? "inside" : furthest > 2 ? m[furthest - 3] : w[furthest][off[furthest] > 0 ? 1 : 0]; }
+    std::string word() const { static const char* const w[3][2] = {{"steady", "wild"}, {"dynamic", "squashed"}, {"warm", "bright"}}; static const char* const m[4] = {"weak beat", "still", "spiky", "shape"}; return number == 0 ? "" : furthest < 0 ? "on target" : furthest > 2 ? m[furthest - 3] : w[furthest][off[furthest] > 0 ? 1 : 0]; }
 };
 
 // How much a song moves, against the hits: about -1 = like the stillest of them, +1 = like the liveliest. The weights were chosen on one half of the chart songs.
@@ -171,7 +187,8 @@ inline double movement(const Target& t, const Reading& r, double* parts = nullpt
     if (parts != nullptr) {parts[0] = kBeatPart*beat; parts[1] = kSwingPart*swing; parts[2] = kTopPart*top;}
     return kBeatPart*beat + kSwingPart*swing + kTopPart*top - kBuildPart*t.zone[kBuild].at(r.v[kBuild]);
 }
-inline double balanceOff(const Target& t, const Reading& r, double* off = nullptr) { double s = 0; for (int h = 0; h < 3; ++h) {const double x = t.zone[h].at(r.v[h]); if (off != nullptr) off[h] = x; s += x*x;} return s; }
+inline double faultOff(double worst) { const double past = std::min(std::max(worst - 1.0, 0.0), 4.0); return kFault*past*past; }
+inline double balanceOff(const Target& t, const Reading& r, double* off = nullptr) { double s = 0, worst = 0; for (int h = 0; h < 3; ++h) {const double x = t.zone[h].at(r.v[h]); if (off != nullptr) off[h] = x; s += x*x; worst = std::max(worst, std::fabs(x));} return s + faultOff(worst); }
 inline double lacking(double move) { return std::min(std::max(1.0 - move, 0.0), 4.0); }
 constexpr double kBlobPart = 1.8;           // chosen with the weights: from 1 to 3.5 the result moves by a point
 inline double blobShort(const Target& t, const Reading& r) { return std::min(std::max(-t.zone[kBlob].at(r.v[kBlob]), 0.0), 3.0); }   // how far short of the middle of the hits; past it nothing is earned
@@ -181,12 +198,22 @@ inline Grade grade(const Target& t, const Reading& r)
 {
     Grade g; if (!t.ok() || !r.ok) return g;
     double parts[3]; const double s = balanceOff(t, r, g.off), lack = lacking(movement(t, r, parts)), blob = blobShort(t, r), share = std::min(std::max((r.seconds - kMoveFrom)/(kMoveFull - kMoveFrom), 0.0), 1.0);
-    const double balance = kEdge*std::sqrt(s/3.0), full = balance + share*(kEdge*t.size*wholeOff(s, lack, blob) - balance);
-    g.number = (int)std::min(std::max(std::floor(full + 0.5), 1.0), 999.0); g.settled = r.seconds >= kSettled; g.beat = r.v[kBeat]; g.top = r.v[kTop];
+    const double number = (1.0 - share)*t.start.of(std::sqrt(s)) + share*t.full.of(wholeOff(s, lack, blob));
+    g.number = (int)std::min(std::max(std::floor(number + 0.5), 1.0), 999.0); g.settled = r.seconds >= kSettled; g.beat = r.v[kBeat]; g.top = r.v[kTop];
     double worst = 1.0; for (int h = 0; h < 3; ++h) if (std::fabs(g.off[h]) > worst) {worst = std::fabs(g.off[h]); g.furthest = h;}
-    if (g.number > (int)kEdge && (g.furthest < 0 || share*2.0*lack*lack > worst*worst)) { g.furthest = 3; for (int k = 1; k < 3; ++k) if (parts[k] < parts[g.furthest - 3]) g.furthest = 3 + k; } //past the edge, and movement is the bigger half of it: what it lacks most
-    if (g.number > (int)kEdge && share*3.0*kBlobPart*blob*blob > std::max(g.furthest < 0 ? 0.0 : worst*worst, share*2.0*lack*lack)) g.furthest = 6;
+    const double heavy = worst*worst + faultOff(worst);
+    if (g.number > (int)kEdge && (g.furthest < 0 || share*2.0*lack*lack > heavy)) { g.furthest = 3; for (int k = 1; k < 3; ++k) if (parts[k] < parts[g.furthest - 3]) g.furthest = 3 + k; } //past the edge, and movement is the bigger half of it: what it lacks most
+    if (g.number > (int)kEdge && share*3.0*kBlobPart*blob*blob > std::max(g.furthest < 0 ? 0.0 : heavy, share*2.0*lack*lack)) g.furthest = 6;
     return g;
+}
+
+inline double weighted(const std::vector<double>& x, const std::vector<double>& w, const std::vector<size_t>& o, double share) // o = the order of x; the value with this share of the weight below it
+{ double c = 0, before = 0, last = x[o[0]]; for (size_t i : o) { const double here = c + 0.5*w[i]; if (here >= share) return i == o[0] ? x[i] : last + (x[i] - last)*(share - before)/std::max(here - before, 1.0e-12); c += w[i]; before = here; last = x[i]; } return last; }
+inline std::vector<size_t> sorted(const std::vector<double>& x) { std::vector<size_t> o(x.size()); for (size_t i = 0; i < o.size(); ++i) o[i] = i; std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return x[p] < x[q]; }); return o; }
+inline void rank(Target& t, const std::vector<const Song*>& hits, const std::vector<double>& w) // once the zones are known
+{
+    std::vector<double> a, b; for (auto* s : hits) { const double off = balanceOff(t, s->r); a.push_back(std::sqrt(off)); b.push_back(wholeOff(off, lacking(movement(t, s->r)), blobShort(t, s->r))); }
+    const auto oa = sorted(a), ob = sorted(b); for (int i = 0; i < kSteps; ++i) { t.start.at[i] = weighted(a, w, oa, Ranks::share(i)/100.0); t.full.at[i] = weighted(b, w, ob, Ranks::share(i)/100.0); }
 }
 
 inline std::string lower(std::string s) { for (auto& c : s) if (c >= 'A' && c <= 'Z') c = (char)(c + 32); while (!s.empty() && s.back() == ' ') s.pop_back(); while (!s.empty() && s.front() == ' ') s.erase(s.begin()); return s; }
@@ -211,12 +238,7 @@ inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, cons
     if (in.size() < 3) return t;
     std::vector<std::string> group; std::map<std::string, int> size; for (auto* s : in) { auto g = genreGroup(s->genre); if (g.empty() || count[g] < kGenreMin) g = "~"; group.push_back(g); ++size[g]; }
     std::vector<double> w; double all = 0; for (auto& g : group) {w.push_back(1.0/size[g]); all += w.back();} for (auto& x : w) x /= all;
-    auto zone = [&](const std::vector<double>& x, double a, double b) {
-        std::vector<size_t> o(x.size()); for (size_t i = 0; i < o.size(); ++i) o[i] = i;
-        std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return x[p] < x[q]; });
-        auto at = [&](double share) { double c = 0, before = 0, last = x[o[0]]; for (size_t i : o) { const double here = c + 0.5*w[i]; if (here >= share) return i == o[0] ? x[i] : last + (x[i] - last)*(share - before)/std::max(here - before, 1.0e-12); c += w[i]; before = here; last = x[i]; } return last; };
-        return Zone{at(a), at(0.5), at(b)};
-    };
+    auto zone = [&](const std::vector<double>& x, double a, double b) { const auto o = sorted(x); return Zone{weighted(x, w, o, a), weighted(x, w, o, 0.5), weighted(x, w, o, b)}; };
     auto column = [&](int k) { std::vector<double> x; for (auto* s : in) x.push_back(s->r.v[k]); return x; };
     t.zone[kFoundation] = zone(column(kFoundation), 0.08, 0.92); //wider: this is the one that differs by genre
     for (int k : {(int)kPunch, (int)kDetail, (int)kBuild, (int)kBeat, (int)kTop, (int)kBlob}) t.zone[k] = zone(column(k), 0.15, 0.85);
@@ -227,7 +249,7 @@ inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, cons
     const double det = std::max(ff*dd - fd*fd, 1.0e-15); t.swingF = (fs*dd - ds*fd)/det; t.swingD = (ds*ff - fs*fd)/det; t.swing0 = m[2] - t.swingF*m[0] - t.swingD*m[1];
     std::vector<double> own; for (auto* s : in) own.push_back(s->r.v[kSwing] - (t.swing0 + t.swingF*s->r.v[kFoundation] + t.swingD*s->r.v[kDetail]));
     t.zone[kSwing] = zone(own, 0.15, 0.85); t.hits = (int)in.size();
-    std::vector<double> whole; for (auto* s : in) whole.push_back(wholeOff(balanceOff(t, s->r), lacking(movement(t, s->r)), blobShort(t, s->r))); t.size = 1.0/std::max(zone(whole, 0.25, 0.72).high, 0.1); //(72% of the hits land inside, as before)
+    rank(t, in, w);
     return t;
 }
 
@@ -236,7 +258,9 @@ inline Target builtIn()
     Target t; t.hits = 1067;
     t.zone[kFoundation] = {0.2154, 0.3118, 0.4844}; t.zone[kPunch] = {0.5656, 0.6805, 0.7772}; t.zone[kDetail] = {0.3729, 0.5181, 0.6366};
     t.zone[kSwing] = {-0.0813, -0.0088, 0.0731}; t.zone[kBuild] = {0.3081, 0.3684, 0.4174}; t.zone[kBeat] = {0.1874, 0.3074, 0.4476}; t.zone[kTop] = {-3.152, -1.505, -1.0}; t.zone[kBlob] = {kBlobZone[0], kBlobZone[1], kBlobZone[2]};
-    t.swing0 = 0.1387; t.swingF = 0.4987; t.swingD = 0.5867; t.size = 0.5024;
+    t.swing0 = 0.1387; t.swingF = 0.4987; t.swingD = 0.5867;
+    t.start = {{0.078, 0.392, 0.516, 0.663, 0.773, 0.847, 0.923, 1.036, 1.108, 1.183, 1.259, 1.358, 1.438, 1.525, 1.671, 1.791, 1.955, 2.169, 2.358, 2.724, 3.256, 3.880}};
+    t.full = {{0.137, 0.454, 0.606, 0.741, 0.862, 0.973, 1.074, 1.197, 1.293, 1.393, 1.471, 1.576, 1.676, 1.837, 1.991, 2.126, 2.253, 2.471, 2.651, 2.913, 3.576, 4.107}};
     return t;
 }
 

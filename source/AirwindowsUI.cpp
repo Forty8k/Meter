@@ -166,12 +166,12 @@ void AirwindowsMeter::updateGradeDot()
 {
     const float grade = hitMode == 1 ? hitShown() : dataGrade[dataPosition];
     if (grade > 0.0f) {
-        const float now = logf(fmax(grade, 1.0f));
+        const float now = hitMode == 1 ? grade/40.0f : logf(fmax(grade, 1.0f)); //(the hit target is a ranking: a point is a point anywhere on it)
         const float then = trendCount == 0 ? now : trendLog[(size_t)(trendCount < trendSpan ? 0 : trendCount % trendSpan)];
         trendLog[(size_t)(trendCount % trendSpan)] = now; ++trendCount;
         //the grade is a running total, so it moves less the longer you play: what counts as a move shrinks with it
         const float step = fmax(0.015f, 0.04f*fmin(1.0f, 45.0f/(float)fmax(clockSec, 1.0))), change = then - now;
-        gradeThen = expf(then); gradeMove = fabsf(change)/step;
+        gradeThen = hitMode == 1 ? then*40.0f : expf(then); gradeMove = fabsf(change)/step;
         if (gradeMove > 1.0f) gradeDir = change > 0.0f ? 1 : -1;
     }
     //the ring: a section has to be clearly worse than the one shown before it takes over, and the time out drains away three times as fast as it builds
