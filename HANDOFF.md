@@ -203,3 +203,7 @@ never merge into `main`, never hand-edit generated files.
 
 ## A hold starts the meter again (31 Dec 2026)
 - After a hold is taken (`takeHold`, also "Hold again" in its menu) `startAgain()` runs: the same as a double-click (dots, grade, highs readout, clock), so nothing leaks into the next hold. Showing or hiding a hold clears nothing, and a refused hold neither. Double-click still works.
+
+## "detail" is now called "tone" (31 Dec 2026)
+- Shown names only (`kName`, the hover box). Code, tune settings, saved holds and projects still say detail; the hint-lab file from the Analyser too.
+- The spinoff plugin "meterDARK Cube" lives on branch `meterdark-cube` (this branch plus the Hz v tone map); it has its own plugin code, so both load side by side.

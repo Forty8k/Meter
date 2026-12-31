@@ -12,7 +12,7 @@ const juce::Colour kSection[3] = {juce::Colour(40, 205, 90), juce::Colour(60, 11
 const juce::Colour kMovement(235, 170, 255); //the hit target's other half: beat, swing, spiky peaks
 const juce::Colour kHold[8] = {juce::Colour(255, 210, 74), juce::Colour(255, 143, 208), juce::Colour(110, 228, 232), juce::Colour(255, 158, 92), juce::Colour(186, 158, 255), juce::Colour(204, 234, 106), juce::Colour(242, 234, 216), juce::Colour(204, 164, 122)}; //the holds: none of them a colour a dot can have
 const juce::Colour kBarDark(20, 24, 31), kGlow[3] = {juce::Colour(70, 205, 100), juce::Colour(80, 140, 255), juce::Colour(240, 85, 75)}, kTrace[3] = {juce::Colour(160, 230, 175), juce::Colour(150, 188, 255), juce::Colour(255, 160, 150)};
-const char* const kName[3] = {"foundation", "punch", "detail"};
+const char* const kName[3] = {"foundation", "punch", "tone"}; //(the third was "detail" until 31 Dec 2026: the code, settings and saved holds still say detail)
 const char* const kLow[3] = {"steady", "dynamic", "warm"};
 const char* const kHigh[3] = {"wild", "squashed", "bright"};
 const int kTune[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}}; //low distance, balance point, high distance
@@ -902,7 +902,7 @@ void AirwindowsMeter::paintHover(juce::Graphics& g, const Layout& l)
     lines.push_back({kSection[1], "level", num(40.0f*std::log10(greater(win.peak[loud], 1.0e-3f)), 1) + " dB"});
     if (mapDot(win, loud, true, d)) {
         const float tone = d.over - 40.0f*std::log10(greater(win.peak[loud], 1.0e-3f)) - 40.0f*std::log10(0.945433426957143f); const int whole = juce::roundToInt(std::fabs(tone)); //(against a blue dot of the same level)
-        lines.push_back({kSection[2], "detail", whole == 0 ? juce::String("balanced") : juce::String(whole) + (tone > 0.0f ? " dB brighter" : " dB warmer")});
+        lines.push_back({kSection[2], "tone", whole == 0 ? juce::String("balanced") : juce::String(whole) + (tone > 0.0f ? " dB brighter" : " dB warmer")});
         if (d.over > 0.0f) {const float most = win.limit + highsLine(); lines.push_back({d.over >= most && highsOver ? kYellow : juce::Colour(255, 51, 43), "highs", d.over >= most ? num(d.over - most, 1) + " dB past the line" : num(most - d.over, 1) + " dB under it"});}
     }
     const float row = fs*1.35f, wide = fs*14.9f, tall = row*(float)lines.size() + fs*0.7f; float x = hoverAt.x + fs*1.4f, y = hoverAt.y - tall - fs*0.8f; if (x + wide > (float)l.x1) x = hoverAt.x - wide - fs*1.4f; if (y < 2.0f) y = hoverAt.y + fs*1.4f;
