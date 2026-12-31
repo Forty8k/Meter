@@ -59,6 +59,8 @@ template <typename F> static bool eachDot(const std::vector<std::string>& names,
     return true;
 }
 
+int cubeDots(const std::vector<std::string>& names, const std::vector<float>& values, const std::function<void(size_t, double, double, double, bool)>& dot) { size_t length = 0; return eachDot(names, values, dot, length) ? (int)length : 0; }
+
 static CubeSong gather(const std::vector<std::string>& names, const std::vector<float>& values, std::vector<std::array<double, 2>>* line, std::vector<double>* red)
 {
     CubeSong s; size_t length = 0; std::vector<std::array<double, 10>> one; if (!eachDot(names, values, [&](size_t i, double h, double d, double t, bool over) {

@@ -9,6 +9,7 @@ namespace mdark { namespace hits {
 struct CubeForm { int n = 0; double hz = 0, dB = 0, tone = 0, sdHz = 0, sdDb = 0, sdTone = 0, volume = 0, tiltHzDb = 0, tiltHzTone = 0, tiltDbTone = 0; bool ok() const { return n >= 24; } };   // the middle (hz in octaves: log2), the spread (one standard deviation: octaves, dB, dB) and how much two of them go together (-1 to 1)
 struct CubeSong { std::vector<std::array<double, 10>> sum; int windows() const { return std::max(0, (int)sum.size() - 1); } CubeForm at(int from, int to) const; };   // running totals, one more than there are windows
 constexpr int kCubeLengths = 5; extern const int cubeLengths[kCubeLengths];    // in windows: about 2, 4, 8, 16 and 32 seconds
+int cubeDots(const std::vector<std::string>& names, const std::vector<float>& values, const std::function<void(size_t, double, double, double, bool)>& dot);   // every dot of the music: window, Hz (octaves), dB under the loud moments, tone, past full scale. Returns the windows of music (0 = under half a minute)
 double cubeHz(double zero);                                                // a stored zero crossing length as foundation shows it, in Hz (20 at least)
 CubeSong cubeSong(const std::vector<std::string>& names, const std::vector<float>& values);   // values as stored. Empty = under half a minute of music
 const std::vector<std::string>& cubeNames();

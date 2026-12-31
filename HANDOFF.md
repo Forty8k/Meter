@@ -1,5 +1,10 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## THE BLOB in the Analyser (31 Dec 2026, his question: is the blob a better tool than the box, and should the cube step be skipped for it)
+- `src/BlobShape.h/.cpp`. The space a song's dots fill, kept as it is: the whole song as a 10 x 8 x 12 grid (Hz, level under its loud moments, tone), the shape of a 4 s and a 16 s stretch round its own middle (9 x 9 x 9 each), and numbers for 2 to 32 s: space filled, space shared with the next stretch and with any other.
+- "Chris's rules" measures it with the rest, learns on half of the artists which places are more the hits' than the never charted songs' (same five years), checks on the other half (last row in the panel, end of rules-result.txt), and writes blob-songs.csv (about 13 MB for his library; grids = roots 0-255, zlib, base64: `unpackBlob`).
+- HIS DECISION: the cube's best few go into the hit target UNLESS the blob does as well or better; then skip the cube. So nothing goes into the grade until his new files are in. The number to beat, on top of the grade, hits v never charted, artists kept aside: 71.7% (same genre 69.3, genre and loudness 67.8), without harm to long v short runs (62.7).
+
 ## THE CUBE in the Analyser (31 Dec 2026, his idea): Hz, level and tone of every moment as one 3D shape
 - `src/CubeShape.h/.cpp`. 92 measurements a song from the stored windows (no audio is read again): the whole song (middle, spread in each direction, volume, tilt), the tone line at five parts of the Hz scale, where on the Hz scale the red moments sit, and for stretches of about 2, 4, 8, 16 and 32 seconds: volume, spreads, tilts, and how far the shape moves (`step`, `apart`), grows (`size_change`), changes form with the volume taken out (`form_change`, his point: verse and chorus can have the same volume) and tilts (`tilt_change`).
 - Same sums as `measureCube()` in meterDARK 3D (branch `meterdark-3d`, CubeView.inc); checked on two real songs, within 2%. Tone = against a blue dot, not against full scale. Turning a file down changes nothing.
