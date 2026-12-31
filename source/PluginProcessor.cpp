@@ -32,8 +32,7 @@ PluginProcessor::PluginProcessor():AudioProcessor (
 juce::File PluginProcessor::userDefaultsFile()
 {
     const auto data = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
-    const auto f = data.getChildFile("meterDARK").getChildFile("defaults.xml");
-    return f;
+    return data.getChildFile("meterDARK Cube").getChildFile("defaults.xml"); //its own, so it never changes meterDARK's
 }
 
 static void readHeights(const juce::XmlElement& x, const char* topKey, const char* bottomKey, float& top, float& bottom) {const double t = x.getDoubleAttribute(topKey, (double)top), b = x.getDoubleAttribute(bottomKey, (double)bottom); if (b >= 0.0 && t <= 4.001 && t - b >= 0.199) {top = (float)t; bottom = (float)b;}}
@@ -44,7 +43,8 @@ static int readYear(const juce::XmlElement& x, const char* key, int other) {cons
 
 void PluginProcessor::loadUserDefaults()
 {
-    const juce::File f = userDefaultsFile();
+    juce::File f = userDefaultsFile(); const bool own = f.existsAsFile();
+    if (!own) f = f.getParentDirectory().getSiblingFile("meterDARK").getChildFile("defaults.xml"); //until it has its own: meterDARK's, but with all three maps open
     if (!f.existsAsFile()) return;
     std::unique_ptr<juce::XmlElement> xml(juce::XmlDocument::parse(f));
     if (xml == nullptr || !xml->hasTagName("meterdefaults")) return;
@@ -76,7 +76,7 @@ void PluginProcessor::loadUserDefaults()
     userSlewTrim = (st <= 0.0 && st >= -24.0) ? (float)st : 0.0f;
     userLabApplied = xml->getStringAttribute("labexport").getLargeIntValue();
     userFolded = xml->getIntAttribute("folded", 0) & 7; userTime = juce::jlimit(0, 2, xml->getIntAttribute("timescale", 0));
-    userMode = juce::jlimit(0, 2, xml->getIntAttribute("view", 0)); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 7; userOverDb = readOver(*xml, "overlimit", 0.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f); userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
+    userMode = own ? juce::jlimit(0, 3, xml->getIntAttribute("view", 3)) : 3; userMapFolded = xml->getIntAttribute("mapfolded", 0) & 15; userOverDb = readOver(*xml, "overlimit", 0.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = readHz(*xml, "hztop", 150.0f); userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
 }
 
 void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn, float topIn, float bottomIn)
@@ -250,7 +250,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             }
             labApplied = xmlState->getStringAttribute("awm_labexport").getLargeIntValue();
             viewFolded = xmlState->getIntAttribute("awm_folded", userFolded) & 7; viewTime = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_timescale", userTime));
-            viewMode = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_view", userMode)); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 7;
+            viewMode = juce::jlimit(0, 3, xmlState->getIntAttribute("awm_view", userMode)); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 15;
             mapOverDb = readOver(*xmlState, "awm_overlimit", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); mapHz = readHz(*xmlState, "awm_hztop", userHz); mapTop = userTop; mapBottom = userBottom; readHeights(*xmlState, "awm_maptop", "awm_mapbottom", mapTop, mapBottom); mapHold = xmlState->getStringAttribute("awm_holds", xmlState->getStringAttribute("awm_hold"));
             const int stateVer = xmlState->getIntAttribute("awm_tunever", 1);
             if (xmlState->hasAttribute("awm_tune4") && stateVer < 2) hintTune[4] = 1.0f - hintTune[4]; //older project: dark> level becomes dark<

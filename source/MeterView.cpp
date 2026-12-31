@@ -37,7 +37,7 @@ AirwindowsMeter::Layout AirwindowsMeter::layout() const
     const float u = l.u;
     auto px = [u](float v) {return (int)std::round(v*u);};
     const bool swing = !hintsHidden() || tuneOpen;
-    const int shut = foldNow() & 7; l.any = shut != 7; const bool maps = mapView() && l.any; l.wide = viewMode == 2;
+    const int shut = foldNow() & 7; l.any = shut != 7; const bool mapped = mapView() && l.any; l.wide = viewMode == 2;
     l.x0 = 2 + (int)std::round(l.fs*8.0f);
     l.x1 = displayWidth - 2 - (int)std::round(l.fs*5.4f);
     if (l.x1 < l.x0 + 40) l.x1 = l.x0 + 40;
@@ -48,12 +48,12 @@ AirwindowsMeter::Layout AirwindowsMeter::layout() const
     l.balY = top;
     int open = 0; for (int k = 0; k < 3; ++k) if (!(shut & (1 << k))) ++open;
     for (auto& s : l.sec) {s.map = false; s.headX = 2; s.x0 = l.x0; s.x1 = l.x1;}
-    if (maps) { //foundation and detail as maps, side by side or (wide) under each other; a folded one becomes a row of its own; punch underneath
+    if (mapped) { //foundation and detail as maps, side by side or (wide) under each other; a folded one becomes a row of its own; punch underneath
         l.balH = px(34); l.axisH = (int)std::round(l.fs*1.5f);
-        const bool f = !(shut & 1), p = !(shut & 2), d = !(shut & 4), pair = f && d && !l.wide; const int strip = l.wide ? thin : tuneOpen ? 0 : px(18), rows = 1 + (pair ? 1 : 2), many = (f ? 1 : 0) + (d ? 1 : 0);
-        l.holdH = many > 0 ? juce::jmax(12, (int)std::round(l.fs*1.75f)) : 0; l.holdY = top + l.balH + juce::jmax(2, gap/2); const int holdRow = l.holdH > 0 ? l.holdH + juce::jmax(2, gap/2) : 0;
-        const int spare = juce::jmax(2, room - l.balH - holdRow - (rows + 1)*gap - rows*(rail + tuneRow) - (pair ? strip : (f ? strip : wide) + (d ? strip : wide)) - (p ? thin : wide) - (pair ? 1 : many)*l.axisH);
-        const int both = many > 0 ? (p ? (int)((float)spare*(many == 2 && l.wide ? 0.74f : 0.64f)) : spare) : 0, cloud = p ? spare - both : 0, map = many == 2 && l.wide ? both/2 : both;
+        const bool f = !(shut & 1), p = !(shut & 2), d = !(shut & 4), pair = f && d && !l.wide; const int strip = l.wide ? thin : tuneOpen ? 0 : px(18), rows = 1 + (pair ? 1 : 2), many = (f ? 1 : 0) + (d ? 1 : 0); const bool third = viewMode == 3, cross = third && !(mapFolded & 8); const int stacked = (many == 0 ? 0 : many == 2 && l.wide ? 2 : 1) + (cross ? 1 : 0), extra = third ? gap + (cross ? l.axisH : wide) : 0;
+        l.holdH = stacked > 0 ? juce::jmax(12, (int)std::round(l.fs*1.75f)) : 0; l.holdY = top + l.balH + juce::jmax(2, gap/2); const int holdRow = l.holdH > 0 ? l.holdH + juce::jmax(2, gap/2) : 0;
+        const int spare = juce::jmax(2, room - l.balH - holdRow - (rows + 1)*gap - rows*(rail + tuneRow) - (pair ? strip : (f ? strip : wide) + (d ? strip : wide)) - (p ? thin : wide) - (pair ? 1 : many)*l.axisH - extra);
+        const int both = stacked > 0 ? (p ? (int)((float)spare*(stacked > 1 ? 0.74f : 0.64f)) : spare) : 0, cloud = p ? spare - both : 0, map = stacked > 1 ? both/stacked : both;
         auto put = [&](int k, int y, bool open, int bar, int data) {
             auto& s = l.sec[k]; s.open = open; s.map = open && k != 1;
             s.railY = y; s.railH = rail; y += rail; s.tuneY = y; s.tuneH = tuneRow; y += tuneRow; s.barY = y; s.barH = bar; y += bar; s.dataY = y; s.dataH = data; return y + data + (s.map ? l.axisH : 0) + gap;
@@ -67,6 +67,7 @@ AirwindowsMeter::Layout AirwindowsMeter::layout() const
             y = put(0, y, f, f ? strip : wide, f ? map : 0);
             y = put(2, y, d, d ? strip : wide, d ? map : 0);
         }
+        if (third) {l.crossY = y; l.crossH = cross ? map : 0; l.crossBar = cross ? 0 : wide; y += (cross ? map + l.axisH : wide) + gap;}
         put(1, y, p, p ? thin : wide, cloud);
         return l;
     }
@@ -125,7 +126,7 @@ AirwindowsMeter::ColumnView AirwindowsMeter::viewColumn(unsigned long c, float p
 
 void AirwindowsMeter::paint(juce::Graphics& g)
 {
-    hits.clear(); mapBox[0] = mapBox[1] = punchBox = juce::Rectangle<float>();
+    hits.clear(); mapBox[0] = mapBox[1] = mapBox[2] = punchBox = juce::Rectangle<float>();
     if (isFull()) paintFull(g); else paintSmall(g);
     const juce::Colour rim = findColour(juce::ResizableWindow::backgroundColourId).interpolatedWith(juce::Colours::black, 0.25f);
     g.setOpacity(1.0f); g.setColour(rim); g.drawRect(0, 0, getWidth(), getHeight(), 2);
@@ -367,7 +368,8 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         hit(s.headX, headY, x0 - s.headX, headH, hitFold + k);
     }
 
-    const bool maps = l.sec[0].map || l.sec[2].map;
+    if (l.crossH > 0 || l.crossBar > 0) paintCross(g, l);
+    const bool mapped = l.sec[0].map || l.sec[2].map || l.crossH > 0;
     auto timeLine = [&](float x) { //with the maps open, only the rows that run in time
         g.fillRect(x, (float)l.balY, 1.0f, (float)l.balH);
         for (const auto& s : l.sec) if (!s.map) g.fillRect(x, (float)s.railY, 1.0f, (float)(s.dataY + s.dataH - s.railY)); else if (l.wide) g.fillRect(x, (float)s.barY, 1.0f, (float)s.barH);
@@ -396,7 +398,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
             const bool big = n % every == 0; if (!big && !minor) continue;
             g.setColour(juce::Colour(150, 156, 170)); g.fillRect(x, (float)ry, 1.0f, (float)l.rulerH*(big ? 0.34f : 0.18f));
             if (!big) continue;
-            g.setColour(juce::Colour(130, 136, 150).withAlpha(0.26f)); if (!maps) g.fillRect(x, 2.0f, 1.0f, (float)(ry - 2)); else timeLine(x);
+            g.setColour(juce::Colour(130, 136, 150).withAlpha(0.26f)); if (!mapped) g.fillRect(x, 2.0f, 1.0f, (float)(ry - 2)); else timeLine(x);
             if (x - lastLabel < fs*2.8f) continue;
             const juce::String name = bars ? juce::String(n + 1) : juce::String(n/60) + ":" + juce::String(n%60).paddedLeft('0', 2);
             text(name, juce::jlimit((float)x0, (float)x1 - fs*4.0f, x - fs*2.0f), (float)ry + (float)l.rulerH*0.3f, fs*4.0f, (float)l.rulerH*0.68f, juce::Justification::centred, kSoft, fs*0.85f); lastLabel = x;
@@ -405,7 +407,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     }
 
     //the moving line, in the section's own colour where it crosses a colour bar
-    g.setColour(juce::Colours::grey); if (!maps) g.fillRect(x0 + pos, 2, 1, l.rulerY - 2); else timeLine((float)(x0 + pos));
+    g.setColour(juce::Colours::grey); if (!mapped) g.fillRect(x0 + pos, 2, 1, l.rulerY - 2); else timeLine((float)(x0 + pos));
     for (int k = 0; k < 3; ++k) {
         const auto& s = l.sec[k]; if (s.barH <= 0) continue; const int at = s.map ? s.x0 + pos*(s.x1 - s.x0)/cols : x0 + pos;
         juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(s.x0, s.barY, s.x1 - s.x0, s.barH);
@@ -415,14 +417,14 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     //THE GRADE: 1 at the top, 99 at the bottom, the first ten taking the top half. The ring's colour = the section that needs work (white = all three in balance), thicker the longer it has
     //been out. It grows a point towards where the grade is heading, and the tail reaches back to where it was about 10 seconds ago.
     {
-        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*5.0f, rows = hitMode == 1 ? fs*6.0f : fs*1.9f, top = 2.0f + tabs + rows + arrows + r, markers = fs*1.5f*(float)(1 + (mapView() ? 1 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
+        const float gx = (float)x1, gw = (float)(displayWidth - 2 - x1), arrows = fs*2.0f, r = fs*1.42f, tabs = fs*(0.5f + 1.5f*(float)viewModes), rows = hitMode == 1 ? fs*6.0f : fs*1.9f, top = 2.0f + tabs + rows + arrows + r, markers = fs*1.5f*(float)(1 + (mapView() ? 1 : 0) + ((lab.fromFile || (hintLabDisabled && hintLabFile)) ? 1 : 0) + (gradeLabState != 0 ? 1 : 0));
         const float end = (float)l.footY - markers - r - arrows;
         auto Y = [&](double q) {return top + (end - top)*(float)lesser(std::log(greater(q, 1.0))/std::log(99.0), 1.0);};
         g.setColour(kPanel); g.fillRect(gx, 2.0f, gw, (float)(l.footY - 2)); g.setColour(kEdge); g.fillRect(gx, 2.0f, 1.0f, (float)(l.footY - 2));
         for (int m = 0; m < viewModes; ++m) { //which view: time running across, the maps side by side, or the maps over the whole width
             const juce::Rectangle<float> t(gx + fs*0.35f, 2.0f + fs*(0.35f + 1.5f*(float)m), gw - fs*0.7f, fs*1.4f); const bool on = viewMode == m;
             g.setColour(on ? juce::Colour(74, 82, 97) : kPanelDark); g.fillRoundedRectangle(t, 3.0f);
-            text(m == 0 ? "timeline" : m == 1 ? "map" : "wide map", t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, on ? juce::Colours::white : kSoft.withAlpha(0.7f), fs*0.85f, on);
+            text(m == 0 ? "timeline" : m == 1 ? "map" : m == 2 ? "wide map" : "3 maps", t.getX(), t.getY(), t.getWidth(), t.getHeight(), juce::Justification::centred, on ? juce::Colours::white : kSoft.withAlpha(0.7f), fs*0.85f, on);
             hit((int)gx, (int)t.getY(), (int)gw, (int)(fs*1.5f), hitTimeline + m);
         }
         const bool aims = hitMode == 1; //the hit target instead of Chris's grade: a click on the name switches
@@ -490,8 +492,10 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
 
 //THE MAPS: time taken out. Every dot is one window (left and right apart when they differ), new ones bright and large, fading over 8 seconds (or as long as you set it). Loud is up, in real dB.
 //Foundation runs from deep to high. Detail runs from dull to bright, on a fixed scale with a blue dot in the middle. Its swing bar reads the average of these same dots, so the ring and the bar always say the same.
-bool AirwindowsMeter::mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const
+bool AirwindowsMeter::mapDot(const MapWin& win, int ch, int map, MapDot& d) const
 {
+    if (map == 2) {MapDot hz; if (!mapDot(win, ch, 0, hz) || !mapDot(win, ch, 1, d)) return false; d.y = d.x; d.x = hz.x; d.pitch = hz.pitch; return true;} //foundation's place across, tone's up
+    const bool detail = map == 1;
     const float peak = win.peak[ch]*200.0f, slew = std::sqrt(win.slew[ch])*300.0f;
     if (peak < 1.0f) return false; //(below -92 dB there is nothing to place)
     d.tall = peak/200.0f; d.y = juce::jlimit(0.0f, 1.0f, (d.tall - mapBottom)/(mapTop - mapBottom)); d.over = -100.0f;
@@ -509,11 +513,11 @@ bool AirwindowsMeter::mapDot(const MapWin& win, int ch, bool detail, MapDot& d) 
 //How strong a dot still is: 1 = new, 0 = gone
 static float mapAge(int age, int span) {return std::pow(juce::jmax(0.0f, 1.0f - (float)age/(float)span), 1.5f);}
 
-void AirwindowsMeter::drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const
+void AirwindowsMeter::drawMapWin(juce::Graphics& g, const MapWin& win, int map, juce::Rectangle<float> area, float size, float alpha) const
 {
     MapDot d[2]; bool drawn = false;
     for (int ch = 0; ch < 2; ++ch) {
-        if (!mapDot(win, ch, detail, d[ch])) continue;
+        if (!mapDot(win, ch, map, d[ch])) continue; const float r = map == 2 ? size*juce::jlimit(0.55f, 1.3f, 0.45f + 0.8f*d[ch].tall) : size; //(the third map shows the level by size)
         if (drawn && std::fabs(d[0].x - d[1].x)*area.getWidth() < 1.5f && std::fabs(d[0].y - d[1].y)*area.getHeight() < 1.5f && std::fabs(d[0].over - d[1].over) < 0.7f) continue; //(both sides the same: once)
         const float peak = win.peak[ch]*200.0f*win.lift, slew = std::sqrt(win.slew[ch])*300.0f*win.lift;
         juce::Colour col = dotColour(slew, peak, (peak*0.32f)/(std::fabs(peak*0.945433426957143f - slew) + 6.18033988749894f));
@@ -564,21 +568,21 @@ void AirwindowsMeter::takeHold(int slot)
 {
     if (slot < 0 || slot >= holdMost) return;
     juce::MemoryBlock all; const int n = holdSize;
-    for (int m = 0; m < 2; ++m) {
+    for (int m = 0; m < maps; ++m) {
         std::vector<float> dots((size_t)(n*n), 0.0f), soft((size_t)(n*n), 0.0f); MapDot d;
-        for (size_t c = 0; c < mapLog.size(); ++c) for (int ch = 0; ch < 2; ++ch) if (mapDot(mapLog[c], ch, m == 1, d) && d.tall > 0.0f) { //on fixed scales, whatever part of them is showing
+        for (size_t c = 0; c < mapLog.size(); ++c) for (int ch = 0; ch < 2; ++ch) if (mapDot(mapLog[c], ch, m, d) && d.tall > 0.0f) { //on fixed scales, whatever part of them is showing
             const float x = m == 1 ? d.x : (d.pitch - pitchLow)/(pitchMost - pitchLow);
-            dots[(size_t)(juce::jlimit(0, n - 1, (int)(d.tall/holdTall*(float)n))*n + juce::jlimit(0, n - 1, (int)(x*(float)n)))] += 1.0f;
+            dots[(size_t)(juce::jlimit(0, n - 1, (int)((m == 2 ? d.y : d.tall/holdTall)*(float)n))*n + juce::jlimit(0, n - 1, (int)(x*(float)n)))] += 1.0f;
         }
         float most = 1.0e-6f;
         for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
             float v = 0.0f;
-            for (int b = -8; b <= 8; ++b) for (int a = -8; a <= 8; ++a) if (x + a >= 0 && x + a < n && y + b >= 0 && y + b < n) v += dots[(size_t)((y + b)*n + x + a)]*std::exp(-((float)(a*a)/12.8f + (float)(b*b)/6.0f));
+            for (int b = -8; b <= 8; ++b) for (int a = -8; a <= 8; ++a) if (x + a >= 0 && x + a < n && y + b >= 0 && y + b < n) v += dots[(size_t)((y + b)*n + x + a)]*std::exp(-((float)(a*a)/12.8f + (float)(b*b)/(m == 2 ? 12.8f : 6.0f)));
             soft[(size_t)(y*n + x)] = v; most = greater(most, v);
         }
         for (float v : soft) {const auto q = (juce::uint8)juce::roundToInt(255.0f*v/most); all.append(&q, 1);}
     }
-    Hold& h = holds[(size_t)slot]; h.data = "3:" + juce::Base64::toBase64(all.getData(), all.getSize()); h.shown = true; if (h.name.isEmpty()) h.name = "hold " + juce::String(slot + 1);
+    Hold& h = holds[(size_t)slot]; h.data = "4:" + juce::Base64::toBase64(all.getData(), all.getSize()); h.shown = true; if (h.name.isEmpty()) h.name = "hold " + juce::String(slot + 1);
     if (!shapeHold(h)) h = Hold(); writeHolds();
     if (h.used()) startAgain(); //so the next hold holds only what is played next
 }
@@ -642,10 +646,10 @@ static juce::Path outline(const juce::uint8* p, int n, float over, juce::Point<f
 
 bool AirwindowsMeter::shapeHold(Hold& h)
 {
-    const bool older = h.data.startsWith("2:"); const int n = older ? 40 : holdSize; h.range = older ? topUsual : holdTall; juce::MemoryOutputStream bytes; //(2 = the first build with holds: coarser, and only as high as the map was)
-    if ((!older && !h.data.startsWith("3:")) || !juce::Base64::convertFromBase64(bytes, h.data.substring(2)) || (int)bytes.getDataSize() != 2*n*n) return false;
-    bool any = false;
-    for (int m = 0; m < 2; ++m) {
+    const bool older = h.data.startsWith("2:"), three = h.data.startsWith("4:"); const int many = three ? maps : 2; /*(3 = from meterDARK, or before the third map: nothing to show there)*/ const int n = older ? 40 : holdSize; h.range = older ? topUsual : holdTall; juce::MemoryOutputStream bytes; //(2 = the first build with holds: coarser, and only as high as the map was)
+    if ((!older && !three && !h.data.startsWith("3:")) || !juce::Base64::convertFromBase64(bytes, h.data.substring(2)) || (int)bytes.getDataSize() != many*n*n) return false;
+    bool any = false; for (int m = many; m < maps; ++m) h.shape[m] = h.core[m] = juce::Path();
+    for (int m = 0; m < many; ++m) {
         const auto* p = static_cast<const juce::uint8*>(bytes.getData()) + m*n*n; h.shape[m] = h.core[m] = juce::Path();
         std::vector<int> order(p, p + n*n); std::sort(order.rbegin(), order.rend()); float total = 0.0f, sum = 0.0f, most = 1.0f, dense = 1.0f; for (int v : order) total += (float)v;
         if (total <= 0.0f) continue;
@@ -678,6 +682,113 @@ void AirwindowsMeter::paintHoldRow(juce::Graphics& g, const Layout& l)
     if (count > 0) {const juce::Rectangle<float> box(left + room - end, y, end, h); text(end > fs*4.0f ? "clear all" : "clear", box, juce::Justification::centred, kSoft.withAlpha(0.8f), fs*0.82f); hits.push_back({box.toNearestInt(), hitHoldClear});}
 }
 
+//The Hz scale under a map, with its lines
+void AirwindowsMeter::paintHz(juce::Graphics& g, juce::Rectangle<float> area, float under, float fs) const
+{
+    const float left = area.getX(), top = area.getY(), w = area.getWidth(), h = area.getHeight(); const juce::Colour line = kEdge.withAlpha(0.22f); auto X = [&](float v) {return left + v*w;};
+    auto text = [&](const juce::String& t, float x, float y, float ww, juce::Justification j, juce::Colour c, float size) {g.setColour(c); g.setFont(font(size)); g.drawFittedText(t, juce::Rectangle<float>(x, y - fs*0.7f, ww, fs*1.4f).toNearestInt(), j, 1, 0.7f);};
+    text("20 Hz", left, under, fs*3.4f, juce::Justification::centredLeft, kSoft, fs*0.85f);
+    struct Mark {const char* t; float pitch;}; static const Mark hz[9] = {{"40", 29.3f}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 142.5f}, {"2k", 159.0f}, {"5k", 177.0f}, {"10k", 191.0f}};
+    float last = left + fs*3.0f;
+    for (const Mark& m : hz) {
+        const float x = X((m.pitch - pitchLow)/(pitchTop - pitchLow)); if (x > left + w) continue;
+        g.setColour(line); g.fillRect(std::floor(x), top, 1.0f, h);
+        if (x - fs*1.2f < last || x > left + w) continue;
+        text(m.t, lesser(x, left + w - fs*1.7f) - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.2f;
+    }
+}
+
+//Shared by all three maps: from a hold's own scales to a map, the shapes behind the dots, the dots themselves, and the names of the shapes
+juce::AffineTransform AirwindowsMeter::holdOnto(const Hold& hold, int map, juce::Rectangle<float> area) const
+{
+    const float w = area.getWidth(), h = area.getHeight(), across = map == 1 ? w : w*(pitchMost - pitchLow)/(pitchTop - pitchLow);
+    if (map == 2) return juce::AffineTransform(across, 0.0f, area.getX(), 0.0f, -h, area.getBottom());
+    return juce::AffineTransform(across, 0.0f, area.getX(), 0.0f, -h*hold.range/(mapTop - mapBottom), area.getBottom() + mapBottom/(mapTop - mapBottom)*h);
+}
+
+void AirwindowsMeter::paintHoldShapes(juce::Graphics& g, int map, juce::Rectangle<float> area, float u)
+{
+    const float left = area.getX(), top = area.getY(), w = area.getWidth(), h = area.getHeight();
+    if (std::any_of(holds.begin(), holds.end(), [](const Hold& o) {return o.used() && o.shown;})) {
+        auto& layer = holdLayer[map]; const float scale = juce::jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int iw = juce::jmax(1, juce::roundToInt(w*scale)), ih = juce::jmax(1, juce::roundToInt(h*scale));
+        const std::array<float, 4> made{(float)holdVersion, map == 1 ? 0.0f : pitchTop, map == 2 ? 0.0f : mapTop, map == 2 ? 0.0f : mapBottom};
+        if (!layer.image.isValid() || layer.image.getWidth() != iw || layer.image.getHeight() != ih || layer.made != made) {
+            layer.image = juce::Image(juce::Image::ARGB, iw, ih, true); layer.made = made; juce::Graphics lg(layer.image); lg.addTransform(juce::AffineTransform::translation(-left, -top).scaled((float)iw/w, (float)ih/h));
+            for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown) {
+                const auto onto = holdOnto(hold, map, area); const juce::Colour c = kHold[i];
+                lg.setColour(c.withAlpha(0.10f)); lg.fillPath(hold.shape[map], onto); lg.fillPath(hold.core[map], onto);
+                juce::Path edge = hold.shape[map]; edge.applyTransform(onto); lg.setColour(c.withAlpha(0.95f)); lg.strokePath(edge, juce::PathStrokeType(greater(1.2f, u*1.7f), juce::PathStrokeType::curved));
+            }
+        }
+        g.setOpacity(1.0f); g.drawImage(layer.image, area);
+    }
+}
+
+//Oldest first
+void AirwindowsMeter::paintDots(juce::Graphics& g, int map, juce::Rectangle<float> box, float u)
+{
+    const float w = box.getWidth(), h = box.getHeight();
+    juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(box.toNearestInt());
+    const int n = (int)mapLog.size(); int span = trailWindows();
+    if (span == 0) { //ALL OF THEM: each older dot is drawn once, small and see-through, into a picture that stays (so where they crowd it gets denser); the last 2 seconds move on top
+        auto& layer = mapLayer[map]; span = 47;
+        const float scale = juce::jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int iw = juce::jmax(1, juce::roundToInt(w*scale)), ih = juce::jmax(1, juce::roundToInt(h*scale));
+        const std::array<float, 3> made = map == 0 ? std::array<float, 3>{pitchTop, mapTop, mapBottom} : std::array<float, 3>{highsLine() + (highsOver ? 1000.0f : 0.0f), map == 2 ? pitchTop : mapTop, map == 2 ? 0.0f : mapBottom};
+        if (!layer.image.isValid() || layer.image.getWidth() != iw || layer.image.getHeight() != ih || layer.made != made) {layer.image = juce::Image(juce::Image::ARGB, iw, ih, true); layer.drawn = 0; layer.made = made;}
+        const size_t upTo = n > span ? (size_t)(n - span) : 0; //(a long song is redrawn over a few frames, so resizing never stalls)
+        if (layer.drawn < upTo) {
+            juce::Graphics lg(layer.image); lg.addTransform(juce::AffineTransform::scale((float)iw/w, (float)ih/h));
+            for (int k2 = 0; k2 < 3000 && layer.drawn < upTo; ++k2) drawMapWin(lg, mapLog[layer.drawn++], map, {0.0f, 0.0f, w, h}, u*2.1f, 0.42f);
+        }
+        g.setOpacity(1.0f); g.drawImage(layer.image, box);
+    }
+    for (int age = juce::jmin(span, n) - 1; age >= 0; --age) {
+        const float f = mapAge(age, span), ending = (float)(span - age)/(float)juce::jmax(6, span/16);
+        drawMapWin(g, mapLog[(size_t)(n - 1 - age)], map, box, u*(1.9f + 3.4f*f), lesser(0.10f + 0.85f*f, 0.10f*lesser(ending, 1.0f) + 0.85f*f));
+    }
+}
+
+//At the top of their shapes and never over each other
+void AirwindowsMeter::paintHoldNames(juce::Graphics& g, int map, juce::Rectangle<float> area, float fs)
+{
+    const float left = area.getX(), top = area.getY(), w = area.getWidth(), h = area.getHeight(), bottom = top + h;
+    juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(juce::Rectangle<float>(left, top, w, h).toNearestInt()); std::vector<juce::Rectangle<float>> taken; const float size = fs*0.88f, tall = size*1.15f;
+    for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown && !hold.shape[map].isEmpty()) {
+        const auto onto = holdOnto(hold, map, area); if (!hold.shape[map].getBoundsTransformed(onto).intersects(juce::Rectangle<float>(left, top, w, h))) continue;
+        const auto tip = hold.tip[map].transformedBy(onto); const float wide = lesser(font(size, true).getStringWidthFloat(hold.name) + 4.0f, w);
+        juce::Rectangle<float> r(juce::jlimit(left, left + w - wide, tip.x - wide*0.5f), juce::jlimit(top, bottom - tall, tip.y - tall - 1.0f), wide, tall); const float from = r.getY();
+        for (int tries = 1; tries < 17 && std::any_of(taken.begin(), taken.end(), [&](const auto& o) {return o.intersects(r);}); ++tries) r.setY(juce::jlimit(top, bottom - tall, from + tall*(float)((tries + 1)/2)*(tries%2 == 1 ? 1.0f : -1.0f)));
+        taken.push_back(r); g.setFont(font(size, true)); g.setColour(kBack.withAlpha(0.75f)); for (int q = 0; q < 9; ++q) if (q != 4) g.drawText(hold.name, r.translated((float)(q%3 - 1), (float)(q/3 - 1)), juce::Justification::centred, false);
+        g.setColour(kHold[i]); g.drawText(hold.name, r, juce::Justification::centred, false);
+    }
+}
+
+//THE THIRD MAP: Hz across as in foundation, tone up (warm at the bottom, bright at the top). It leaves the level out, so a loud mix does not pile up under 0 dB here; louder dots are bigger instead.
+void AirwindowsMeter::paintCross(juce::Graphics& g, const Layout& l)
+{
+    const float fs = l.fs, u = l.u, headX = 2.0f, left = (float)l.x0, w = (float)(l.x1 - l.x0), top = (float)l.crossY; const bool open = l.crossH > 0;
+    auto text = [&](const juce::String& t, float x, float y, float ww, juce::Justification j, juce::Colour c, float size, bool bold = false) {g.setColour(c); g.setFont(font(size, bold)); g.drawFittedText(t, juce::Rectangle<float>(x, y - fs*0.7f, ww, fs*1.4f).toNearestInt(), j, 1, 0.7f);};
+    const float headH = open ? fs*2.0f : (float)l.crossBar, cy = top + headH*0.5f, r = fs*0.38f, tx = fs*0.45f + 2.0f; juce::Path tri;
+    g.setColour(kPanelDark); g.fillRect(headX, top, open ? left - headX : (float)l.x1 - headX, open ? (float)l.crossH : headH); g.setColour(kPanel); g.fillRect(headX, top, left - headX, headH);
+    if (open) tri.addTriangle(tx, cy - r*0.8f, tx + r*2.0f, cy - r*0.8f, tx + r, cy + r); else tri.addTriangle(tx + r*0.2f, cy - r, tx + r*0.2f, cy + r, tx + r*1.9f, cy);
+    g.setColour(juce::Colour(200, 205, 215)); g.fillPath(tri); text("Hz v tone", fs*1.7f, cy, left - fs*1.7f, juce::Justification::centredLeft, kText, fs, true);
+    hits.push_back({juce::Rectangle<float>(headX, top, left - headX, headH).toNearestInt(), hitCross}); if (!open) return;
+    const juce::Rectangle<float> area(left, top, w, (float)l.crossH); const float bottom = area.getBottom(), under = bottom + fs*0.75f; if (w < 20.0f || l.crossH < 8) return;
+    auto X = [&](float v) {return left + v*w;}; auto up = [&](float v) {return bottom - v*area.getHeight();};
+    const juce::Colour line = kEdge.withAlpha(0.22f), low(105, 235, 135), high(255, 125, 115), mid(140, 185, 255); const float midMark = juce::jlimit(0.02f, 0.98f, toneAt(tune[18]));
+    g.setColour(juce::Colour(17, 20, 26)); g.fillRect(area);
+    {
+        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(area.toNearestInt()); paintHoldShapes(g, 2, area, u);
+        g.setColour(line); for (float dB : {-18.0f, -12.0f, -6.0f, 6.0f, 12.0f, 18.0f}) g.fillRect(left, std::floor(up(toneAt(tune[18]) + dB/(2.0f*toneSpan))), w, 1.0f);
+        g.setColour(mid.withAlpha(0.45f)); g.fillRect(left, up(midMark) - 0.75f, w, 1.5f);
+    }
+    const float wx = fs*1.7f, ww = left - wx - fs*0.5f; //what up and down mean, on the left
+    text("bright", wx, juce::jmax(top + headH + fs*0.8f, top + fs*2.9f), ww, juce::Justification::centredRight, high, fs*0.92f, true); text("warm", wx, bottom - fs*0.8f, ww, juce::Justification::centredRight, low, fs*0.92f, true);
+    if (const float y = up(midMark); y > top + headH + fs*2.4f && y < bottom - fs*2.2f) text("balanced", wx, y, ww, juce::Justification::centredRight, mid, fs*0.92f, true);
+    hzLeft[1] = left; hzWide[1] = w; hits.push_back({juce::Rectangle<float>(left, bottom, w, (float)l.axisH).toNearestInt(), hitHzCross}); paintHz(g, area, under, fs);
+    paintDots(g, 2, area, u); paintHoldNames(g, 2, area, fs); mapBox[2] = area; juce::ignoreUnused(X);
+}
+
 void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
 {
     const auto& s = l.sec[k]; const bool detail = k == 2; const float fs = l.fs, u = l.u;
@@ -692,23 +803,10 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
     static constexpr int marks[] = {24, 18, 12, 6, 3, 0, -3, -6, -9, -12, -18, -24, -36, -60}; const bool close = level(-3.0f) - level(0.0f) > fs*5.0f; //zoomed in: every 3 dB near the top
     auto shows = [&](int db) {const float y = level((float)db); return y > top - 1.0f && y < bottom && (close || db%6 == 0);};
     float ringX = 0.5f, ringY = -1.0f; mapRing(detail, ringX, ringY);
-    auto holdOnto = [&](const Hold& hold) {const float across = detail ? w : w*(pitchMost - pitchLow)/(pitchTop - pitchLow), tall = h*hold.range/(mapTop - mapBottom); return juce::AffineTransform(across, 0.0f, left, 0.0f, -tall, bottom + mapBottom/(mapTop - mapBottom)*h);}; //from a hold's own scales to this map
     const float lowMark = tune[18] - tune[4] > 0.0f ? juce::jlimit(0.0f, 1.0f, toneAt(tune[18] - tune[4])) : 0.0f, highMark = tune[18] + tune[5] < 1.0f ? juce::jlimit(0.0f, 1.0f, toneAt(tune[18] + tune[5])) : 1.0f, midMark = juce::jlimit(0.02f, 0.98f, toneAt(tune[18]));
     {
         juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(juce::Rectangle<float>(left, top, w, h).toNearestInt());
-        if (std::any_of(holds.begin(), holds.end(), [](const Hold& o) {return o.used() && o.shown;})) {
-            auto& layer = holdLayer[detail ? 1 : 0]; const float scale = juce::jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int iw = juce::jmax(1, juce::roundToInt(w*scale)), ih = juce::jmax(1, juce::roundToInt(h*scale));
-            const std::array<float, 4> made{(float)holdVersion, detail ? 0.0f : pitchTop, mapTop, mapBottom};
-            if (!layer.image.isValid() || layer.image.getWidth() != iw || layer.image.getHeight() != ih || layer.made != made) {
-                layer.image = juce::Image(juce::Image::ARGB, iw, ih, true); layer.made = made; juce::Graphics lg(layer.image); lg.addTransform(juce::AffineTransform::translation(-left, -top).scaled((float)iw/w, (float)ih/h));
-                for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown) {
-                    const auto onto = holdOnto(hold); const juce::Colour c = kHold[i];
-                    lg.setColour(c.withAlpha(0.10f)); lg.fillPath(hold.shape[detail ? 1 : 0], onto); lg.fillPath(hold.core[detail ? 1 : 0], onto);
-                    juce::Path edge = hold.shape[detail ? 1 : 0]; edge.applyTransform(onto); lg.setColour(c.withAlpha(0.95f)); lg.strokePath(edge, juce::PathStrokeType(greater(1.2f, u*1.7f), juce::PathStrokeType::curved));
-                }
-            }
-            g.setOpacity(1.0f); g.drawImage(layer.image, juce::Rectangle<float>(left, top, w, h));
-        }
+        paintHoldShapes(g, detail ? 1 : 0, {left, top, w, h}, u);
         g.setColour(line); for (int db : marks) if (shows(db)) g.fillRect(left, std::floor(level((float)db)), w, 1.0f);
         if (detail && tuneOpen) { //where the swing bar lights up
             g.setColour(low.withAlpha(0.13f)); g.fillRect(left, top, X(lowMark) - left, h); g.setColour(high.withAlpha(0.13f)); g.fillRect(X(highMark), top, left + w - X(highMark), h);
@@ -749,48 +847,11 @@ void AirwindowsMeter::paintMap(juce::Graphics& g, const Layout& l, int k)
         }
         text("bright", left + w - fs*4.4f, under, fs*4.0f, juce::Justification::centredRight, high, fs*0.92f, true);
     } else {
-        hzLeft = left; hzWide = w; hits.push_back({juce::Rectangle<float>(left, bottom, w, (float)l.axisH).toNearestInt(), hitHz});
-        text("20 Hz", left, under, fs*3.4f, juce::Justification::centredLeft, kSoft, fs*0.85f);
-        struct Mark {const char* t; float pitch;}; static const Mark hz[9] = {{"40", 29.3f}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 142.5f}, {"2k", 159.0f}, {"5k", 177.0f}, {"10k", 191.0f}};
-        float last = left + fs*3.0f;
-        for (const Mark& m : hz) {
-            const float x = X((m.pitch - pitchLow)/(pitchTop - pitchLow)); if (x > left + w) continue;
-            g.setColour(line); g.fillRect(std::floor(x), top, 1.0f, h);
-            if (x - fs*1.2f < last || x > left + w) continue;
-            text(m.t, lesser(x, left + w - fs*1.7f) - fs*2.0f, under, fs*4.0f, juce::Justification::centred, kSoft, fs*0.85f); last = x + fs*1.2f;
-        }
+        hzLeft[0] = left; hzWide[0] = w; hits.push_back({juce::Rectangle<float>(left, bottom, w, (float)l.axisH).toNearestInt(), hitHz});
+        paintHz(g, {left, top, w, h}, under, fs);
     }
-    { //THE DOTS, oldest first
-        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(juce::Rectangle<float>(left, top, w, h).toNearestInt());
-        const juce::Rectangle<float> box(left, top, w, h); const int n = (int)mapLog.size(); int span = trailWindows();
-        if (span == 0) { //ALL OF THEM: each older dot is drawn once, small and see-through, into a picture that stays (so where they crowd it gets denser); the last 2 seconds move on top
-            auto& layer = mapLayer[detail ? 1 : 0]; span = 47;
-            const float scale = juce::jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int iw = juce::jmax(1, juce::roundToInt(w*scale)), ih = juce::jmax(1, juce::roundToInt(h*scale));
-            const std::array<float, 3> made{detail ? highsLine() + (highsOver ? 1000.0f : 0.0f) : pitchTop, mapTop, mapBottom};
-            if (!layer.image.isValid() || layer.image.getWidth() != iw || layer.image.getHeight() != ih || layer.made != made) {layer.image = juce::Image(juce::Image::ARGB, iw, ih, true); layer.drawn = 0; layer.made = made;}
-            const size_t upTo = n > span ? (size_t)(n - span) : 0; //(a long song is redrawn over a few frames, so resizing never stalls)
-            if (layer.drawn < upTo) {
-                juce::Graphics lg(layer.image); lg.addTransform(juce::AffineTransform::scale((float)iw/w, (float)ih/h));
-                for (int k2 = 0; k2 < 3000 && layer.drawn < upTo; ++k2) drawMapWin(lg, mapLog[layer.drawn++], detail, {0.0f, 0.0f, w, h}, u*2.1f, 0.42f);
-            }
-            g.setOpacity(1.0f); g.drawImage(layer.image, box);
-        }
-        for (int age = juce::jmin(span, n) - 1; age >= 0; --age) {
-            const float f = mapAge(age, span), ending = (float)(span - age)/(float)juce::jmax(6, span/16);
-            drawMapWin(g, mapLog[(size_t)(n - 1 - age)], detail, box, u*(1.9f + 3.4f*f), lesser(0.10f + 0.85f*f, 0.10f*lesser(ending, 1.0f) + 0.85f*f));
-        }
-    }
-    { //the names of the holds, at the top of their shapes and never over each other
-        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(juce::Rectangle<float>(left, top, w, h).toNearestInt()); std::vector<juce::Rectangle<float>> taken; const float size = fs*0.88f, tall = size*1.15f;
-        for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown && !hold.shape[detail ? 1 : 0].isEmpty()) {
-            const auto onto = holdOnto(hold); if (!hold.shape[detail ? 1 : 0].getBoundsTransformed(onto).intersects(juce::Rectangle<float>(left, top, w, h))) continue;
-            const auto tip = hold.tip[detail ? 1 : 0].transformedBy(onto); const float wide = lesser(font(size, true).getStringWidthFloat(hold.name) + 4.0f, w);
-            juce::Rectangle<float> r(juce::jlimit(left, left + w - wide, tip.x - wide*0.5f), juce::jlimit(top, bottom - tall, tip.y - tall - 1.0f), wide, tall); const float from = r.getY();
-            for (int tries = 1; tries < 17 && std::any_of(taken.begin(), taken.end(), [&](const auto& o) {return o.intersects(r);}); ++tries) r.setY(juce::jlimit(top, bottom - tall, from + tall*(float)((tries + 1)/2)*(tries%2 == 1 ? 1.0f : -1.0f)));
-            taken.push_back(r); g.setFont(font(size, true)); g.setColour(kBack.withAlpha(0.75f)); for (int q = 0; q < 9; ++q) if (q != 4) g.drawText(hold.name, r.translated((float)(q%3 - 1), (float)(q/3 - 1)), juce::Justification::centred, false);
-            g.setColour(kHold[i]); g.drawText(hold.name, r, juce::Justification::centred, false);
-        }
-    }
+    paintDots(g, detail ? 1 : 0, {left, top, w, h}, u);
+    paintHoldNames(g, detail ? 1 : 0, {left, top, w, h}, fs);
     mapBox[detail ? 1 : 0] = juce::Rectangle<float>(left, top, w, h);
     if (!detail && tuneOpen) { //THE SHAPE: the thick outline hugs the dots of the last few seconds; the band is where hits sit, from steady (inside) to wild (outside). Width = what the foundation bar reads, height = what the punch bar reads, with the marks of those two bars
         const MapShape m = mapShape();
@@ -862,11 +923,11 @@ juce::String AirwindowsMeter::highsText(bool shorter) const
 void AirwindowsMeter::findHover()
 {
     hoverWin = -1; hoverIn = -1; const juce::int64 n = (juce::int64)mapLog.size(); if (n == 0 || !mapView()) return;
-    for (int m = 0; m < 2; ++m) if (mapBox[m].contains(hoverAt)) {
+    for (int m = 0; m < maps; ++m) if (mapBox[m].contains(hoverAt)) {
         const int trailing = trailWindows(); const juce::int64 span = trailing == 0 ? juce::jmin<juce::int64>(n, 20000) : juce::jmin<juce::int64>(n, trailing); float best = juce::square(greater(9.0f, layout().fs*0.95f)); MapDot d;
         for (juce::int64 age = 0; age < span; ++age) for (int ch = 0; ch < 2; ++ch) { //(newest first: of two on the same spot the newer one)
-            if (!mapDot(mapLog[(size_t)(n - 1 - age)], ch, m == 1, d)) continue;
-            const float away = hoverAt.getDistanceSquaredFrom({mapBox[m].getX() + d.x*mapBox[m].getWidth(), mapBox[m].getBottom() - d.y*mapBox[m].getHeight()}); if (away < best - 0.5f) {best = away; hoverWin = mapGone + n - 1 - age; hoverIn = m == 1 ? 2 : 0;}
+            if (!mapDot(mapLog[(size_t)(n - 1 - age)], ch, m, d)) continue;
+            const float away = hoverAt.getDistanceSquaredFrom({mapBox[m].getX() + d.x*mapBox[m].getWidth(), mapBox[m].getBottom() - d.y*mapBox[m].getHeight()}); if (away < best - 0.5f) {best = away; hoverWin = mapGone + n - 1 - age; hoverIn = m == 2 ? 3 : m == 1 ? 2 : 0;}
         }
         return;
     }
@@ -891,9 +952,9 @@ void AirwindowsMeter::paintHover(juce::Graphics& g, const Layout& l)
             g.setColour(ink); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*3.6f); g.setColour(juce::Colours::white); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*1.7f);
         }
     }
-    for (int m = 0; m < 2; ++m) if (!mapBox[m].isEmpty()) {
-        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(mapBox[m].expanded(u*2.0f).toNearestInt()); drawMapWin(g, win, m == 1, mapBox[m], u*5.0f, 1.0f);
-        if (mapDot(win, loud, m == 1, d)) {const float x = mapBox[m].getX() + d.x*mapBox[m].getWidth(), y = mapBox[m].getBottom() - d.y*mapBox[m].getHeight(), r = u*8.5f; g.setColour(ink); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*4.2f); g.setColour(juce::Colours::white); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*2.0f);}
+    for (int m = 0; m < maps; ++m) if (!mapBox[m].isEmpty()) {
+        juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(mapBox[m].expanded(u*2.0f).toNearestInt()); drawMapWin(g, win, m, mapBox[m], u*5.0f, 1.0f);
+        if (mapDot(win, loud, m, d)) {const float x = mapBox[m].getX() + d.x*mapBox[m].getWidth(), y = mapBox[m].getBottom() - d.y*mapBox[m].getHeight(), r = u*8.5f; g.setColour(ink); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*4.2f); g.setColour(juce::Colours::white); g.drawEllipse(x - r, y - r, r*2.0f, r*2.0f, u*2.0f);}
     }
     //what it says
     auto num = [](float v, int places) {const juce::String t(v, places); return t == "-0.0" || t == "-0" ? juce::String("0") : t;}; struct Line {juce::Colour dot; juce::String name, value;}; std::vector<Line> lines;
@@ -951,8 +1012,9 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
     tuneDragging = -1; trimDragging = 0;
     const int id = hitAt(event.getPosition()); const bool twice = event.getNumberOfClicks() > 1;
     if (id >= hitFold && id < hitFold + 3) {(mapView() ? mapFolded : folded) ^= 1 << (id - hitFold); repaint(); return;}
-    if (id == hitFoldAll) {int& f = mapView() ? mapFolded : folded; f = (f & 7) == 7 ? 0 : 7; repaint(); return;}
-    if (id >= hitTimeline && id <= hitWide) {viewMode = id - hitTimeline; repaint(); return;}
+    if (id == hitCross) {mapFolded ^= 8; repaint(); return;}
+    if (id == hitFoldAll) {int& f = mapView() ? mapFolded : folded; f = (f & 7) == 7 ? f & 8 : f | 7; repaint(); return;}
+    if (id >= hitTimeline && id <= hitAllMaps) {viewMode = id - hitTimeline; repaint(); return;}
     if (id >= hitHold && id < hitHold + holdMost) {
         const int i = id - hitHold; Hold& h = holds[(size_t)i];
         if (h.used()) {if (event.mods.isPopupMenu()) {if (onHoldMenu) onHoldMenu(i);} else {h.shown = !h.shown; writeHolds();}}
@@ -966,9 +1028,10 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
         else {const float at = juce::jlimit(0.0f, 1.0f, 1.0f - ((float)event.y - dbAbove)/dbTall); trimDragging = 6; dbUpper = at > 0.5f; dbGrabbed = mapBottom + at*(mapTop - mapBottom);}
         return;
     }
-    if (id == hitHz) {
+    if (id == hitHz || id == hitHzCross) {
+        hzOn = id == hitHz ? 0 : 1;
         if (twice) {pitchTop = pitchUsual; repaint();}
-        else {trimDragging = 5; hzGrabbed = pitchLow + ((float)event.x - hzLeft)/hzWide*(pitchTop - pitchLow);}
+        else {trimDragging = 5; hzGrabbed = pitchLow + ((float)event.x - hzLeft[hzOn])/hzWide[hzOn]*(pitchTop - pitchLow);}
         return;
     }
     if (id == hitTrail) {if (twice) {trail = trailUsual; repaint();} else {trimDragging = 4; trimDragStart = (float)trail;} return;}
@@ -1012,7 +1075,7 @@ void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
         if (dbUpper || b == 0.0f) t = juce::jlimit(b + 0.2f, topMost, b + greater(dbGrabbed - b, 0.01f)/at); //(at silence there is nothing more to bring in from below: the top follows instead)
         if (t != mapTop || b != mapBottom) {mapTop = t; mapBottom = b; repaint();}
     } else if (trimDragging == 5) { //the place you hold stays under the mouse: pull left and the highs come in
-        const float at = juce::jmax(0.05f, ((float)event.x - hzLeft)/hzWide), v = juce::jlimit(100.0f, pitchMost, pitchLow + (hzGrabbed - pitchLow)/at); if (v != pitchTop) {pitchTop = v; repaint();}
+        const float at = juce::jmax(0.05f, ((float)event.x - hzLeft[hzOn])/hzWide[hzOn]), v = juce::jlimit(100.0f, pitchMost, pitchLow + (hzGrabbed - pitchLow)/at); if (v != pitchTop) {pitchTop = v; repaint();}
     } else if (trimDragging == 4) {
         const int v = juce::jlimit(0, trailSteps - 1, juce::roundToInt(trimDragStart + up/18.0f)); if (v != trail) {trail = v; repaint();}
     } else if (trimDragging != 0) {
@@ -1033,5 +1096,5 @@ void AirwindowsMeter::mouseMove(const juce::MouseEvent& event)
     }
     const int id = hitAt(event.getPosition());
     const bool drags = id == hitDb || id == hitDbDetail || id == hitOver || id == hitTrail || id == hitTrimPeak || id == hitTrimSlew || (id >= 0 && id < kTuneCount && id != 12 && id != 17);
-    setMouseCursor(id == hitHz ? juce::MouseCursor::LeftRightResizeCursor : drags ? juce::MouseCursor::UpDownResizeCursor : (id >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
+    setMouseCursor(id == hitHz || id == hitHzCross ? juce::MouseCursor::LeftRightResizeCursor : drags ? juce::MouseCursor::UpDownResizeCursor : (id >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor));
 }

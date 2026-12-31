@@ -209,12 +209,14 @@ struct AirwindowsMeter : public juce::Component
     int folded = 0, timeMode = 0;
     struct Layout {
         float u = 1.0f, fs = 13.0f; bool any = true; int x0 = 0, x1 = 0, balY = 0, balH = 0, rulerY = 0, rulerH = 0, footY = 0, footH = 0;
-        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
+        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int crossY = 0, crossH = 0, crossBar = 0; /*THE THIRD MAP: its top and height, or while folded the row left of it*/ int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
     //It has its own folding. Chris's rule for highs (his 0.6.8 video): dots past full scale may go as high as the RMS line of the section above, so a louder mix may have more of them. Measured on the hits (30 Dec 2026) that line is where highs REACH, not a ceiling: the brightest 1 in 100 moments of the typical hit sit on it, lower in the 60s, higher now, and bigger hits go past it more. So the line is drawn where the hits of your years and genre reach (HitHighs.h), and dots past it only turn yellow while more of them are than in the hits. overDb: how many dB further than the hits you let them go.
     //viewMode 2 = the same maps, each over the whole width and under each other.
-    int viewMode = 0, mapFolded = 0; float overDb = 0.0f; static constexpr int viewModes = 3; bool mapView() const {return viewMode != 0;}
+    //viewMode 3 = both maps side by side and THE THIRD MAP under them (his idea, 31 Dec 2026): foundation's Hz across, tone up (warm to bright), the level left out except that louder dots are bigger. With the other two these are the three sides of one box. Its fold is bit 3 of mapFolded.
+    //In everything that takes a map: 0 = foundation, 1 = tone (detail), 2 = Hz v tone.
+    int viewMode = 0, mapFolded = 0; float overDb = 0.0f; static constexpr int viewModes = 4; static constexpr int maps = 3; bool mapView() const {return viewMode != 0;}
     int foldNow() const {return mapView() ? mapFolded : folded;}
     static constexpr float topUsual = 1.1f, topMost = 4.0f, pitchLow = -2.0f, pitchMost = 201.0f, pitchUsual = 150.0f; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB until you drag it, +24 dB at most), and foundation's bass position (199 - the timeline's), from 20 Hz; anything beyond an edge piles up there
     float mapTop = topUsual, mapBottom = 0.0f; //both maps' height range: drag the dB scale (its upper half moves the top, its lower half the bottom), double-click = the usual
@@ -229,30 +231,31 @@ struct AirwindowsMeter : public juce::Component
     bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
     int trailWindows() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return 0; return trailInBars() ? juce::jlimit(12, 6000, juce::roundToInt((double)trailBar[t]/barStep)) : trailSec[t]*44100/1881;} //0 = all
     juce::String trailText() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return "dots: all"; return trailInBars() ? "dots: " + juce::String(trailBar[t]) + (trailBar[t] == 1 ? " bar" : " bars") : "dots: " + juce::String(trailSec[t]) + " s";}
-    struct MapLayer {juce::Image image; size_t drawn = 0; std::array<float, 3> made{}; /*overDb or pitchTop, and the height range, when it was drawn*/} mapLayer[2]; //"all": the older dots are drawn once, into a picture
+    struct MapLayer {juce::Image image; size_t drawn = 0; std::array<float, 3> made{}; /*overDb or pitchTop, and the height range, when it was drawn*/} mapLayer[maps]; //"all": the older dots are drawn once, into a picture
     //LINKED DOTS: the dot under the mouse, on either map or in punch, is the same 43 ms in all three. Kept by its number since the start, so it stays the same one while new ones arrive.
-    juce::int64 mapGone = 0, hoverWin = -1; juce::Point<float> hoverAt{-1.0f, -1.0f}; juce::Rectangle<float> mapBox[2], punchBox; int hoverIn = -1; /*0 foundation, 2 detail, 1 punch*/
+    juce::int64 mapGone = 0, hoverWin = -1; juce::Point<float> hoverAt{-1.0f, -1.0f}; juce::Rectangle<float> mapBox[maps], punchBox; int hoverIn = -1; /*0 foundation, 2 detail, 1 punch, 3 the third map*/
     void findHover(); void paintHover(juce::Graphics& g, const Layout& l); static float hzOf(float pitch); float highsLimit() const;
     hithighs::Zone highs; float highsShare = -1.0f; bool highsOver = false; float highsAt = 0.0f; juce::int64 highsSeen = 0; int highsMusic = 0, highsPast = 0; float highsLine() const {return highs.reach + overDb;} void measureHighs(); juce::String highsText(bool shorter) const; //the share of moments past the line since the last double-click (-1 = under 10 seconds of music), and whether that is more than in the hits
     void clearMap() {mapGone = 0; hoverWin = -1; mapLog.clear(); highsSeen = 0; highsMusic = highsPast = 0; highsShare = -1.0f; highsOver = false; for (auto& m : mapLayer) m = MapLayer();}
-    bool mapDot(const MapWin& win, int ch, bool detail, MapDot& d) const;
-    void drawMapWin(juce::Graphics& g, const MapWin& win, bool detail, juce::Rectangle<float> area, float r, float alpha) const;
+    bool mapDot(const MapWin& win, int ch, int map, MapDot& d) const;
+    void drawMapWin(juce::Graphics& g, const MapWin& win, int map, juce::Rectangle<float> area, float r, float alpha) const;
     void mapRing(bool detail, float& x, float& y) const;
     //THE SHAPE of foundation's dots over the last few seconds: where their middle is (position, dB), and how far they stray from it on average, sideways (what the foundation bar reads) and in dB (what the punch bar reads)
     struct MapShape {float x = 0.0f, db = 0.0f, side = 0.0f, tall = 0.0f; bool ok = false;}; MapShape mapShape() const; static constexpr float shapeReach = 2.0f; /*the outline is drawn at twice that, so most of the dots are inside it*/
     //THE HOLDS: up to eight shapes, each with a name and a colour, drawn behind both maps while they are switched on. A hold keeps everything since the start or the last double-click, however short the dots on screen are kept. All of them are saved with the project, as one text.
     static constexpr int holdSize = 64, holdMost = 8, holdNameMost = 24; static constexpr float holdTall = 2.0f; //the heights a hold covers: 0 to this
-    struct Hold {juce::String data, name; bool shown = true; juce::Path shape[2], core[2]; /*foundation, detail: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[2]; float range = holdTall; bool used() const {return data.isNotEmpty();}};
-    std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 4> made{};} holdLayer[2]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
+    struct Hold {juce::String data, name; bool shown = true; juce::Path shape[maps], core[maps]; /*foundation, detail, Hz v tone: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[maps]; float range = holdTall; bool used() const {return data.isNotEmpty();}};
+    std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 4> made{};} holdLayer[maps]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
     bool canHold() const; void takeHold(int slot); void readHolds(); void writeHolds(); static bool shapeHold(Hold& h); void clearHold(int slot); int holdCount() const {int n = 0; for (const Hold& h : holds) if (h.used()) ++n; return n;}
     void paintHoldRow(juce::Graphics& g, const Layout& l); std::function<void(int)> onHoldName, onHoldMenu; std::function<void()> onHoldClear;
-    void paintMap(juce::Graphics& g, const Layout& l, int k);
+    void paintMap(juce::Graphics& g, const Layout& l, int k); void paintCross(juce::Graphics& g, const Layout& l); void paintHz(juce::Graphics& g, juce::Rectangle<float> area, float under, float fs) const;
+    juce::AffineTransform holdOnto(const Hold& hold, int map, juce::Rectangle<float> area) const; void paintHoldShapes(juce::Graphics& g, int map, juce::Rectangle<float> area, float u); void paintHoldNames(juce::Graphics& g, int map, juce::Rectangle<float> area, float fs); void paintDots(juce::Graphics& g, int map, juce::Rectangle<float> area, float u);
     int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
     bool isFull() const {return sqrt(displayHeight/600.0f*61.8f)*1.618f > 10.0f;}
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitOver = 134, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141, hitHold = 150 /*to 157*/, hitHoldClear = 158};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitAllMaps = 133, hitOver = 134, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141, hitHold = 150 /*to 157*/, hitHoldClear = 158, hitHzCross = 160, hitCross = 161};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -264,7 +267,7 @@ struct AirwindowsMeter : public juce::Component
     float rangeLo[4] = {}, rangeHi[4] = {}; //the height range of the lines on the colour bars (balance, foundation, punch, detail), eased
     float peakTrimDb = 0.0f; //the same kind of display-only trim for the peak meter (drawn positions only; clip detection and scores stay at full level)
     float dbGrabbed = 0.0f, dbAbove = 0.0f, dbTall = 1.0f, mapAbove[2] = {0.0f, 0.0f}, mapTall[2] = {1.0f, 1.0f}; /*where each map is*/ bool dbUpper = true; //the same for the dB scale: the height you took hold of, where the maps are, and in which half
-    float hzGrabbed = 0.0f, hzLeft = 0.0f, hzWide = 1.0f; //the position on the Hz scale you took hold of, and where the map is
+    float hzGrabbed = 0.0f, hzLeft[2] = {0.0f, 0.0f}, hzWide[2] = {1.0f, 1.0f}; int hzOn = 0; //the position on the Hz scale you took hold of, where the two maps with that scale are (foundation, Hz v tone), and on which of them you are
     int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb, 4 = trail, 5 = pitchTop (sideways), 6 = mapTop / mapBottom
     float trimDragStart = 0.0f;
     //HINT TUNING (a small "tune" label at the bottom right shows or hides it): where each hint switches on, 0-1. Index = section*2 + (0 = the "more" hint

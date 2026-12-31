@@ -206,4 +206,10 @@ never merge into `main`, never hand-edit generated files.
 
 ## "detail" is now called "tone" (31 Dec 2026)
 - Shown names only (`kName`, the hover box). Code, tune settings, saved holds and projects still say detail; the hint-lab file from the Analyser too.
-- The spinoff plugin "meterDARK Cube" lives on branch `meterdark-cube` (this branch plus the Hz v tone map); it has its own plugin code, so both load side by side.
+
+# THIS BRANCH: meterDARK Cube (31 Dec 2026), a spinoff to try ideas in, loads beside meterDARK
+- Branch `meterdark-cube` = `meterdark` plus this. Own name, plugin code MDcb, bundle id and defaults file (`<app data>/meterDARK Cube/defaults.xml`; until that exists it starts from meterDARK's, in the "3 maps" view). It reads the same hit target, hintLAB and gradeLAB files as meterDARK. Changes for both go into `meterdark` first and are merged in here; never merge this branch back without his go.
+- THE THIRD MAP, "Hz v tone" (view "3 maps", viewMode 3, `paintCross`): foundation's Hz across, tone up. No level in it, only as the size of the dots. Same dots, colours, holds, hover link and Hz zoom as the others. Folds with bit 3 of `mapFolded`.
+- `mapDot`, `drawMapWin`, `mapLayer`, `holdLayer`, `Hold::shape` take a map number: 0 foundation, 1 tone, 2 Hz v tone. Hold data "4:" = three grids; "3:" (meterDARK) still loads and has no third shape. meterDARK cannot read "4:".
+- His plan: 1. this flat map, to see whether it shows something new on solo parts and full mixes. 2. If so: a cube in the middle with its sides opened flat, any or all; punch as its timeline (drag over a part of the song and the cube shows that part). 3. Then the joint cloud in the Analyser's library test.
+- Checked with his test (sine + saw without fundamental, volume, pitch and filter swept): they make a cross on this map, volume does not move it. On Teen Spirit verse and chorus differ clearly.
