@@ -74,7 +74,7 @@ Grades and the Meter version
     recent peaks sat at -1 dBFS, so turning a file up or down does not change its grade. Losing dynamics still does. "As the file is"
     shows what Chris's Meter gives the file at its own volume. Every tab follows this choice, and meterDARK works the same way.
     Limits: files whose peaks sit below about -40 dBFS are not lifted all the way, and Chris's extra penalty for clipping at full scale
-    does not apply when matched (what clipping did to the sound still counts). After updating, press "Build records" once so the tone bars match too.
+    does not apply when matched (what clipping did to the sound still counts). After updating, press "Build records" once so the balance bars match too.
   The Library shows the newest Meter's grades only (its version is beside that box), and yours next to them once you have re-scored in gradeLAB.
   When the analyser gains a new Meter version, every track is updated for it automatically when you open the app. If that
   version measures the audio differently, the track's audio file is read again from where it was when you added it; a
@@ -90,28 +90,28 @@ Possible duplicates
   shows only those. Right-click a track (or open its details) and choose "Not a duplicate" to stop it being flagged.
 
 The Library tab (overview)
-  Top: the selected track: name, grade, technical details, then a large tone bar (the meter's top colour bar over the track) and three small
-    bars under it, all on the same horizontal scale so playback lines up across all four. Rows are named foundation / punch / detail.
+  Top: the selected track: name, grade, technical details, then a large balance bar (the meter's top colour bar over the track) and three small
+    bars under it, all on the same horizontal scale so playback lines up across all four. Rows are named foundation / punch / tone.
     Each small bar lights up where that meter is leading the other two:
       Green = FOUNDATION leads (the low end and its movement carry that section).
       Blue = PUNCH leads (the peaks, hits and impact are out in front; it does not mean squashed).
-      Red = DETAIL leads (the slews, brightness and fine high detail are out in front).
+      Red = TONE leads (the brightness, the sharp edges and highs, is out in front).
       White in the big bar with all three small bars dark = balanced: nothing leads.
       A lit bar says "this is what dominates here", not "this is wrong".
     A line under the bars says in words who leads at the playhead or mouse
-    ("2:41 punch leads", "punch + detail lead", "balanced").
-    "Overlay lines" (off by default) draws, inside each small bar, a line: foundation = bass position, punch = peak, detail = slew.
+    ("2:41 punch leads", "punch + tone lead", "balanced").
+    "Overlay lines" (off by default) draws, inside each small bar, a line: foundation = bass position, punch = peak, tone = slew.
     Play / Stop plays the file from where it was when you added it. Click anywhere on the bars to start playing from that point (or drag to seek while playing); the playhead shows on the big bar.
     The yellow time + who-leads readout sits in the top row between the name and the grade (large; it follows playback live, or your mouse when nothing plays).
     When the window is tall (maximised) everything scales up and a details block appears under the legend: artist, album, year, genre, BPM / key (with confidence),
     format, added date, and the Meter's grade and directions (what the Full table's double-click shows).
-  Bottom: the list. Default columns: track name, a small tone strip, grade. Right-click the column header to add more columns (artist, album, year,
+  Bottom: the list. Default columns: track name, a small balance strip, grade. Right-click the column header to add more columns (artist, album, year,
     BPM, key, LUFS, peak, true peak, length, sample rate, bits, source, format); your choice is remembered. Click a header to sort.
   "Build / update records" makes the small lean record of every track from the window data already stored (no audio is read) and keeps tags and
     source up to date. Records are in the library's lean folder. "Full table" opens the old table.
   "Source" (Tidal, Spotify, Apple Music, Vinyl, CD, HDtracks, Qobuz, Other, or type your own in the full table's Source column) says where a copy came from.
   Copies of the same song (same artist + title, about the same length) are grouped: the list says "(3 versions)", the best one is marked "best"
-    (best grade, then higher sample rate), and "Compare versions" stacks their tone bars.
+    (best grade, then higher sample rate), and "Compare versions" stacks their balance bars.
   "Share packs..." exports a display pack (small) or a full pack (adds the replay blocks so others can regrade), each with or without track names, or imports a pack.
     Without names, the artist, title and album are left out too. With names, each record carries the name the Overview shows (artist - title from your current values, else the file name without folder or extension) and your
     current artist / title / album / year / genre. Packs never contain folders or paths. Imported tracks show as "(shared)", kept apart from your own measurements
@@ -129,7 +129,7 @@ THE HIT TARGET  ("this moves and balances like a finished hit record")
     The box beside the years chooses a genre: rock, electronic, soul / funk, pop or hip hop. A genre appears there once your library has 50 hits of it. meterDARK has the same choice (click the
     genre or the years under "hit target"); each app keeps its own.
   A hit = a track of yours with a Chart score of 85 or more. Every genre weighs the same, however many songs of it you have.
-  Two halves. Balance: foundation, punch and detail. Movement, which joins in between one and two and a half minutes of music: a strong, even beat, how much the balance line swings, and loudest
+  Two halves. Balance: foundation, punch and tone. Movement, which joins in between one and two and a half minutes of music: a strong, even beat, how much the balance line swings, and loudest
     moments that keep coming back to the same height. Movement is what tells hits apart: on 1,556 chart songs the number picks the bigger hit in 64% of pairs from the same years (balance alone: 54%,
     guessing: 50%). Pushing a limiter harder also makes peaks steadier, so that earns nothing past the middle of the hits.
   meterDARK gets the hits' readings by itself (hit-target.csv in its settings folder: year, genre and seven numbers per hit, no titles). In meterDARK, click "grade" at the top right to show the hit
@@ -170,12 +170,12 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
   Chris's rules (beside Shape test; for research): what he says a hit record's sound does, measured in every song and held against the charts: highs that stay under the RMS line, clouds that are
      broad and evenly spread, a tonal centre that moves about, big blue dots, no long clipping. Nothing is scanned again and nothing is changed. On screen: hits against never charted songs of the same
      years. rules-result.txt in the library folder also has high against low Chart score and the same artist; rules-songs.csv has every measurement.
-  3D view: the selected song's cloud over time as one body. Along: time. Across: foundation (Hz) or detail (warm to bright). Up: level. Wide and tall = it moves about, a thin red ribbon = crushed flat.
+  3D view: the selected song's cloud over time as one body. Along: time. Across: foundation (Hz) or tone (warm to bright). Up: level. Wide and tall = it moves about, a thin red ribbon = crushed flat.
      The strip under it gives each shape a letter, the same letter when it comes back. "Clearest window" uses the length that shows most contrast in that song; choose another to see it blur or break
      up. Drag to turn it, double-click to turn it back.
   In step 2 the two grades stand apart, under THE RESULT: they show how well the grades do now, they are nothing to tune with. What a grade can be made from is listed below them.
   4. Send to meterDARK: see "gradeLAB -> meterDARK" below. "meterDARK back to Chris's grade" undoes it.
-  The settings: foundation / punch / detail weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
+  The settings: foundation / punch / tone weight = how much each meter counts when they are compared; match = how much disagreement costs; build = how much a steadily rising
   score helps (below 0 it counts against a song); spread = how much strong moments at many energy levels help; curve = how sharply a full cloud beats a thin one. ADVANCED holds how each meter listens, and the
   tracks shared with you.
   "Balance range" and "Balance travel" (step 2) are the movement of the black line on meterDARK's top bar: how far it strays from its average over the song, and how much it moves in all. Up and down
@@ -189,7 +189,7 @@ The gradeLAB tab  (find out what hit records have in common, and tune the grade 
 The hintLAB tab  (this was called the Lab; its "Original scoring" part will move to a gradeLAB tab later)
   An experiment space. Nothing in it changes the Library's real grades.
   Click a track in the list: its dot in the top strips is drawn big, green if that gauge is inside the balanced zone, red if it would trigger a hint.
-  It works on meterDARK's three swing bars: FOUNDATION (steady / wild), PUNCH (dynamic / squashed) and DETAIL (warm / bright), worked out over your whole library.
+  It works on meterDARK's three swing bars: FOUNDATION (steady / wild), PUNCH (dynamic / squashed) and TONE (warm / bright), worked out over your whole library.
   Setting meterDARK from your library, two steps:
     1. Choose the tracks with the Library's filters (a genre, say), or leave them off to use everything.
     2. "Set from my library", with the share next to it: 15% each side means the outer 15% of the playing time lights up each end. It sets the scale of each reading, the balance
@@ -200,9 +200,9 @@ The hintLAB tab  (this was called the Lab; its "Original scoring" part will move
   The table shows each track's average readings and how much of the time each side lights (yellow = most of it).
   hintLAB opens on what was last sent. "Send again..." sends it once more and lists what differs from factory. "Use the hits' limits" switches hintLAB off.
   hintLAB IS OPTIONAL: without it, meterDARK's swing bars use broad limits taken from the hits, and they follow the years of its hit target. A bar you set yourself in meterDARK stays as you set it.
-  DETAIL is the average brightness of meterDARK's detail dots, louder moments counting for more, so volume makes no difference. Every track in the library has what it needs.
+  TONE is the average brightness of meterDARK's tone dots, louder moments counting for more, so volume makes no difference. Every track in the library has what it needs.
   In meterDARK a click on "hintLAB" goes back to the factory readings and marks, another click returns; a new export switches it on again.
-  ADVANCED (click to open) holds the constants that shape the readings. "Set from my library" sets the movement range, punch range, detail range and detail centre; the rest stay as they are.
+  ADVANCED (click to open) holds the constants that shape the readings. "Set from my library" sets the movement range, punch range, tone range and tone centre; the rest stay as they are.
   Detail decay and fill gate are no longer here: they only touch the grade. They are in gradeLAB, and in meterDARK's tune panel once "grade" is ticked.
   Original scoring (experiment): a copy of the newest original Meter's scoring with its constants as settings. Press
     "Re-score library" (a minute or so) to see which grades change and how the ranking moves. "Save settings..." keeps them
@@ -273,7 +273,7 @@ gradeLAB scoring
 
 gradeLAB -> meterDARK
   "4. Send to meterDARK" (gradeLAB tab) writes the scoring settings to meterDARK's settings folder (grade-tuning.xml). Every meterDARK built on the same original
-    Meter version picks them up within a second, even while open: its grade and tone colours then come from its own tuned copy of Chris's meter with these settings
+    Meter version picks them up within a second, even while open: its grade and its colours then come from its own tuned copy of Chris's meter with these settings
     (Chris's code itself is never changed), "gradeLAB" shows in yellow on its bottom row and the grade gets a *.
   In meterDARK: click "gradeLAB" to switch it off for that meter ("gradeLAB off", click again to switch back). "hintLAB" works the same way for the hint settings.
   "meterDARK back to Chris's grade" (gradeLAB tab) removes the file, so every meterDARK scores exactly as Chris's Meter again.
@@ -288,7 +288,7 @@ gradeLAB -> meterDARK
   hintLAB: under ADVANCED > CHECKS, "Level test" shows the readings do not change when a track is played quieter.
   hintLAB and gradeLAB: the results table lists only the tracks the LAB works from (the Library's filters, when "Lab uses filtered tracks" is on). Both have the same search box as the
     Full table (top right): every word must appear. It only narrows the list you see; it never changes which tracks set the triggers, get scored or ranked. The count shows "N of M tracks".
-  Overview: "Overlay lines" is on by default now (the lines sit inside the small foundation / punch / detail bars); the button turns them off.
+  Overview: "Overlay lines" is on by default now (the lines sit inside the small foundation / punch / tone bars); the button turns them off.
   gradeLAB "Re-score selected": click one track in the list (Ctrl/Shift-click for several) and press it to re-score only those with the current settings; the status line shows each track's old and new grade.
     (Fixed: re-scoring could crash the app. Results were written while the table was reading them, and a re-score started while the tracks were still reloading after switching "Use replay blocks".)
   The track store (21 Oct): the library is read from disk ONCE when the Analyser opens it and kept in memory. The Full table, the Overview, hintLAB and gradeLAB all read from that one copy.

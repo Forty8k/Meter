@@ -32,7 +32,7 @@ const std::vector<std::string>& ruleNames()
 const std::vector<Rule>& chrisRules()
 {
     static const std::vector<Rule> r{{"Highs stay under the RMS line", "fewer moments past his limit", kPast, -1}, {"Clouds evenly spread", "dots spread more evenly in all three sections", kEven, 1}, {"Dots cover a broad area", "taller cloud in punch", kAreaPeak, 1}, {"Tonal centre moves about", "the foundation line covers more octaves", kCentreRange, 1}, {"Big blue dots", "more moments that sound loud", kBlue, 1}, {"No long clipping", "shorter time spent clipping", kClip, -1},
-        {"Red area keeps coming back", "his idea, the key: more of the 2 second stretches reach the red area of detail", kRed2, 1}, {"Never long past the limit", "his idea, the clamp: the longest stretch of highs past the limit is shorter", kPastLong, -1}};
+        {"Red area keeps coming back", "his idea, the key: more of the 2 second stretches reach the red area of tone", kRed2, 1}, {"Never long past the limit", "his idea, the clamp: the longest stretch of highs past the limit is shorter", kPastLong, -1}};
     return r;
 }
 

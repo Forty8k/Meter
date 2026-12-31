@@ -975,7 +975,7 @@ private:
 
     void showHowToRead() {
         const juce::String t =
-            "THE GRADE is one number: 1 is best, 1000+ = off the end of the scale, blank = not measured yet. It is good when the three meters (foundation, punch, detail) stay balanced\n"
+            "THE GRADE is one number: 1 is best, 1000+ = off the end of the scale, blank = not measured yet. It is good when the three meters (foundation, punch, tone) stay balanced\n"
             "while their black lines are strong, when the score keeps climbing, and when the strong moments come at many different energy levels.\n\n"
             "MY GRADE: the same with your own settings from gradeLAB. The column appears after you press \"Re-score library\" there; tracks added since then are\n"
             "blank until you press it again. Re-scoring with Chris's settings takes the column away.\n\n"

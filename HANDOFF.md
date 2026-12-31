@@ -511,3 +511,11 @@ in the plugin, if ever exported, DO count for the `*`.
 - What sets the album tracks apart most: weak beat furthest off in 14% against 6% of the hits.
 - His key as a cap (number no better than 40 under 10% of `red_2s`): 66.2 stays 66.2, it touches 7 of 738 album tracks. Red AMOUNT on top: 69.8 +-4.5, but with LUFS in it is not separate (z 1.3), so it would mostly pay for loudness. NOT BUILT, his words: no clear gain, no need for further builds, it is working well.
 - Red amount on top, checked again when he asked: +3.2 +-3.1 on the pairs (66.2 to 69.3), +0.9 +-1.8 once loudness is in. Same weights on all other artists: hits v never +1.6 (-0.7 to 3.8), at the same loudness +0.2, big v small -0.1. Does not carry over: not built. Worth another look only with new songs.
+
+## "detail" is now called "tone" (31 Dec 2026, his choice), in both apps
+- Only what is shown. Code, saved settings, exported files and the hit target file still say detail / DETAIL keys: do not change those. Chris's own words stay too: the old grade parts authority / power / detail and his directions ("allow detail").
+- The coloured bar over the whole song, "Tone" in the Overview, is now "Balance", as in the plugin, so the word means one thing.
+
+## Hz against tone, first look (31 Dec 2026)
+- Only per-song files here, so no dots from the library. Dots from the sound of his Teen Spirit video (AAC): one dot tells verse from chorus with .91 (AUC, trained on one pass, tried on the other) without using level at all; Hz v dB .93, tone v dB .91, Hz alone .86, tone alone .81, all three .95. The loud song piles up at 0 dB in both maps with level, not in Hz v tone. Riff against chorus: nothing in any view (.47 to .59). Speech: "s" sounds stand clear of the voice (high and bright) in it.
+- Library, one average per song: Hz and tone go together (.75), hits sit where other hits sit 57% of the time against their own album's tracks: no better than tone alone. A real test needs the joint cloud per song in "Chris's rules".

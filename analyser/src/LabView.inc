@@ -433,7 +433,7 @@ private:
         if (sentNote.isNotEmpty()) t = sentNote + "   " + t;
         status.setText(t + (loadNote.isNotEmpty() ? "      (" + loadNote + ")" : juce::String()), juce::dontSendNotification);
     }
-    static constexpr const char* kSwing[3][3] = {{"foundation", "steady", "wild"}, {"punch", "dynamic", "squashed"}, {"detail", "warm", "bright"}};
+    static constexpr const char* kSwing[3][3] = {{"foundation", "steady", "wild"}, {"punch", "dynamic", "squashed"}, {"tone", "warm", "bright"}};
     static constexpr const char* kMarks[3][3] = {{"tune0", "tune9", "tune1"}, {"tune2", "tune11", "tune3"}, {"tune4", "tune18", "tune5"}}; //low distance, balance point, high distance
     juce::String fitNote;
     //The scale, balance point and ends of all three swing bars, from the tracks in the list (see mdark::fitHints)
@@ -498,7 +498,7 @@ private:
         for (size_t i = 0; i < mdark::hintParams().size(); ++i) {
             const auto& p = mdark::hintParams()[i];
             if (std::fabs(hints.v[i] - p.def) < 1.0e-9) continue;
-            changed.add(juce::String(p.group) + ": " + p.label + " = " + juce::String(hints.v[i], p.decimals) + p.unit + "   (factory " + juce::String(p.def, p.decimals) + p.unit + ")  "
+            changed.add(juce::String(juce::String(p.group) == "detail" ? "tone" : p.group) + ": " + p.label + " = " + juce::String(hints.v[i], p.decimals) + p.unit + "   (factory " + juce::String(p.def, p.decimals) + p.unit + ")  "
                         + "[live]");
         }
 
@@ -681,7 +681,7 @@ private:
             const juce::String ver = labVersionName();
             if (changed.isEmpty()) msg << "Every setting is Chris's original value, so meterDARK scores exactly as before (no gradeLAB marker).\n";
             else { msg << juce::String(changed.size()) << " setting" << (changed.size() == 1 ? "" : "s") << " differ from Chris's Meter " << ver << ":\n"; for (auto& c : changed) msg << "   " << c << "\n"; }
-            msg << "\nEvery meterDARK built on Meter " << ver << " picks this up within a second, even while open: the grade and tone colours come from these settings, "
+            msg << "\nEvery meterDARK built on Meter " << ver << " picks this up within a second, even while open: the grade and its colours come from these settings, "
                    "\"gradeLAB\" shows in yellow on its bottom row and the grade gets a *. Click \"gradeLAB\" there to switch it off for that meter; "
                    "\"meterDARK back to Chris's grade\" here switches it off for all of them.\n"
                    "It needs a meterDARK from 28 December 2026 or later: older ones ignore the weight, match, build and spread settings.\n"
@@ -870,7 +870,7 @@ private:
         int c[kShapeWindows + 1] = {}; for (auto& x : r.clearest) ++c[x.second + 1]; const int quick = juce::roundToInt(100.0*(c[1] + c[2] + c[3])/r.songs), slow = juce::roundToInt(100.0*(c[5] + c[6] + c[7])/r.songs);
         report.title = "Shape test:  " + juce::String(r.songs) + " songs, at 1 to 64 seconds";
         report.note = "Clearest at 4 seconds or less: " + juce::String(quick) + "% of the songs.  At 8: " + juce::String(juce::roundToInt(100.0*c[4]/r.songs)) + "%.  At 16 or more: " + juce::String(slow) + "%.  One steady shape: " + juce::String(juce::roundToInt(100.0*c[0]/r.songs)) + "%.";
-        const char* n[] = {"Foundation (Hz)", "Level (dB)", "Detail (slew)", "All three"}; report.rows.clear(); for (int m : {3, 0, 1, 2}) report.rows.push_back({juce::String(n[m]) + ",  usually clearest at " + windowText(r.typical[m]), r.chart[m], std::fabs(r.chart[m].z()) >= 2.9});
+        const char* n[] = {"Foundation (Hz)", "Level (dB)", "Tone (slew)", "All three"}; report.rows.clear(); for (int m : {3, 0, 1, 2}) report.rows.push_back({juce::String(n[m]) + ",  usually clearest at " + windowText(r.typical[m]), r.chart[m], std::fabs(r.chart[m].z()) >= 2.9});
         report.rowW = 310; report.rowSay = "more contrast in the bigger hit"; report.rowHelp = "High against low Chart score, on artists kept aside. 50% = guessing, grey zone = what luck alone can do."; report.why = r.saved ? "Nothing was changed. shape-songs.csv, shape-best.csv and shape-result.txt are in your library folder." : "The files could not be saved. Is one of them open in another program?";
         shape.shown = false; report.tuned = false; report.deep = true; report.shown = true; loadShapeBest(); resized(); report.resized(); report.repaint(); status.setText("Shape test done. The list has a \"Clearest at\" column.", juce::dontSendNotification);
     }
@@ -904,7 +904,7 @@ private:
         using namespace mdark::hits;
         struct M { const char *name, *more; };
         static const M m[] = {{"Grade", "grades better"}, {"Hit target", "is nearer the hit target"}, {"Energy", "is livelier"}, {"Match", "has the meters agree more"}, {"Build", "rises more"}, {"Balance range", "ranges further"}, {"Balance travel", "moves more, up or down"}, {"Spread", "uses more energy levels"}, {"Beat", "has the stronger, more even beat"}, {"Steady peaks", "keeps coming back to the same height"}, {"Foundation", "is wilder"}, {"Punch", "is more squashed"},
-                              {"Detail", "is brighter"}, {"Loudness", "is louder"}, {"Dynamic range", "is more dynamic"}, {"Tempo", "is faster"}, {"Length", "is longer"}};
+                              {"Tone", "is brighter"}, {"Loudness", "is louder"}, {"Dynamic range", "is more dynamic"}, {"Tempo", "is faster"}, {"Length", "is longer"}};
         constexpr int kinds = 17; //the first two (Report::kResults) are results, the rest are what a grade can be made from
         constexpr int kResults = Report::kResults;
         findSides(); const auto say = wordsFor(versus()); std::vector<size_t> in; for (size_t i = 0; i < tracks.size(); ++i) if (sides[i] >= 0) in.push_back(i);
@@ -1199,7 +1199,7 @@ private:
             settingsPanel.addAndMakeVisible(r->name); settingsPanel.addAndMakeVisible(r->slider);
         };
         if (mode == 0) {
-            const char* groups[4][2] = {{"foundation", "FOUNDATION  (steady / wild)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "DETAIL  (warm / bright)"}, {"all", "ALL THREE"}};
+            const char* groups[4][2] = {{"foundation", "FOUNDATION  (steady / wild)"}, {"punch", "PUNCH  (dynamic / squashed)"}, {"detail", "TONE  (warm / bright)"}, {"all", "ALL THREE"}};
             //the settings meterDARK shows (its "tuneN" settings) come first; the constants inside its code, which it has no controls for, sit behind ADVANCED
             for (auto& g : groups) {
                 addHeader(g[1]);
@@ -1211,7 +1211,7 @@ private:
             }
             addHeader(juce::String(advancedOpen ? "v " : "> ") + "ADVANCED  (fixed inside meterDARK, no controls there)");
             rows.getLast()->name.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, detail range and detail centre; the rest stay as they are. Send passes them all to meterDARK.");
+            rows.getLast()->name.setTooltip("Click to show or hide. These shape how the readings are measured. \"Set from my library\" sets the movement range, punch range, tone range and tone centre; the rest stay as they are. Send passes them all to meterDARK.");
             rows.getLast()->name.onClick = [this] { toggleAdvanced(); };
             if (advancedOpen) for (auto& g : groups) {
                 bool any = false;
@@ -1294,7 +1294,7 @@ private:
             auto& h = owner->table.getHeader();
             h.removeAllColumns();
             if (m == 0) {
-                const char* c[] = {"Track", "Grade", "Foundation", "Steady %", "Wild %", "Punch", "Dynamic %", "Squashed %", "Detail", "Warm %", "Bright %"};
+                const char* c[] = {"Track", "Grade", "Foundation", "Steady %", "Wild %", "Punch", "Dynamic %", "Squashed %", "Tone", "Warm %", "Bright %"};
                 for (int i = 0; i < 11; ++i) h.addColumn(c[i], i + 1, i == 0 ? 240 : (i == 1 ? 70 : 82), 30, 600, juce::TableHeaderComponent::defaultFlags);
             } else {
                 const char* c[] = {"Track", "Grade", "Lab grade", "Chart year", "Chart", "Moved"};

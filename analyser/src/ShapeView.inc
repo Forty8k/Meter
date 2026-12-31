@@ -1,4 +1,4 @@
-// The 3D view in gradeLAB (included by MainGui.cpp, inside its anonymous namespace): the selected song's cloud over time, as one body. Along: time. Across: foundation (Hz) or detail (warm to bright).
+// The 3D view in gradeLAB (included by MainGui.cpp, inside its anonymous namespace): the selected song's cloud over time, as one body. Along: time. Across: foundation (Hz) or tone (warm to bright).
 // Up: level. Its width and height are how far the dots stray each way, so a crushed chorus is a thin ribbon and an open verse a fat tube. Press and drag to turn it. See ShapeTest.h.
 
 class ShapeView : public juce::Component {
@@ -6,7 +6,7 @@ public:
     bool shown = false; std::function<void()> onClose;
     ShapeView() {
         for (auto* b : {&meterBox, &windowBox}) {addAndMakeVisible(b); b->setColour(juce::ComboBox::backgroundColourId, kPanel); b->setColour(juce::ComboBox::textColourId, kText); b->setColour(juce::ComboBox::outlineColourId, kDim.withAlpha(0.5f)); b->onChange = [this] {work(); repaint();};}
-        meterBox.addItem("Foundation", 1); meterBox.addItem("Detail", 2); meterBox.setSelectedId(1, juce::dontSendNotification); meterBox.setTooltip("What runs across: foundation (Hz) or detail (warm to bright, the slew meter). Up is level in both.");
+        meterBox.addItem("Foundation", 1); meterBox.addItem("Tone", 2); meterBox.setSelectedId(1, juce::dontSendNotification); meterBox.setTooltip("What runs across: foundation (Hz) or tone (warm to bright, the slew meter). Up is level in both.");
         const char* n[] = {"1 s", "2 s", "4 s", "8 s", "16 s", "32 s", "64 s"}; windowBox.addItem("Clearest window", 1); for (int i = 0; i < 7; ++i) windowBox.addItem(n[i], i + 2); windowBox.setSelectedId(1, juce::dontSendNotification);
         windowBox.setTooltip("How much time each slice looks at. A short window shows call and response, a long one verse against chorus. \"Clearest\" takes the one that shows most contrast in this song, after taking off what chance alone would give.");
         addAndMakeVisible(close); styleButton(close); close.onClick = [this] {shown = false; if (onClose) onClose();}; setMouseCursor(juce::MouseCursor::DraggingHandCursor);
