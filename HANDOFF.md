@@ -1,5 +1,9 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## THE UNSEEN TEST, fixed before the songs are in (31 Dec 2026)
+- Playlist "New test" (make_new_test_playlist.py + new-test-data.json, made in chat, not in the repo; he runs it): up to 200 pairs, half hip hop. Each a hit (Chart score 85 and up) by an artist the blob never learnt from, with a song of the same few years by a similar artist who never charted and is not in the library. new_test_found.csv says which is which.
+- Decided beforehand: HitBlob.h and kBlobPart stay as pushed today. The question is the share of pairs where the hit has the lower number, all of them and hip hop by itself, against the number without the blob. The songs get no Chart score until that is read, so they are not in the target. Expect about 73%; with 200 pairs +-7, hip hop alone +-10.
+
 ## THE BLOB IS IN THE HIT TARGET (31 Dec 2026, Opus 5.6). Analyser and meterDARK 3D only; the original meterDARK keeps the old number until he has tried it
 - He sent the new files; the blob won over the cube, so the cube step was skipped, as he had decided. HitTarget.h and the GENERATED HitBlob.h are identical in `analyser/src/` and in `source/` of branch meterdark-3d. Branch meterdark still has the HitTarget.h of 30 Dec: when he says yes, copy both files there.
 - What is used: the FLAT blob (Hz x tone: whole song 10 x 12, shape of 4 s and 16 s stretches 9 x 9 each, 282 weights). Level is added up on purpose: with level in it a limiter moves the blob (LUFS .53 against .31) and it is no better (73.5 against 74.4 with the grade).
