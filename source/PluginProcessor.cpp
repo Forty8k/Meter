@@ -39,7 +39,7 @@ static void readHeights(const juce::XmlElement& x, const char* topKey, const cha
 static float readHz(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= 100.0 && v <= 201.0 ? (float)v : other;}
 static float readOver(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= -6.0 && v <= 12.0 ? (float)v : other;}
 
-static CubeLook readCube(const juce::XmlElement& x, const char* key, CubeLook c) {const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() == 4) {c.main = juce::jlimit(0, 3, t[0].getIntValue()); c.show = t[1].getIntValue() & 3; c.yaw = juce::jlimit(0.0f, 360.0f, t[2].getFloatValue()); c.pitch = juce::jlimit(0.0f, 90.0f, t[3].getFloatValue());} return c;}
+static CubeLook readCube(const juce::XmlElement& x, const char* key, CubeLook c) {const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() == 4) {c.main = juce::jlimit(0, 3, t[0].getIntValue()); c.show = t[1].getIntValue() & 3; c.yaw = t[2].getFloatValue(); c.pitch = t[3].getFloatValue(); if (!(c.yaw >= 0.0f && c.yaw <= 90.0f && c.pitch >= 0.0f && c.pitch <= 90.0f)) {c.yaw = 45.0f; c.pitch = 24.0f;} /*(the first build turned all the way round)*/} return c;}
 static juce::String cubeText(const CubeLook& c) {return juce::String(c.main) + " " + juce::String(c.show) + " " + juce::String(c.yaw, 2) + " " + juce::String(c.pitch, 2);}
 
 static int readYear(const juce::XmlElement& x, const char* key, int other) {const int v = x.getIntAttribute(key, other); return v >= 1900 && v <= 2100 ? v : 0;}

@@ -71,6 +71,13 @@ float AirwindowsMeter::readingNow(int k) const
     const Range r = shown(); double sum = 0.0; for (int i = r.from; i < r.to; ++i) sum += mapLog[(size_t)i].read[k]; return r.size() > 0 ? (float)(sum/r.size()) : hintUpperAvg[k];
 }
 
+int AirwindowsMeter::leanNow(int k) const
+{
+    if (!parked()) return hintSide[k]; const float off = readingNow(k) - tune[kTune[k][1]]; return off < -tune[kTune[k][0]] ? -1 : off > tune[kTune[k][2]] ? 1 : 0;
+}
+
+float AirwindowsMeter::litNow(int k) const {return hintsHidden() ? 0.0f : parked() ? (leanNow(k) != 0 ? 1.0f : 0.0f) : juce::jlimit(0.0f, 1.0f, hintOpacity[k]);}
+
 AirwindowsMeter::CubeStats AirwindowsMeter::measureCube(Range r, bool withLine) const
 {
     CubeStats out; const int step = juce::jmax(1, r.size()/6000); double s[6] = {}, q[6] = {}; int n = 0, music = 0, past = 0; std::array<double, lineSteps> w{}, wx{}, wxx{}; const float blue = 40.0f*std::log10(0.945433426957143f), cell = (pitchMost - pitchLow)/(float)(lineSteps - 1);
@@ -90,6 +97,12 @@ AirwindowsMeter::CubeStats AirwindowsMeter::measureCube(Range r, bool withLine) 
         if (a < juce::jmax(2.0, n*0.006)) continue; out.on[(size_t)c] = true; out.line[(size_t)c] = (float)(b/a); out.thick[(size_t)c] = (float)std::sqrt(juce::jmax(0.0, d/a - b*b/(a*a)));
     }
     return out;
+}
+
+//A swing bar's colour round its whole square, for as long as the bar is lit
+void AirwindowsMeter::paintBorder(juce::Graphics& g, const Layout& l) const
+{
+    for (int k : {0, 2}) if (const float lit = litNow(k); lit > 0.01f) {const auto r = l.slot[k == 0 ? 1 : 2].toFloat(); const float w = greater(2.0f, l.u*2.6f); g.setColour(kSection[k].interpolatedWith(kBack, 0.2f).withAlpha(lit)); g.drawRect(r, w);}
 }
 
 //The little square in a panel's header: click it (or anywhere on the header) to give that panel the big place, or to give it back
@@ -130,25 +143,31 @@ void AirwindowsMeter::paintCube(juce::Graphics& g, const Layout& l)
     const auto panel = l.slot[0]; const float fs = l.fs, u = l.u; const bool big = look.main == 0; if (panel.getWidth() < 40 || panel.getHeight() < 40) return;
     auto text = [&](const juce::String& t, juce::Rectangle<float> r, juce::Justification j, juce::Colour c, float size, bool bold = false) {g.setColour(c); g.setFont(font(size, bold)); g.drawText(t, r, j, false);};
     {
-        const auto head = panel.withHeight(l.headH).toFloat(); g.setColour(kPanel); g.fillRect(head); if (!big) paintSwap(g, l, 0); text("cube", head.withTrimmedLeft(big ? fs*0.6f : fs*1.7f), juce::Justification::centredLeft, kText, fs, true);
+        const auto head = panel.withHeight(l.headH).toFloat(); g.setColour(kPanel); g.fillRect(head); if (!big) paintSwap(g, l, 0); const int face = faceNow(); text(face > 0 ? "cube:" : "cube", head.withTrimmedLeft(big ? fs*0.6f : fs*1.7f), juce::Justification::centredLeft, kText, fs, true);
+        if (face > 0) text(face == 1 ? kName[0] : face == 2 ? kName[2] : "Hz v tone", head.withTrimmedLeft(big ? fs*4.2f : fs*5.0f), juce::Justification::centredLeft, face == 1 ? kSection[0].brighter(0.35f) : face == 2 ? kSection[2].brighter(0.35f) : juce::Colours::white, fs*1.05f, true); //(turned to one side: which one it is)
         hits.push_back({panel.withHeight(l.headH), big ? (int)hitTurn : (int)hitSwap});
         if (big) {
             float x = head.getRight() - fs*0.4f; auto pill = [&](const juce::String& t, float w, bool on, int id) { //the switches
                 const juce::Rectangle<float> r(x - w, head.getY() + head.getHeight()*0.14f, w, head.getHeight()*0.72f); g.setColour(on ? juce::Colour(74, 82, 97) : kPanelDark); g.fillRoundedRectangle(r, 3.0f); text(t, r, juce::Justification::centred, on ? juce::Colours::white : kSoft.withAlpha(0.7f), fs*0.85f, on); hits.push_back({r.toNearestInt(), id}); x -= w + fs*0.4f;};
             const bool turned = std::fabs(look.yaw - 45.0f) > 0.1f || std::fabs(look.pitch - 24.0f) > 0.1f;
-            pill("straighten", fs*6.4f, turned, hitStraight); pill("red area", fs*5.4f, (look.show & 2) != 0, hitRed); pill("white lines", fs*6.6f, (look.show & 1) != 0, hitLines);
+            pill("corner view", fs*6.4f, turned, hitStraight); pill("red area", fs*5.4f, (look.show & 2) != 0, hitRed); pill("white lines", fs*6.6f, (look.show & 1) != 0, hitLines);
         }
     }
     const juce::Rectangle<float> area = panel.withTrimmedTop(l.headH).toFloat(); cubeBox = area; g.setColour(juce::Colour(11, 12, 16)); g.fillRect(area); hits.push_back({area.toNearestInt(), hitTurn});
     juce::Graphics::ScopedSaveState keep(g); g.reduceClipRegion(area.toNearestInt());
-    const float a = juce::degreesToRadians(look.yaw), b = juce::degreesToRadians(look.pitch), room = big ? fs*3.2f : fs*0.5f; cam.ca = std::cos(a); cam.sa = std::sin(a); cam.cb = std::cos(b); cam.sb = std::sin(b); for (float* v : {&cam.ca, &cam.sa, &cam.cb, &cam.sb}) if (std::fabs(*v) < 1.0e-5f) *v = 0.0f;
+    const float up = juce::jlimit(0.0f, 1.0f, (look.pitch - 40.0f)/50.0f), a = juce::degreesToRadians(look.yaw*(1.0f - up*up*(3.0f - 2.0f*up))), b = juce::degreesToRadians(look.pitch), /*(on the way up it straightens out, so from above it always stands like the flat Hz v tone)*/ room = big ? fs*3.2f : fs*0.5f; cam.ca = std::cos(a); cam.sa = std::sin(a); cam.cb = std::cos(b); cam.sb = std::sin(b); for (float* v : {&cam.ca, &cam.sa, &cam.cb, &cam.sb}) if (std::fabs(*v) < 1.0e-5f) *v = 0.0f;
     cam.s = greater(10.0f, lesser((area.getWidth() - room*2.4f)/(std::fabs(cam.ca) + std::fabs(cam.sa)), (area.getHeight() - room*1.2f)/(cam.cb + (std::fabs(cam.ca) + std::fabs(cam.sa))*cam.sb))); cam.mx = area.getCentreX() + (big ? fs*0.5f : 0.0f); cam.my = area.getCentreY() - (big ? fs*0.35f : 0.0f);
     const float xw = cam.sa >= 0.0f ? 0.0f : 1.0f, zw = cam.ca >= 0.0f ? 1.0f : 0.0f, xn = 1.0f - xw, zn = 1.0f - zw; //the far walls: tone's (across it: tone, dB) stands at xw, foundation's (Hz, dB) at zw
     auto quad = [&](std::initializer_list<std::array<float, 3>> c) {juce::Path q; bool first = true; for (const auto& v : c) {const auto p = cam.at(v[0], v[1], v[2]); if (first) q.startNewSubPath(p); else q.lineTo(p); first = false;} q.closeSubPath(); return q;};
     auto line = [&](float x1, float y1, float z1, float x2, float y2, float z2, juce::Colour c, float w = 1.0f) {g.setColour(c); g.drawLine({cam.at(x1, y1, z1), cam.at(x2, y2, z2)}, w);};
     const juce::Path front = quad({{0, 0, zw}, {1, 0, zw}, {1, 1, zw}, {0, 1, zw}}), side = quad({{xw, 0, 0}, {xw, 0, 1}, {xw, 1, 1}, {xw, 1, 0}}), ground = quad({{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}});
     g.setColour(juce::Colour(15, 18, 24)); g.fillPath(ground); g.setColour(juce::Colour(20, 25, 34)); g.fillPath(front); g.setColour(juce::Colour(17, 21, 29)); g.fillPath(side);
-    const juce::Colour grid = kEdge.withAlpha(0.20f), mid(140, 185, 255), low(105, 235, 135), high(255, 125, 115); const float blue = juce::jlimit(0.0f, 1.0f, toneAt(tune[18])), sideOn = std::fabs(cam.sa*cam.cb), frontOn = std::fabs(cam.ca*cam.cb); //(how squarely you look at each wall: 0 = along it)
+    auto facing = [](float on) {const float f = juce::jlimit(0.0f, 1.0f, (on - 0.96f)/0.039f); return f*f*(3.0f - 2.0f*f);}; const float seesFront = facing(std::fabs(cam.ca*cam.cb)), seesSide = facing(std::fabs(cam.sa*cam.cb)), seesTop = facing(cam.sb), sees[maps] = {seesFront, seesSide, seesTop}; //(what belongs to the flat maps, the holds and the red area on its wall, comes up only as you turn to face that wall)
+    for (int k : {0, 2}) if (const float lit = litNow(k); lit > 0.01f) { //THE WALLS LIGHT UP with their swing bars: foundation's green, tone's red, brightest at the rim so the dots stay easy to see
+        const auto c = [&](float p, float y) {return k == 0 ? cam.at(p, y, zw) : cam.at(xw, y, p);}; const juce::Path& wall = k == 0 ? front : side; juce::Graphics::ScopedSaveState in(g); g.reduceClipRegion(wall); g.setColour(kSection[k].withAlpha(0.05f*lit)); g.fillPath(wall);
+        for (int i = 0; i < 9; ++i) {const float e = 0.010f + 0.0085f*(float)i*(1.0f + 0.08f*(float)i); juce::Path rim; rim.startNewSubPath(c(0, 0)); rim.lineTo(c(1, 0)); rim.lineTo(c(1, 1)); rim.lineTo(c(0, 1)); rim.closeSubPath(); juce::Path hole; hole.startNewSubPath(c(e, e)); hole.lineTo(c(1 - e, e)); hole.lineTo(c(1 - e, 1 - e)); hole.lineTo(c(e, 1 - e)); hole.closeSubPath(); rim.addPath(hole); rim.setUsingNonZeroWinding(false); g.setColour(kSection[k].withAlpha(0.085f*lit)); g.fillPath(rim);}
+    }
+    const juce::Colour grid = kEdge.withAlpha(0.20f), mid(140, 185, 255), low(105, 235, 135), high(255, 125, 115); const float blue = juce::jlimit(0.0f, 1.0f, toneAt(tune[18]));
     auto level = [&](float dB) {return (std::pow(10.0f, dB/40.0f) - mapBottom)/(mapTop - mapBottom);}; auto hzAt = [&](float pitch) {return (pitch - pitchLow)/(pitchTop - pitchLow);};
     static constexpr int marks[] = {24, 18, 12, 6, 0, -6, -12, -18, -24, -36, -60}; struct Mark {const char* t; float pitch;}; static const Mark hz[] = {{"20 Hz", pitchLow}, {"60", 48.8f}, {"100", 69.0f}, {"200", 96.0f}, {"500", 122.0f}, {"1 kHz", 142.5f}, {"2k", 159.0f}, {"5k", 177.0f}, {"10k", 191.0f}};
     for (int dB : marks) if (const float y = level((float)dB); y > 0.0f && y < 1.0f) {line(0, y, zw, 1, y, zw, grid); line(xw, y, 0, xw, y, 1, grid);}
@@ -156,18 +175,17 @@ void AirwindowsMeter::paintCube(juce::Graphics& g, const Layout& l)
     line(xw, 0, blue, xw, 1, blue, mid.withAlpha(0.35f)); line(0, 0, blue, 1, 0, blue, mid.withAlpha(0.35f));
     //THE HOLDS on their walls
     for (int m = 0; m < maps; ++m) {
-        if ((m == 0 ? frontOn : m == 1 ? sideOn : cam.sb) < 0.05f) continue; auto on = [&](float across, float up) {return m == 0 ? cam.at(across, up, zw) : m == 1 ? cam.at(xw, up, across) : cam.at(across, 0.0f, up);};
+        if (sees[m] < 0.02f) continue; auto on = [&](float across, float up) {return m == 0 ? cam.at(across, up, zw) : m == 1 ? cam.at(xw, up, across) : cam.at(across, 0.0f, up);};
         const auto o = on(0, 1), p = on(1, 1) - o, q = on(0, 0) - o; const juce::AffineTransform plane(p.x, q.x, o.x, p.y, q.y, o.y); juce::Graphics::ScopedSaveState wall(g); g.reduceClipRegion(m == 0 ? front : m == 1 ? side : ground);
-        for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown && !hold.shape[m].isEmpty()) {juce::Path e = hold.shape[m]; e.applyTransform(holdOnto(hold, m, {0.0f, 0.0f, 1.0f, 1.0f}).followedBy(plane)); g.setColour(kHold[i].withAlpha(0.10f)); g.fillPath(e); g.setColour(kHold[i].withAlpha(0.75f)); g.strokePath(e, juce::PathStrokeType(greater(1.0f, u*1.4f)));}
+        for (int i = 0; i < holdMost; ++i) if (const Hold& hold = holds[(size_t)i]; hold.used() && hold.shown && !hold.shape[m].isEmpty()) {juce::Path e = hold.shape[m]; e.applyTransform(holdOnto(hold, m, {0.0f, 0.0f, 1.0f, 1.0f}).followedBy(plane)); g.setColour(kHold[i].withAlpha(0.12f*sees[m])); g.fillPath(e); g.setColour(kHold[i].withAlpha(0.9f*sees[m])); g.strokePath(e, juce::PathStrokeType(greater(1.0f, u*1.4f)));}
     }
-    //THE DOTS, and their shadows on the walls
+    //THE DOTS
     struct Spot {float deep, r, alpha; juce::Point<float> p; juce::Colour c; bool past;}; const Range r = shown(); const bool still = parked(), all = !still && focusSpan() == 0; const int span = r.size(), step = juce::jmax(1, span/2500); const float k = cam.s/330.0f; std::vector<Spot> spots; spots.reserve((size_t)(2*span/step + 2));
     for (int i = r.from; i < r.to; i += step) {
         const float f = still ? 0.5f : all ? greater(mapAge(r.to - 1 - i, 47), 0.12f) : mapAge(r.to - 1 - i, span); float x[2], y[2], z[2], over[2]; bool drawn = false;
         for (int ch = 0; ch < 2; ++ch) {
             const MapWin& win = mapLog[(size_t)i]; if (!cubeDot(win, ch, x[ch], y[ch], z[ch], over[ch])) continue; if (drawn && std::fabs(x[0] - x[1]) + std::fabs(y[0] - y[1]) + std::fabs(z[0] - z[1]) < 0.006f) continue; drawn = true;
             const juce::Colour c = winColour(win, ch, over[ch]); const float deep = cam.deep(x[ch], y[ch], z[ch]); spots.push_back({deep, (1.8f + 3.6f*f)*k*(1.05f - 0.35f*deep), 0.12f + 0.85f*f, cam.at(x[ch], y[ch], z[ch]), c, over[ch] > 0.0f});
-            if (big) {g.setColour(c.withAlpha(0.05f + 0.26f*f)); const float q = greater(1.0f, (1.0f + 1.3f*f)*k); auto shade = [&](juce::Point<float> p) {g.fillRect(p.x - q, p.y - q, q*2.0f, q*2.0f);}; if (frontOn > 0.05f) shade(cam.at(x[ch], y[ch], zw)); if (sideOn > 0.05f) shade(cam.at(xw, y[ch], z[ch])); if (cam.sb > 0.05f) shade(cam.at(x[ch], 0.0f, z[ch]));}
         }
     }
     std::sort(spots.begin(), spots.end(), [](const Spot& p, const Spot& q) {return p.deep > q.deep;}); auto dots = [&](int which) {for (const Spot& s : spots) if (which < 0 || s.past == (which == 1)) {g.setColour(s.c.withAlpha(s.alpha)); g.fillEllipse(s.p.x - s.r, s.p.y - s.r, s.r*2.0f, s.r*2.0f);}};
@@ -183,10 +201,11 @@ void AirwindowsMeter::paintCube(juce::Graphics& g, const Layout& l)
     //THE RED AREA as a curved sheet: past it the slew goes over full scale, whatever the Hz. Behind it the sheet where the hits' highs reach
     auto sheet = [&](float over, juce::Colour ink, float strength, bool wallToo) {
         std::vector<juce::Point<float>> way; const float unit = 40.0f*std::log10(0.945433426957143f); for (int i = 0; i <= 96; ++i) {const float z = (float)i/96.0f, y = level(over - unit - (z*2.0f - 1.0f)*toneSpan); if (y <= 1.0f && y >= 0.0f) way.push_back({z, y}); else if (y < 0.0f && !way.empty()) break;} if (way.size() < 2) return;
-        if (wallToo && sideOn > 0.05f) {juce::Path p; p.startNewSubPath(cam.at(xw, 1.0f, way.front().x)); for (const auto& v : way) p.lineTo(cam.at(xw, v.y, v.x)); p.lineTo(cam.at(xw, way.back().y, 1.0f)); p.lineTo(cam.at(xw, 1.0f, 1.0f)); p.closeSubPath(); g.setColour(ink.withAlpha(0.10f)); g.fillPath(p);}
-        juce::Path p; p.startNewSubPath(cam.at(0, way.front().y, way.front().x)); for (const auto& v : way) p.lineTo(cam.at(0, v.y, v.x)); for (size_t i = way.size(); i-- > 0;) p.lineTo(cam.at(1, way[i].y, way[i].x)); p.closeSubPath(); g.setColour(ink.withAlpha(strength)); g.fillPath(p);
-        for (float x : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {juce::Path e; e.startNewSubPath(cam.at(x, way.front().y, way.front().x)); for (const auto& v : way) e.lineTo(cam.at(x, v.y, v.x)); const bool rim = x < 0.01f || x > 0.99f; g.setColour(ink.withAlpha(rim ? 0.75f : 0.25f)); g.strokePath(e, juce::PathStrokeType(rim ? greater(1.0f, u*1.4f) : 1.0f));}
-        line(0, way.front().y, way.front().x, 1, way.front().y, way.front().x, ink.withAlpha(0.7f)); line(0, way.back().y, way.back().x, 1, way.back().y, way.back().x, ink.withAlpha(0.7f));
+        if (wallToo && seesSide > 0.02f) {juce::Path p; p.startNewSubPath(cam.at(xw, 1.0f, way.front().x)); for (const auto& v : way) p.lineTo(cam.at(xw, v.y, v.x)); p.lineTo(cam.at(xw, way.back().y, 1.0f)); p.lineTo(cam.at(xw, 1.0f, 1.0f)); p.closeSubPath(); g.setColour(ink.withAlpha(0.12f*seesSide)); g.fillPath(p);}
+        const float clear = 1.0f - juce::jmax(seesFront, seesTop); if (clear < 0.02f) return; //(from the front or from above a sheet would only lie over everything, and the flat maps do not have it either)
+        juce::Path p; p.startNewSubPath(cam.at(0, way.front().y, way.front().x)); for (const auto& v : way) p.lineTo(cam.at(0, v.y, v.x)); for (size_t i = way.size(); i-- > 0;) p.lineTo(cam.at(1, way[i].y, way[i].x)); p.closeSubPath(); g.setColour(ink.withAlpha(strength*clear)); g.fillPath(p);
+        for (float x : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {juce::Path e; e.startNewSubPath(cam.at(x, way.front().y, way.front().x)); for (const auto& v : way) e.lineTo(cam.at(x, v.y, v.x)); const bool rim = x < 0.01f || x > 0.99f; g.setColour(ink.withAlpha((rim ? 0.75f : 0.18f)*clear)); g.strokePath(e, juce::PathStrokeType(rim ? greater(1.0f, u*1.4f) : 1.0f));}
+        line(0, way.front().y, way.front().x, 1, way.front().y, way.front().x, ink.withAlpha(0.7f*clear)); line(0, way.back().y, way.back().x, 1, way.back().y, way.back().x, ink.withAlpha(0.7f*clear));
     };
     if ((look.show & 2) != 0) { //the dots under the sheet and past it on either side of it, as you look
         const bool pastFar = 0.7f*cam.ca*cam.cb - cam.sb > 0.0f; dots(pastFar ? 1 : 0); if (const float base = highsLimit(); base > -90.0f) sheet(base + highsLine(), kYellow, highsNow() ? 0.13f : 0.05f, highsNow()); sheet(0.0f, juce::Colour(255, 95, 85), 0.13f, true); dots(pastFar ? 0 : 1);

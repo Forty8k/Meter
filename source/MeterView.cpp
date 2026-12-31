@@ -205,8 +205,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
         const auto& s = l.sec[k];
         const int bottom = s.dataY + s.dataH, x0 = s.x0, x1 = s.x1, w = juce::jmax(20, x1 - x0); //(the maps have a panel each)
         //THE SWING BAR: left = do more of it, right = ease off, middle = balanced. Past either mark the strip lights up in the section's colour and the word goes bold.
-        const bool still = l.cube && parked(); const float reading = still ? readingNow(k) : hintUpperAvg[k], off = reading - tune[kTune[k][1]]; const int lean = !still ? hintSide[k] : off < -tune[kTune[k][0]] ? -1 : off > tune[kTune[k][2]] ? 1 : 0; //(a parked focus: what the bars read over that part)
-        const float lit = hintsHidden() ? 0.0f : still ? (lean != 0 ? 1.0f : 0.0f) : juce::jlimit(0.0f, 1.0f, hintOpacity[k]);
+        const bool still = l.cube && parked(); const float reading = still ? readingNow(k) : hintUpperAvg[k], off = reading - tune[kTune[k][1]]; const int lean = leanNow(k); const float lit = litNow(k); //(a parked focus: what the bars read over that part)
         if (s.railH > 0) {
             g.setColour(kRail.interpolatedWith(kSection[k].interpolatedWith(kBack, 0.45f), lit)); g.fillRect(x0, s.railY, w, s.railH + s.tuneH);
             const bool tight = l.cube && (float)w < fs*22.0f; const float mid = (float)x0 + (float)w*0.5f, half = tight ? greater((float)w*0.5f - fs*4.3f, (float)w*0.14f) : lesser(230.0f*u, (float)w*0.23f), wordW = lesser(fs*7.0f, (float)w*0.5f - half - fs*(tight ? 0.7f : 1.2f)), cy = (float)s.railY + (float)s.railH*0.5f;
@@ -375,7 +374,7 @@ void AirwindowsMeter::paintFull(juce::Graphics& g)
     }
 
     if (l.crossH > 0 || l.crossBar > 0) paintCross(g, l);
-    if (l.cube) {paintCube(g, l); paintReadouts(g, l);}
+    if (l.cube) {paintCube(g, l); paintReadouts(g, l); paintBorder(g, l);}
     const bool mapped = l.sec[0].map || l.sec[2].map || l.crossH > 0;
     auto timeLine = [&](float x) { //with the maps open, only the rows that run in time
         g.fillRect(x, (float)l.balY, 1.0f, (float)l.balH); if (l.stripH > 0) g.fillRect(x, (float)l.stripY, 1.0f, (float)l.stripH);
@@ -1099,9 +1098,8 @@ void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
     const float up = -(float)event.getDistanceFromDragStartY();
     if (focusGrab == 5) {
         if (event.getDistanceFromDragStart() > 3) pressPause = false; if (pressPause) return;
-        auto snap = [](float v, float step, float near) {const float to = std::round(v/step)*step; return std::fabs(v - to) < near ? to : v;}; //the straight views: from the front, the side and above, each just like the flat map
-        float yaw = std::fmod(turnFrom[0] + (float)event.getDistanceFromDragStartX()*0.4f + 720.0f, 360.0f); const float pitch = juce::jlimit(0.0f, 90.0f, turnFrom[1] + (float)event.getDistanceFromDragStartY()*0.4f);
-        look.yaw = std::fmod(snap(yaw, 90.0f, 4.0f), 360.0f); look.pitch = snap(pitch, 90.0f, 4.0f); repaint(); return;
+        auto turn = [](float v) {return v < 5.0f ? 0.0f : v > 85.0f ? 90.0f : v;}; //only between the three sides that face you, and it stops on each of them: right = foundation, left = tone, down = Hz v tone from above. The near corner follows the mouse
+        look.yaw = turn(turnFrom[0] - (float)event.getDistanceFromDragStartX()*0.35f); look.pitch = turn(turnFrom[1] + (float)event.getDistanceFromDragStartY()*0.35f); repaint(); return;
     }
     if (focusGrab > 0) {focusDrag(event.position.x); return;}
     if (tuneDragging >= 0) {
