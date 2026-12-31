@@ -4,6 +4,10 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## 31 Dec 2026: THE BLOB IN THE HIT TARGET (Opus 5.6)
+- HitTarget.h and the generated HitBlob.h are the Analyser's (branch analyser, which holds the research and the generator). NOT the same as in branch meterdark, which keeps the older number until he has tried this one here.
+- Checked on four files: the same number as the Analyser on each (13, 19, 26, 15). One reading takes 0.0004 ms.
+
 ## 30 Dec 2026 (noon): MOVEMENT IN THE HIT TARGET (Opus 5.6). HitTarget.h is identical in both branches; it now includes LevelMatch.h.
 - Readings: foundation, punch, detail, swing, build, beat, top (peaks went out). `Live::beat()` works them out window by window; --hit-test checks them against songFeatures (beat_strength / _x2 / _x4 averaged, peak_p90).
 - move = .65 beat + .35 own swing + .70 min(top, 0) - .20 build (in zone units, -1 / +1 = the edges); lack = clamp(1 - move, 0, 4); off = sqrt((balance^2 + 2 lack^2)/3)*size, size = 72% of the hits inside. Joins in between 60 and 150 s.
