@@ -237,36 +237,35 @@ void AirwindowsMeter::paintCube(juce::Graphics& g, const Layout& l)
     }
 }
 
-//THE HOLDS IN 3D: each one the space its dots were in (three quarters of the softened grid, which comes out as large as the flat shapes). Its outline is worked out again for every angle, with thin rings through it at steps along the Hz scale to show its depth.
+//THE HOLDS IN 3D: each one a soft cloud in its colour, thicker where more of its dots were, with no edge and no lines (his choice). Worked out again for every angle.
 //Turned straight to a side it gives way to the hold's flat shape on that wall, so the cube then says the same as the square.
 void AirwindowsMeter::paintBlobs(juce::Graphics& g, float strength, float fs, bool names)
 {
-    if (strength < 0.02f) return; constexpr int n = blobSize, m = 96; constexpr float reach = 0.92f; const float u = fs/14.0f; std::vector<juce::Rectangle<float>> taken;
+    if (strength < 0.02f) return; constexpr int n = blobSize, m = 128; constexpr float reach = 0.92f; std::vector<juce::Rectangle<float>> taken;
     for (int i = 0; i < holdMost; ++i) if (Hold& h = holds[(size_t)i]; h.used() && h.shown && !h.blob.empty()) {
         auto X = [&](float a) {return (a*(pitchMost - pitchLow))/(pitchTop - pitchLow);}; auto Y = [&](float b) {return (b*blobTall - mapBottom)/(mapTop - mapBottom);}; const juce::Colour c = kHold[i];
         const std::array<float, 5> made{look.yaw, look.pitch, pitchTop, mapTop, mapBottom};
-        if (h.blobMade != made) {
-            h.blobMade = made; std::vector<float> flat((size_t)(m*m), 0.0f); std::vector<juce::uint8> grid((size_t)(m*m)); constexpr float soft = 0.022f; const int wide = (int)std::ceil(2.2f*soft/(2.0f*reach)*(float)m);
+        if (h.blobMade != made || !h.blobImage.isValid()) {
+            h.blobMade = made; std::vector<float> flat((size_t)(m*m), 0.0f); constexpr float soft = 0.034f, step = 2.0f*reach/(float)m; const int wide = (int)std::ceil(2.6f*soft/step);
             for (int z = 0; z < n; ++z) for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
-                const float v = (float)h.blob[(size_t)((z*n + y)*n + x)]; if (v < h.blobOver) continue; const float px = X(((float)x + 0.5f)/n), py = Y(((float)y + 0.5f)/n); if (px > 1.02f || py > 1.02f || py < -0.02f) continue;
-                const float a = px - 0.5f, b = py - 0.5f, d = ((float)z + 0.5f)/n - 0.5f, sx = (a*cam.ca + d*cam.sa + reach)/(2.0f*reach)*(float)m - 0.5f, sy = (b*cam.cb + (d*cam.ca - a*cam.sa)*cam.sb + reach)/(2.0f*reach)*(float)m - 0.5f, step = 2.0f*reach/(float)m;
-                for (int q = (int)sy - wide; q <= (int)sy + wide + 1; ++q) for (int p = (int)sx - wide; p <= (int)sx + wide + 1; ++p) if (p >= 0 && q >= 0 && p < m && q < m) {const float e = (((float)p - sx)*((float)p - sx) + ((float)q - sy)*((float)q - sy))*step*step; flat[(size_t)(q*m + p)] += std::exp(-e/(2.0f*soft*soft));}
+                const float v = (float)h.blob[(size_t)((z*n + y)*n + x)]; if (v < h.blobOver*0.5f) continue; const float px = X(((float)x + 0.5f)/n), py = Y(((float)y + 0.5f)/n); if (px > 1.02f || py > 1.02f || py < -0.02f) continue;
+                const float a = px - 0.5f, b = py - 0.5f, d = ((float)z + 0.5f)/n - 0.5f, sx = (a*cam.ca + d*cam.sa + reach)/step - 0.5f, sy = (reach - b*cam.cb - (d*cam.ca - a*cam.sa)*cam.sb)/step - 0.5f, k = std::sqrt(v/255.0f); //(the root: so its thin parts still show)
+                for (int q = juce::jmax(0, (int)sy - wide); q <= juce::jmin(m - 1, (int)sy + wide + 1); ++q) for (int p = juce::jmax(0, (int)sx - wide); p <= juce::jmin(m - 1, (int)sx + wide + 1); ++p) flat[(size_t)(q*m + p)] += k*std::exp(-(((float)p - sx)*((float)p - sx) + ((float)q - sy)*((float)q - sy))*step*step/(2.0f*soft*soft));
             }
-            for (size_t k = 0; k < flat.size(); ++k) grid[k] = (juce::uint8)juce::jmin(255, (int)(flat[k]*110.0f)); h.blobEdge = outline(grid.data(), m, 72.0f, &h.blobTip);
+            const float most = greater(*std::max_element(flat.begin(), flat.end()), 1.0e-6f); h.blobImage = juce::Image(juce::Image::ARGB, m, m, true); h.blobTip = {0.5f, 0.5f}; bool top = false; juce::Image::BitmapData px(h.blobImage, juce::Image::BitmapData::writeOnly);
+            for (int q = 0; q < m; ++q) for (int p = 0; p < m; ++p) {const float v = flat[(size_t)(q*m + p)]/most, a = juce::jlimit(0.0f, 1.0f, (v - 0.02f)/0.98f); if (a <= 0.0f) continue; if (!top && v > 0.22f) {top = true; h.blobTip = {((float)p + 0.5f)/m, ((float)q + 0.5f)/m};} px.setPixelColour(p, q, c.withAlpha(0.52f*std::pow(a, 0.62f)));}
         }
-        const juce::AffineTransform onto(2.0f*reach*cam.s, 0.0f, cam.mx - reach*cam.s, 0.0f, -2.0f*reach*cam.s, cam.my + reach*cam.s); juce::Path edge = h.blobEdge; edge.applyTransform(onto);
-        if (!names) {
-        g.setColour(c.withAlpha(0.13f*strength)); g.fillPath(edge); g.setColour(c.withAlpha(0.30f*strength));
-        for (const auto& [at, ring] : h.rings) {if (X(at) > 1.0f) continue; const auto o = cam.at(X(at), Y(0.0f), 0.0f), p = cam.at(X(at), Y(0.0f), 1.0f) - o, q = cam.at(X(at), Y(1.0f), 0.0f) - o; juce::Path w = ring; w.applyTransform(juce::AffineTransform(p.x, q.x, o.x, p.y, q.y, o.y)); g.strokePath(w, juce::PathStrokeType(greater(0.8f, u*0.9f)));}
-        g.setColour(c.withAlpha(0.95f*strength)); g.strokePath(edge, juce::PathStrokeType(greater(1.2f, u*1.7f), juce::PathStrokeType::curved));
-        } else if (!edge.isEmpty()) {const auto tip = h.blobTip.transformedBy(onto); const auto f = font(fs*0.88f, true); const float w = f.getStringWidthFloat(h.name) + 4.0f; juce::Rectangle<float> r(tip.x - w*0.5f, tip.y - fs*1.25f, w, fs*1.1f); for (int q = 0; q < 8 && std::any_of(taken.begin(), taken.end(), [&](const auto& t) {return t.intersects(r);}); ++q) r.translate(0.0f, -fs*1.1f); taken.push_back(r); g.setFont(f); g.setColour(kBack.withAlpha(0.75f*strength)); for (int q = 0; q < 9; ++q) if (q != 4) g.drawText(h.name, r.translated((float)(q%3 - 1), (float)(q/3 - 1)), juce::Justification::centred, false); g.setColour(c.withAlpha(strength)); g.drawText(h.name, r, juce::Justification::centred, false);}
+        const juce::Rectangle<float> onto(cam.mx - reach*cam.s, cam.my - reach*cam.s, 2.0f*reach*cam.s, 2.0f*reach*cam.s);
+        if (!names) {juce::Graphics::ScopedSaveState keep(g); g.setImageResamplingQuality(juce::Graphics::highResamplingQuality); g.setOpacity(strength); g.drawImage(h.blobImage, onto); continue;}
+        const juce::Point<float> tip(onto.getX() + h.blobTip.x*onto.getWidth(), onto.getY() + h.blobTip.y*onto.getHeight()); const auto f = font(fs*0.88f, true); const float w = f.getStringWidthFloat(h.name) + 4.0f; juce::Rectangle<float> r(tip.x - w*0.5f, tip.y - fs*1.25f, w, fs*1.1f); for (int q = 0; q < 8 && std::any_of(taken.begin(), taken.end(), [&](const auto& t) {return t.intersects(r);}); ++q) r.translate(0.0f, -fs*1.1f); taken.push_back(r);
+        g.setFont(f); g.setColour(kBack.withAlpha(0.75f*strength)); for (int q = 0; q < 9; ++q) if (q != 4) g.drawText(h.name, r.translated((float)(q%3 - 1), (float)(q/3 - 1)), juce::Justification::centred, false); g.setColour(c.withAlpha(strength)); g.drawText(h.name, r, juce::Justification::centred, false);
     }
 }
 
 //The space the dots of a hold were in, from its kept grid, or (a hold from before there was one) from its three flat shapes: only where all three have something
 void AirwindowsMeter::shapeBlob(Hold& h, const juce::uint8* flat, const juce::uint8* solid)
 {
-    constexpr int n = blobSize; h.blob.assign((size_t)(n*n*n), 0); h.rings.clear(); h.blobMade.fill(-1.0f);
+    constexpr int n = blobSize; h.blob.assign((size_t)(n*n*n), 0); h.blobImage = juce::Image();
     for (int z = 0; z < n; ++z) for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         auto& v = h.blob[(size_t)((z*n + y)*n + x)]; if (solid != nullptr) {v = solid[(z*n + y)*n + x]; continue;}
         auto at = [](int i) {return juce::jlimit(0, holdSize - 1, (int)(((float)i + 0.5f)/n*holdSize));}; const int hx = at(x), hz = at(z), hy = juce::jlimit(0, holdSize - 1, (int)(((float)y + 0.5f)/n*blobTall/holdTall*holdSize)); constexpr int one = holdSize*holdSize;
@@ -274,7 +273,6 @@ void AirwindowsMeter::shapeBlob(Hold& h, const juce::uint8* flat, const juce::ui
     }
     std::vector<int> order(h.blob.begin(), h.blob.end()); std::sort(order.rbegin(), order.rend()); float total = 0.0f, sum = 0.0f; for (int v : order) total += (float)v; if (total <= 0.0f) {h.blob.clear(); return;}
     h.blobOver = 1.0f; for (int v : order) {sum += (float)v; if (sum > total*0.76f) break; h.blobOver = greater(v, 1.0f);}
-    for (int x = 0; x < n; x += 2) {std::vector<juce::uint8> cut((size_t)(n*n)); for (int y = 0; y < n; ++y) for (int z = 0; z < n; ++z) cut[(size_t)(y*n + z)] = h.blob[(size_t)((z*n + y)*n + x)]; auto ring = outline(cut.data(), n, h.blobOver, nullptr); if (!ring.isEmpty()) h.rings.push_back({((float)x + 0.5f)/n, ring});}
 }
 
 void AirwindowsMeter::paintReadouts(juce::Graphics& g, const Layout& l)
