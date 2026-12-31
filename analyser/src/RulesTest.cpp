@@ -92,9 +92,9 @@ std::vector<double> songRules(const std::vector<std::string>& names, const std::
 
 RulesResult rulesTest(const std::vector<DeepSong>& songs, const juce::StringArray& infoNames, const juce::File& folder, std::function<void(double, const juce::String&)> progress, std::function<int()> shouldStop)
 {
-    RulesResult r; const size_t n = songs.size(); std::vector<std::vector<double>> all(n); std::atomic<size_t> done{0}; std::mutex lock;
+    RulesResult r; const size_t n = songs.size(); std::vector<std::vector<double>> all(n), cube(n); std::atomic<size_t> done{0}; std::mutex lock;
     parallel(n, [&](size_t i) {
-        if (shouldStop() == 0) try { all[i] = songRules(*songs[i].names, songs[i].values()); } catch (...) {} //one damaged track must never take the app down
+        if (shouldStop() == 0) try { all[i] = songRules(*songs[i].names, songs[i].values()); cube[i] = cubeMeasures(*songs[i].names, songs[i].values()); } catch (...) {} //one damaged track must never take the app down
         const size_t d = ++done; if (d % 16 == 0) {const std::lock_guard<std::mutex> g(lock); progress(0.97*(double)d/(double)n, "Measuring Chris's rules: " + juce::String((int)d) + " of " + juce::String((int)n));}
     });
     if (shouldStop() != 0) {r.stopped = true; r.problem = "Stopped. Nothing was saved."; return r;}
@@ -104,17 +104,18 @@ RulesResult rulesTest(const std::vector<DeepSong>& songs, const juce::StringArra
         std::vector<Sample> x; for (size_t i = 0; i < n; ++i) { const int s = songs[i].side, side = kind == 0 ? (s == 0 || s == 1 ? s : -1) : (s == 1 || s == 2 ? 1 : s == 3 ? 0 : -1); if (side < 0 || !ok(i) || (kind == 2 && artist[i] < 0)) continue; x.push_back({kind == 2 ? artist[i] : blockOf(songs[i].year), side, rule.sign*all[i][(size_t)rule.at]}); }
         (kind == 0 ? r.chart : kind == 1 ? r.charted : r.artist).push_back(compare(x)); }
     { double u[2] = {}, t[2] = {}; for (size_t i = 0; i < n; ++i) { const int s = songs[i].side; if (!ok(i) || s < 1) continue; const int g = s == 3; t[g] += 1; u[g] += all[i][kPast] < 0.01; } r.under = t[0] > 0 ? u[0]/t[0] : 0; r.underNever = t[1] > 0 ? u[1]/t[1] : 0; }
-    progress(0.98, "Saving the files");
+    progress(0.975, "Looking for patterns in the cube"); r.cube = cubeSearch(songs, cube); if (shouldStop() == 2) {r.stopped = true; r.problem = "Stopped. Nothing was saved."; return r;}
+    progress(0.985, "Saving the files");
     if (folder != juce::File()) {
         auto num = [](double v) {if (!std::isfinite(v)) return juce::String(); char b[32]; std::snprintf(b, sizeof b, "%.5g", v); return juce::String(b);};
-        Table t; t.header = juce::StringArray{"id"}; t.header.addArray(infoNames); t.header.add("side"); t.header.add("kept_aside"); for (auto& x : ruleNames()) t.header.add(juce::String(x));
-        for (size_t i = 0; i < n; ++i) { if (!ok(i)) continue; juce::StringArray c{songs[i].id}; c.addArray(songs[i].info); c.add(juce::String(songs[i].side)); c.add(deepKeptAside(songs[i].artist.trim().isEmpty() ? songs[i].id : songs[i].artist) ? "1" : "0"); for (double v : all[i]) c.add(num(v)); t.rows.push_back(std::move(c)); }
+        Table t; t.header = juce::StringArray{"id"}; t.header.addArray(infoNames); t.header.add("side"); t.header.add("kept_aside"); for (auto* names : {&ruleNames(), &cubeNames()}) for (auto& x : *names) t.header.add(juce::String(x));
+        for (size_t i = 0; i < n; ++i) { if (!ok(i)) continue; juce::StringArray c{songs[i].id}; c.addArray(songs[i].info); c.add(juce::String(songs[i].side)); c.add(deepKeptAside(songs[i].artist.trim().isEmpty() ? songs[i].id : songs[i].artist) ? "1" : "0"); for (double v : all[i]) c.add(num(v)); for (size_t q = 0; q < cubeNames().size(); ++q) c.add(q < cube[i].size() ? num(cube[i][q]) : juce::String()); t.rows.push_back(std::move(c)); }
         r.saved = t.save(folder.getChildFile("rules-songs.csv")); juce::String x; auto pct = [](const Split& s) {return s.enough() ? juce::String(100*s.share, 1) + "% (+-" + juce::String(200*s.error, 1) + ")" : juce::String("too few songs");};
         x << "Chris's rules, " << juce::Time::getCurrentTime().toString(true, true) << "\r\n" << r.songs << " songs measured. How often the first of a pair follows the rule more than the second (50% = no difference)\r\n"; const auto& rules = chrisRules();
         for (size_t i = 0; i < rules.size(); ++i) x << rules[i].name << " (" << rules[i].say << ")\r\n    high against low Chart score " << pct(r.chart[i]) << ";  hits against never charted, same years " << pct(r.charted[i]) << ";  same artist " << pct(r.artist[i]) << "\r\n";
         x << "Under 1 in 100 moments past his limit for highs: " << juce::roundToInt(100*r.under) << "% of the hits, " << juce::roundToInt(100*r.underNever) << "% of the never charted songs\r\n";
         { std::vector<double> v[2]; for (size_t i = 0; i < n; ++i) if (ok(i) && songs[i].side >= 1 && std::isfinite(all[i][kLean])) v[songs[i].side == 3].push_back(all[i][kLean]); auto say = [&](std::vector<double>& q) {return q.empty() ? juce::String("-") : juce::String(at(q, 0.5), 1) + " dB (" + juce::String(at(q, 0.15), 1) + " to " + juce::String(at(q, 0.85), 1) + ")";}; x << "Tone against level: for every 10 dB quieter the music is this much brighter (+) or warmer (-): hits " << say(v[0]) << ", never charted " << say(v[1]) << "\r\n"; }
-        r.saved = folder.getChildFile("rules-result.txt").replaceWithText(x) && r.saved;
+        x << cubeReport(r.cube); r.saved = folder.getChildFile("rules-result.txt").replaceWithText(x) && r.saved;
     }
     return r;
 }
@@ -139,7 +140,7 @@ int rulesSelfTest()
     const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("mdark-rules-test"); folder.deleteRecursively(); folder.createDirectory(); auto data = std::make_shared<std::vector<std::vector<float>>>(); std::vector<DeepSong> s; auto nm = std::make_shared<const std::vector<std::string>>(names);
     for (int i = 0; i < 120; ++i) { DeepSong d; d.id = "s" + juce::String(i); d.artist = "Artist " + juce::String(i/3); d.year = 1960 + (i/12)*5; d.side = i % 3 == 2 ? 3 : i % 3; data->push_back(song(900u + (unsigned)i, i % 3 == 1 ? 0.9 : 0.99 + 0.001*(i % 40), false, 0.2)); d.names = nm; const size_t q = (size_t)i; d.values = [data, q]() -> const std::vector<float>& {return (*data)[q];}; d.info = {juce::String(d.year)}; s.push_back(d); }
     const auto r = rulesTest(s, {"year"}, folder, [](double, const juce::String&) {}, [] {return 0;}); check(r.songs == 120 && r.chart[0].share > 0.75 && r.charted[0].share > 0.75 && r.artist[0].share > 0.75 && r.artist[0].bigger == 40, "a planted difference is found, also within an artist (" + juce::String(r.chart[0].share, 2) + ", " + juce::String(r.artist[0].share, 2) + ")");
-    { Table t; check(t.load(folder.getChildFile("rules-songs.csv")) && t.rows.size() == 120 && t.header.size() == 4 + (int)ruleNames().size() && t.rows[7].size() == t.header.size() && folder.getChildFile("rules-result.txt").getSize() > 300, "the files are complete"); }
+    { Table t; check(t.load(folder.getChildFile("rules-songs.csv")) && t.rows.size() == 120 && t.header.size() == 4 + (int)ruleNames().size() + (int)cubeNames().size() && t.rows[7].size() == t.header.size() && folder.getChildFile("rules-result.txt").getSize() > 300, "the files are complete"); }
     folder.deleteRecursively(); std::cout << "Chris's rules: " << (bad == 0 ? "all right" : "PROBLEMS") << "\n"; return bad;
 }
 

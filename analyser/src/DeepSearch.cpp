@@ -1,3 +1,4 @@
+#include "CubeShape.h"
 #include "DeepSearch.h"
 #include "LevelMatch.h"
 #include "HitTarget.h"
@@ -206,7 +207,7 @@ DeepResult deepSearch(const std::vector<DeepSong>& songs, const juce::StringArra
     auto matched = [&](size_t i) {return levelMatched(*songs[i].names, songs[i].values());};
     //1. every song once: the wide measurements, and what the search needs
     spread(n, [&](size_t i) {
-        if (!shouldStop()) try { const auto v = matched(i); auto p = prepare(*songs[i].names, v); Trace t; quickTrace(p, chris, t); wide[i] = songFeatures(*songs[i].names, v, t); if (songs[i].side >= 0) {swing[i] = swingOf(t); prep[i] = std::move(p);} } catch (...) {} //one damaged track must never take the app down
+        if (!shouldStop()) try { const auto v = matched(i); auto p = prepare(*songs[i].names, v); Trace t; quickTrace(p, chris, t); wide[i] = songFeatures(*songs[i].names, v, t); for (double x : cubeMeasures(*songs[i].names, songs[i].values())) wide[i].push_back(x); /*(the cube, from the real levels: CubeShape.h)*/ if (songs[i].side >= 0) {swing[i] = swingOf(t); prep[i] = std::move(p);} } catch (...) {} //one damaged track must never take the app down
         const size_t d = ++done; if (d % 16 == 0) {const std::lock_guard<std::mutex> g(lock); progress(0.2*(double)d/(double)n, "Measuring every song: " + juce::String((int)d) + " of " + juce::String((int)n));}
     });
     if (shouldStop()) {r.stopped = true; r.problem = "Stopped while it was still measuring. Nothing was saved."; return r;}
@@ -251,7 +252,7 @@ DeepResult deepSearch(const std::vector<DeepSong>& songs, const juce::StringArra
     if (shouldStop() == 2) {r.problem = "Stopped."; return r;}
     progress(0.99, "Saving the files");
     if (folder != juce::File()) {
-        Table t; t.header = juce::StringArray{"id"}; t.header.addArray(infoNames); for (auto* x : {"side", "kept_aside"}) t.header.add(x); for (auto& x : songFeatureNames()) t.header.add(x); for (auto* w : {"g_", "r_"}) for (auto* k : kRead) t.header.add(juce::String(w) + k);
+        Table t; t.header = juce::StringArray{"id"}; t.header.addArray(infoNames); for (auto* x : {"side", "kept_aside"}) t.header.add(x); for (auto* names : {&songFeatureNames(), &cubeNames()}) for (auto& x : *names) t.header.add(x); for (auto* w : {"g_", "r_"}) for (auto* k : kRead) t.header.add(juce::String(w) + k);
         auto num = [](double v) {if (!std::isfinite(v)) return juce::String(); char b[32]; std::snprintf(b, sizeof b, "%.4g", v); return juce::String(b);};
         for (size_t i = 0; i < n; ++i) { if (wide[i].empty()) continue; juce::StringArray c{songs[i].id}; c.addArray(songs[i].info); c.add(juce::String(songs[i].side)); c.add(deepKeptAside(songs[i].artist.trim().isEmpty() ? songs[i].id : songs[i].artist) ? "1" : "0"); for (double v : wide[i]) c.add(num(v)); while (c.size() < t.header.size()) c.add({}); t.rows.push_back(std::move(c)); }
         r.saved = t.save(folder.getChildFile("deep-songs.csv")); if (!log.rows.empty()) r.saved = log.save(folder.getChildFile("deep-tries.csv")) && r.saved;
@@ -299,7 +300,7 @@ int deepSearchTest()
         return deepSearch(s, {"year"}, folder, 40, [](double, const juce::String&) {}, [] {return 0;}); };
     const auto luck = run(0.0), real = run(1.5); check(luck.problem.isEmpty() && std::fabs(luck.moveBest.share - 0.5) < 3.2*luck.moveBest.error && !luck.proven(), "nothing found in random songs (" + juce::String(luck.moveBest.share, 3) + ")"); check(luck.kept > 90 && luck.searched > 90, "about half are kept aside (" + juce::String(luck.kept) + " of 260)"); check(luck.fastError < 0.001 && real.fastError < 0.001, "the quick scores hold for what was found (" + juce::String(luck.fastError, 6) + ")");
     check(real.gradeBest.share > 0.7 || real.gradeBest.share < 0.3 || real.moveBest.share > 0.7 || real.moveBest.share < 0.3, "a real difference is seen on the songs kept aside (" + juce::String(real.gradeBest.share, 3) + ", " + juce::String(real.moveBest.share, 3) + ")");
-    { Table t; check(t.load(folder.getChildFile("deep-songs.csv")) && t.rows.size() == 260 && t.header.size() == 4 + (int)songFeatureNames().size() + 2*kReads, "deep-songs.csv is complete"); check(t.load(folder.getChildFile("deep-tries.csv")) && t.rows.size() == 44, "deep-tries.csv has every try"); check(folder.getChildFile("deep-result.txt").loadFileAsString().contains("kept aside"), "deep-result.txt"); }
+    { Table t; check(t.load(folder.getChildFile("deep-songs.csv")) && t.rows.size() == 260 && t.header.size() == 4 + (int)songFeatureNames().size() + (int)cubeNames().size() + 2*kReads, "deep-songs.csv is complete"); check(t.load(folder.getChildFile("deep-tries.csv")) && t.rows.size() == 44, "deep-tries.csv has every try"); check(folder.getChildFile("deep-result.txt").loadFileAsString().contains("kept aside"), "deep-result.txt"); }
     std::cout << "Deep search: random songs " << luck.moveSeen << " while searching, " << luck.moveBest.share << " kept aside; planted " << real.moveBest.share << " / " << real.gradeBest.share << "\n"; folder.deleteRecursively();
     return bad;
 }

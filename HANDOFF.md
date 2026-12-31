@@ -1,5 +1,11 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## THE CUBE in the Analyser (31 Dec 2026, his idea): Hz, level and tone of every moment as one 3D shape
+- `src/CubeShape.h/.cpp`. 92 measurements a song from the stored windows (no audio is read again): the whole song (middle, spread in each direction, volume, tilt), the tone line at five parts of the Hz scale, where on the Hz scale the red moments sit, and for stretches of about 2, 4, 8, 16 and 32 seconds: volume, spreads, tilts, and how far the shape moves (`step`, `apart`), grows (`size_change`), changes form with the volume taken out (`form_change`, his point: verse and chorus can have the same volume) and tilts (`tilt_change`).
+- Same sums as `measureCube()` in meterDARK 3D (branch `meterdark-3d`, CubeView.inc); checked on two real songs, within 2%. Tone = against a blue dot, not against full scale. Turning a file down changes nothing.
+- "Chris's rules" writes them as `cube_...` columns into rules-songs.csv and looks for patterns itself (`cubeSearch`): picked on half of the artists by hits against never charted, reported on the other half (never charted, Chart score, same artist), the best ten and the best few added together. At the end of rules-result.txt and as "Cube." rows in the panel. The deep search writes the same columns into deep-songs.csv.
+- To beat: the hit target picks a hit over its own album's tracks 66.2% of the time. Nothing goes into the grade before it adds to that on artists kept aside. NEXT: his new rules-songs.csv, then the pairs test with these columns on top of the hit target.
+
 ## 30 Dec 2026 (afternoon): SHAPE TEST and the 3D VIEW (Opus 5.6). Branch analyser only.
 - The user's idea: a song moves between a few cloud shapes, and the time window has to fit the song for that to show (Paranoid 2 s, Teen Spirit 16 s). `src/ShapeTest.h/.cpp` (engine) and `src/ShapeView.inc` (3D view, in gradeLAB).
 - `shapeSong` = running sums per half second (raw windows, NOT level-matched; loud windows count for more in Hz and slew). `shapeStats` = variance between windows of 1-64 s against the same half seconds shuffled; `contrast` = what is left, in visible steps (18/6 positions, 4/1.2 dB, 5/2 dB slew). `clearest` = the window with most of it. `countShapes` = shapes, share of the biggest, changes a minute.
