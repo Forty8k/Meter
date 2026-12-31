@@ -429,6 +429,7 @@ struct AirwindowsMeter : public juce::Component
     void updateHints();
     void scoreColumn(unsigned long col); //reads one finished audio window, once, as it arrives (hints and per-meter tone; the grades are Chris's)
     std::function<void()> onReset; //set by the editor: a double-click also restarts Chris's meter underneath
+    void startAgain() {resetArrays(); if (onReset) onReset();} //a double-click on the clouds, and after a hold is taken
     double scoreSustainedClip = 180.0;
     void pushLevelGain(float gain) {dataG[dataPosition] = std::sqrt(gain); dataG[dataPosition+1] = dataG[dataPosition];}
     void pushIncrement() {

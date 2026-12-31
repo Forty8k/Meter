@@ -554,7 +554,7 @@ AirwindowsMeter::MapShape AirwindowsMeter::mapShape() const
     out.ok = true; return out;
 }
 
-//THE HOLDS. What is kept is everything since the start or the last double-click (his choice: a short tail of dots on screen, the whole part in the hold)
+//THE HOLDS. What is kept is everything since the start, the last hold or the last double-click (his choice: a short tail of dots on screen, the whole part in the hold), and then the meter starts again, exactly as with a double-click
 bool AirwindowsMeter::canHold() const
 {
     int n = 0; for (size_t i = mapLog.size(); i > 0 && n < 40;) {const MapWin& w = mapLog[--i]; if (w.peak[0] + w.peak[1] > 0.14f) ++n;} return n >= 40; //under 2 seconds of sound
@@ -580,6 +580,7 @@ void AirwindowsMeter::takeHold(int slot)
     }
     Hold& h = holds[(size_t)slot]; h.data = "3:" + juce::Base64::toBase64(all.getData(), all.getSize()); h.shown = true; if (h.name.isEmpty()) h.name = "hold " + juce::String(slot + 1);
     if (!shapeHold(h)) h = Hold(); writeHolds();
+    if (h.used()) startAgain(); //so the next hold holds only what is played next
 }
 
 void AirwindowsMeter::clearHold(int slot) {if (slot >= 0 && slot < holdMost) {holds[(size_t)slot] = Hold(); writeHolds();}}
@@ -654,7 +655,7 @@ bool AirwindowsMeter::shapeHold(Hold& h)
     return any;
 }
 
-//The row under the balance bar. A click on an empty place holds everything since the last double-click, on a filled one shows or hides it; the right button has the rest.
+//The row under the balance bar. A click on an empty place holds everything since the last hold or double-click and starts the meter again, on a filled one shows or hides it; the right button has the rest.
 void AirwindowsMeter::paintHoldRow(juce::Graphics& g, const Layout& l)
 {
     const float fs = l.fs, y = (float)l.holdY, h = (float)l.holdH, cy = y + h*0.5f, left = (float)l.x0, room = (float)(l.x1 - l.x0), end = lesser(fs*4.6f, room*0.12f), each = (room - end)/(float)holdMost; const int count = holdCount(); const bool ready = canHold();
@@ -994,7 +995,7 @@ void AirwindowsMeter::mouseDown(const juce::MouseEvent& event)
         if (twice) {tune[id] = tuneUser[id]; repaint();} else {tuneDragging = id; tuneDragStart = tune[id];}
         return;
     }
-    if (twice) {resetArrays(); if (onReset) onReset();} else meterPlaying = !meterPlaying;
+    if (twice) startAgain(); else meterPlaying = !meterPlaying;
 }
 
 void AirwindowsMeter::mouseDrag(const juce::MouseEvent& event)
