@@ -35,6 +35,16 @@ never merge into `main`, never hand-edit generated files.
     So "across the song" must leave out quiet moments (9 dB or more under the usual loudness) and the first and last 10 s of music (live: the first 10 s and anything that fades). Shown as a strip: one block for every 8 s, height and colour = its average tone. Display only.
 11. White box and white tone line in the cube: he never uses them, they GO (with their switches). Instead one switch, "cloud", off to start with: the dots on screen as the same soft density cloud the holds have (`Hold::blob` drawing, filled from `shown()`), in place of the dots or with them. The thin "cube" strip under the balance bar is drawn from box volume (`paintStrip`): its line loses its meaning with the box; proposed: the strip becomes the tone strip of 10, or goes.
 
+12. THE READOUTS PANEL AS AGREED SO FAR (1 Jan 2027, 12:04; replaces the layout in 6 to 10 where it differs). Top to bottom:
+   a. the four colour shares with the standing bar;
+   b. three bars together, as he wants all the numbers in one place (so Hz and dB spread STAY): foundation (steady to wild) with Hz spread in octaves, punch (dynamic to squashed, so the dB scale runs backwards: a big dB spread is on the left) with dB spread, tone (even to varied) with tone spread. Hits' middle 70% shaded for the time chosen, the end word lights when outside it;
+   c. the time slider, directly above the strip;
+   d. the tone strip, which ZOOMS with the slider: 2 s at one end, the whole song at the other. The plugin has a moment every 0.043 s, so at 2 to 4 s it can show single hits; at most about 48 blocks, then averaged. Only at whole song: "across the song" and its dB, intro / ending / quiet parts faint and not counted.
+   The names of b and the map titles come from the one list in 5. Everything follows the slider, the punch window is the same setting, and a parked part shows that part.
+   Hits' middle 70%, 2 / 4 / 8 / 16 / 32 s / whole song: Hz 0.52-0.87, 0.54-0.91, 0.56-0.94, 0.58-0.97, 0.60-0.99, 0.65-1.02 octaves; dB 1.6-3.9, 1.7-4.2, 1.9-4.4, 2.1-4.6, 2.2-5.0, 4.2-7.2; tone 2.9-5.0, 3.1-5.1, 3.2-5.3, 3.3-5.5, 3.4-5.6, 3.8-5.9. These are song averages: a single moment swings more, so check how often a hit's own moments fall outside before the words light.
+   The whole-song dB spread counts intro and fade: leave those out there as well, in the meter and in the hits' range.
+   The thin "cube" strip under the balance bar: goes, now the tone strip is here (say so to him when it is built).
+
 ## 31 Dec 2026, evening: THE HIT TARGET IS A RANKING (see HitTarget.h; the figures are in the notes of branch analyser)
 - 1 to 100 = how many out of 100 hits are closer; on target up to 70 (mdhit::kEdge); an even scale in the grade column (Y in MeterView.cpp), and the trend arrow counts points instead of ratios (updateGradeDot). Chris's grade keeps its own scale.
 
