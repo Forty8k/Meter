@@ -4,6 +4,11 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
+## Notes for the next build, from his review on 1 Jan 2027 (DO NOT BUILD until he says go)
+1. The word under "hit target" misled him twice. (a) It said squashed in blue while punch was balanced: the word, the ring's colour and the number judge everything since the last double-click, the section bars only the last few seconds, and nothing on screen says so. (b) Later squashed, bright and steady were all lit, but the word shows only the worst (`Grade::furthest`).
+   Proposed to him (no answer yet): every section past its edge over the song gets its own word and colour, worst first, under a small "song so far"; while the number is 70 or better "on target" in white comes first and the ring is white, with the leanings dimmer under it. The section bars stay the live view.
+2. BUG: the readouts can say "balanced" while that section is lit (his picture: tone and foundation). `updateHints` keeps a section lit until it is `keepWeight` (0.04) back inside its mark; `paintReadouts` (CubeView.inc) works it out again without that. Use `hintState` for the live rows (parked is fine as it is).
+
 ## 31 Dec 2026, evening: THE HIT TARGET IS A RANKING (see HitTarget.h; the figures are in the notes of branch analyser)
 - 1 to 100 = how many out of 100 hits are closer; on target up to 70 (mdhit::kEdge); an even scale in the grade column (Y in MeterView.cpp), and the trend arrow counts points instead of ratios (updateGradeDot). Chris's grade keeps its own scale.
 
