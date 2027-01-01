@@ -187,7 +187,7 @@ struct Target {
     int hits = 0, from = 0, to = 0;
     bool ok() const { return hits > 0; }
 };
-// All years, as measured on 30 and 31 Dec 2026 (foundation moved by what leaving out its low-end rule does, estimated from the half-second sketches of the same hits; punch and highs as above): what meterDARK uses until the Analyser has sent it the hits themselves.
+// All years, as measured on 30 and 31 Dec 2026 (foundation, the highs and both rankings as measured again on the evening of 1 Jan 2027, 1053 hits): what meterDARK uses until the Analyser has sent it the hits themselves.
 inline Target builtIn();
 
 struct Grade {
@@ -291,12 +291,12 @@ inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, cons
 inline Target builtIn()
 {
     Target t; t.hits = 1067;
-    t.zone[kFoundation] = {0.2070, 0.3010, 0.4790}; t.zone[kPunch] = {0.5656, 0.6805, 0.8892}; t.zone[kDetail] = {0.3729, 0.5181, 0.6366};
+    t.zone[kFoundation] = {0.2055, 0.3040, 0.4793}; t.zone[kPunch] = {0.5656, 0.6805, 0.8892}; t.zone[kDetail] = {0.3729, 0.5181, 0.6366};
     t.zone[kSwing] = {-0.0813, -0.0088, 0.0731}; t.zone[kBuild] = {0.3081, 0.3684, 0.4174}; t.zone[kBeat] = {0.1874, 0.3074, 0.4476}; t.zone[kTop] = {-3.152, -1.505, -1.0}; t.zone[kBlob] = {kBlobZone[0], kBlobZone[1], kBlobZone[2]};
-    t.reach = 0.25; t.overLow = 0.0002; t.overHigh = 0.071; t.overs = true;
+    t.reach = 0.25; t.overLow = 0.0002; t.overHigh = 0.074; t.overs = true;
     t.swing0 = 0.1387; t.swingF = 0.4987; t.swingD = 0.5867;
-    t.start = {{0.072, 0.328, 0.469, 0.587, 0.674, 0.767, 0.841, 0.906, 0.968, 1.060, 1.130, 1.194, 1.279, 1.380, 1.483, 1.617, 1.789, 2.009, 2.218, 2.546, 3.161, 3.874}};
-    t.full = {{0.111, 0.400, 0.544, 0.696, 0.827, 0.943, 1.036, 1.133, 1.223, 1.329, 1.429, 1.520, 1.613, 1.746, 1.936, 2.074, 2.230, 2.416, 2.633, 2.913, 3.582, 4.110}};
+    t.start = {{0.109, 0.335, 0.483, 0.581, 0.678, 0.769, 0.839, 0.910, 0.988, 1.057, 1.141, 1.212, 1.298, 1.378, 1.497, 1.647, 1.835, 2.018, 2.298, 2.615, 3.213, 3.890}};
+    t.full = {{0.117, 0.399, 0.542, 0.700, 0.829, 0.936, 1.039, 1.135, 1.215, 1.336, 1.440, 1.530, 1.620, 1.774, 1.938, 2.083, 2.235, 2.443, 2.627, 2.914, 3.568, 4.104}};
     return t;
 }
 
