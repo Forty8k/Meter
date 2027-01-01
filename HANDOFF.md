@@ -57,6 +57,8 @@ Built: points 1, 2, 5, 11, 12 and 13 of the notes below. NOT built: anything in 
   - TONE SPREAD: +0.8 on top as a zone, +1.4 (+0.5 to +2.3) when only "too varied" counts: 73.6 in all. Electronic +2.7, rock +1.0, hip hop and soul slightly down. Found by trying two versions, so confirm it on the unseen songs before it goes in. It says hits are a bit MORE even than never charted, against his hunch that more contrast is better.
   - WARM / RED / OVER shares: nothing (-0.5 to 0). Foundation and punch taken from the dots instead of the bars' readings: nothing or worse.
 
+- 16:41, a double-click in the empty space round the cube = back to the corner view (what hitStraight does; ease it round). It must not clear. Proposed: the same on the cube itself, so a near miss never wipes the song; clearing stays on the clear button, punch and the big flat pictures. The zoom stays as it is (the full / zoomed button is for that). Goes for the small cube too? No: a click there swaps it.
+
 ## His review on 1 Jan 2027, point by point (built: see above)
 1. The word under "hit target" misled him twice. (a) It said squashed in blue while punch was balanced: the word, the ring's colour and the number judge everything since the last double-click, the section bars only the last few seconds, and nothing on screen says so. (b) Later squashed, bright and steady were all lit, but the word shows only the worst (`Grade::furthest`).
    Proposed to him (no answer yet): every section past its edge over the song gets its own word and colour, worst first, under a small "song so far"; while the number is 70 or better "on target" in white comes first and the ring is white, with the leanings dimmer under it. The section bars stay the live view.
