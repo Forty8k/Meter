@@ -14,6 +14,9 @@ never merge into `main`, never hand-edit generated files.
    NOT for the grade: hits have LESS green than never charted (typical 10 v 20%), and warm and bright together tell them apart no better than luck (52%); added to the grade it only lowers it (72.4 to 71.6 or less).
 4. Readouts neater: drop the "in the hits" line (his). Proposed: also drop punch / foundation / tone, which repeat the section bars (that removes the bug in 2), and move the highs to the shares on the map. Left: the time it covers, box volume, the three spreads.
 
+5. NAMES (his, 1 Jan 2027; still deciding, so "blend" in 3 is on hold). Starting names for the next build: the slew against peak map, "tone" today, becomes "slew"; the Hz v tone map becomes "tone". Every section's name can be changed on screen (double-click the name, the same small box as a hold's name; empty = back to the starting name). Kept in the settings file for every meterDARK 3D on the PC, not per project, so a name on trial sticks.
+   In the code: sections are already numbers (kName[0..2]: 0 = zero crossings, 1 = peaks, 2 = slew), only the Hz v tone map has none (make it 3, cube 4). ONE table of names, and everything on screen reads it: title, cube sides, grade popup (MeterView 995-999), readouts ("tone spread"), tab pictures. Saved settings, holds and the hit target files never hold a name. Words in the swing bars (steady, wild, warm, bright and so on) stay as they are. The Analyser still writes its names in about 80 places (labels and file columns): on screen they should follow once he has decided; column names in files stay.
+
 ## 31 Dec 2026, evening: THE HIT TARGET IS A RANKING (see HitTarget.h; the figures are in the notes of branch analyser)
 - 1 to 100 = how many out of 100 hits are closer; on target up to 70 (mdhit::kEdge); an even scale in the grade column (Y in MeterView.cpp), and the trend arrow counts points instead of ratios (updateGradeDot). Chris's grade keeps its own scale.
 
