@@ -27,7 +27,7 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.viewMode = lastModeSeen = processorRef.viewMode; meter.look = lastCubeSeen = processorRef.cube; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHolds(); meter.onHoldName = [this](int i) { nameHold(i); }; meter.onHoldMenu = [this](int i) { holdMenu(i); }; meter.onHoldClear = [this] { clearHolds(); };
     meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; meter.hitGenreName = lastHitGenreSeen = processorRef.hitGenre; restoresSeen = processorRef.restores.load();
-    meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
+    meter.names.reloadIfChanged(); meter.onName = [this](int i) { nameSection(i); }; meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     hitFile.reloadIfChanged(); applyHitTarget(true);
     for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
     meter.onSaveDefault = [this]() {
@@ -225,7 +225,7 @@ void PluginEditor::applyHitTarget(bool restored)
     for (int k = 0; k < 3; ++k) if (follow & (1 << k)) for (int i : hitlimits::bar[k]) meter.tune[i] = f[i];
     for (int k = 0; k < 3; ++k) if (processorRef.userHitBars & (1 << k)) for (int i : hitlimits::bar[k]) meter.tuneUser[i] = f[i]; //(what a double-click goes back to)
     for (int i = 0; i < kTuneCount; ++i) meter.factory[i] = f[i];
-    meter.highs = hithighs::zone(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.measureHighs();
+    meter.highs = hithighs::zone(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.zones = hitzones::zones(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.measureHighs();
     gradeHits(); meter.repaint();
 }
 
@@ -292,6 +292,15 @@ void PluginEditor::pickedHoldName(int slot, int id)
     w->enterModalState(true, juce::ModalCallbackFunction::create([w, sp, put](int r) {if (r == 1 && sp != nullptr) put(sp, w->getTextEditorContents("name").trim());}), true); typeInto(w, "name");
 }
 
+//A SECTION'S NAME, from a double-click on it
+void PluginEditor::nameSection(int which)
+{
+    juce::Component::SafePointer<PluginEditor> sp(this); const juce::String usual = SectionNames::usual[which]; auto* w = new juce::AlertWindow("Name this section", "In every meterDARK on this computer. Leave it empty to go back to \"" + usual + "\".", juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor("name", meter.names[which]); if (auto* t = w->getTextEditor("name")) {t->setInputRestrictions(SectionNames::most); t->selectAll();}
+    w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    w->enterModalState(true, juce::ModalCallbackFunction::create([w, sp, which](int r) {if (r == 1 && sp != nullptr) {sp->meter.names.set(which, w->getTextEditorContents("name")); sp->meter.repaint();}}), true); typeInto(w, "name");
+}
+
 void PluginEditor::nameHold(int slot)
 {
     juce::PopupMenu m; addHoldNames(m); juce::Component::SafePointer<PluginEditor> sp(this);
@@ -344,7 +353,7 @@ void PluginEditor::idle()
     if (++meter.labCheckCounter >= 15) {meter.labCheckCounter = 0; const auto had = meter.labApplied; meter.takeLabTuning(); if (meter.labApplied != had) meter.repaint();} //twice a second, playing or not
     if (++gradeLabCounter >= 30 || meter.gradeLabDisabled != gradeLabDisabledSeen) { //about once a second: gradeLAB settings exported from the Analyser take effect live
         const bool clicked = meter.gradeLabDisabled != gradeLabDisabledSeen;
-        gradeLabCounter = 0;
+        gradeLabCounter = 0; if (meter.names.reloadIfChanged()) meter.repaint(); //(renamed in another open meterDARK)
         if (gradeLab.reloadIfChanged() || clicked) applyGradeLab();
         if (hitFile.reloadIfChanged()) applyHitTarget(false); //the Analyser sent new hits
     }

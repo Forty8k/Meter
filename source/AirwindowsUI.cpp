@@ -156,7 +156,8 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
         if (clockSec > 6.0 && backK[col] > 0.0f && std::isfinite(backK[col])) { //(his meter needs a few seconds to settle after the start, and flatters until then)
             const float v = powf(backK[col], 0.618034f); balanceNow = balanceNow < 0.0f ? v : balanceNow + (v - balanceNow)*0.02f;}
         dataBalance[col] = dataBalance[col+1] = balanceNow;
-        for (int k = 0; k < 3; ++k) readHist[k][col] = readHist[k][col+1] = hintUpperAvg[k];
+        for (int k = 0; k < 3; ++k) {readHist[k][col] = readHist[k][col+1] = hintUpperAvg[k]; litHist[k][col] = litHist[k][col+1] = (signed char)(hintOpacity[k] > 0.35f ? hintSide[k] : 0);}
+        gradeHist[col] = gradeHist[col+1] = hitShown();
         updateGradeDot();
         //(the grades and the tone colour come from Chris's own meter, run once per window underneath: see PluginEditor::idle)
 
