@@ -65,7 +65,7 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
     const float dynRange = (float)s["dynRangeDb"], followRate = (float)s["followRate"], gateRatio = (float)std::pow(10.0, -s["gateDb"]/40.0);
     const float ceilRise = (float)s["ceilRise"], ceilFall = (float)s["ceilFall"], keep = (float)s["keepWeight"];
     //state, as the plugin starts it
-    float moveMean = 0.0f, moveNum = 0.5f*moveRange, moveDen = 1.0f, moveLow = 1.0f; bool moveInit = false;
+    float moveMean = 0.0f, moveNum = 0.5f*moveRange, moveDen = 1.0f; bool moveInit = false;
     float massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f; bool spreadInit = false;
     float reading[3] = {0.5f, 0.5f, 0.5f}, toneNum = 0.0f, toneDen = 0.0f;
     int state[3] = {0, 0, 0};
@@ -95,10 +95,8 @@ HintTrackResult simulateHints(const std::vector<std::string>& names, const std::
                 const float stray = std::fabs(bassNow - moveMean);
                 moveNum += (winWeight*std::fmin(stray, 1.5f*moveRange) - moveNum)*avgRate; //(capped: one leap to a new section is not a busy low end)
                 moveDen += (winWeight - moveDen)*avgRate;
-                moveLow += ((bassNow > 95.0f ? winWeight : 0.0f) - moveLow)*avgRate; //the share of windows with a low end at all
                 moveMean += (bassNow - moveMean)*followRate*(stray > moveRange ? 3.0f : 1.0f);
-                const float moveNow = moveNum/std::fmax(moveDen, 1.0e-6f), present = std::fmin(4.0f*moveLow/std::fmax(moveDen, 1.0e-6f), 1.0f);
-                reading[0] = 0.5f + (std::fmin(moveNow/moveRange, 1.0f) - 0.5f)*present;
+                reading[0] = std::fmin(moveNum/std::fmax(moveDen, 1.0e-6f)/moveRange, 1.0f); //(until 1 Jan 2027 it read a fixed 0.5 without a low end, which the limits from the hits had turned into "wild")
                 const float dbNow = 40.0f*std::log10(std::fmax(topPeakM, 1.0f)/200.0f);
                 if (!spreadInit) {spreadMean = dbNow; spreadInit = true;}
                 else {spreadAvg += (std::fabs(dbNow - spreadMean) - spreadAvg)*avgRate; spreadMean += (dbNow - spreadMean)*followRate;}

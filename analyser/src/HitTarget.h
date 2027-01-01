@@ -13,6 +13,10 @@
 // THE RANKING (31 Dec 2026, his go): the number used to be the distance itself, with 33 at the edge. Three in ten of all songs landed at 15 to 25, a typical hit started at 14, and punch three times past its edge still
 // read 32. As a ranking the hits fill the scale evenly. The order of the songs is the same, so the ranking changes nothing in the figures above. The first minute (balance only) has a ranking of its own.
 // ONE BIG FAULT counts for more than several small ones: what foundation, punch or detail is past its edge is added once more (kFault). That costs about half a point (73.1 to 72.4% in the app), which he found worth it for a mixing tool.
+// 1 JAN 2027 (his go), three changes. SQUASHED means a flat line: punch's high edge is no longer where 85% of the hits are (a cloud of peaks about 6.6 dB tall, dense but lively), but the swing bar's own mark, never under kFlat
+// (about 3.5 dB). On 1064 hits and 2258 songs that never charted, in pairs of the same genre and five years, the number picks the hit in 72.2% instead of 69.9%. OVER: more highs past the line than in the hits (about 7% of
+// the song) costs, squared, so a little costs next to nothing. That tells hits apart no better and no worse; it is there because such a mix is harsh. FOUNDATION no longer wants a low end before it trusts itself: without
+// one it read a fixed 0.5, which the limits taken from the hits had turned into "wild".
 // Steady loudest moments are also what a limiter makes. So being less steady than most hits costs points, and being steadier earns none.
 #pragma once
 #include "HitBlob.h"
@@ -30,18 +34,28 @@ enum { kFoundation, kPunch, kDetail, kSwing, kBuild, kBeat, kTop, kBlob, kReadin
 constexpr double kWindowSeconds = 4096.0/96000.0;
 constexpr double kEdge = 70.0;              // up to here a song is on target: 70 out of 100 hits are
 constexpr double kFault = 3.0;              // how much more the biggest fault in the balance counts, once it is past the edge
+constexpr double kFlat = 0.889, kFlatPast = 0.112;  // punch: where squashed starts, at the least, and how far past the hits' own edge (what a song swings about on its way, measured on them)
+constexpr double kOver = 2.0, kOverLeast = 0.04, kOverMost = 4.0;   // highs past the line: how much they count, the least the limit can be, and where it stops growing (five times the limit)
+constexpr int kOverPoints = 8; constexpr double kOverAt[kOverPoints] = {0.5, 0.3, 0.2, 0.1, 0.07, 0.04, 0.01, 0.0002};   // how high the highs are: what these shares of the song are above (the last: nothing is)
 constexpr double kSettled = 90.0;           // seconds of music before the grade can be trusted (punch is the slow one)
 constexpr double kMoveFrom = 60.0, kMoveFull = 150.0;   // movement joins in between these
 constexpr int kFewHits = 50;                // fewer hits than this in the chosen years: say so
 constexpr int kGenreMin = 25;               // a genre with at least this many hits counts as a group of its own; the rest are one group together. Every group weighs the same.
 
-struct Reading { double v[kReadings] = {}; double seconds = 0; bool ok = false; };   // seconds: of music (quiet passages do not count)
+struct Reading { double v[kReadings] = {}; double seconds = 0; bool ok = false; double over[kOverPoints] = {}; bool highs = false; };   // seconds: of music (quiet passages do not count). over: dB from Chris's line for highs (his RMS line), level-matched, see kOverAt; highs: they were measured
+
+// What share of a song is above x dB from Chris's line (between the points a straight line on a log scale)
+inline double overShare(const double* p, double x) {
+    if (x >= p[kOverPoints - 1]) return 0;
+    if (x <= p[0]) return kOverAt[0];
+    int i = 0; while (x > p[i + 1]) ++i; const double a = std::log(kOverAt[i]), b = std::log(kOverAt[i + 1]); return std::exp(a + (b - a)*(x - p[i])/std::max(p[i + 1] - p[i], 1.0e-9));
+}
 
 // Fed one window at a time. window(): the real values of one 96 kHz window, as stored (not level-matched). scored(): Chris's black line for that window (level-matched), and his build so far.
 class Live {
 public:
     void reset() { *this = Live(); }
-    void window(float dataPL, float dataPR, float dataSL, float dataSR, float dataZL, float dataZR) {
+    void window(float dataPL, float dataPR, float dataSL, float dataSR, float dataZL, float dataZR, float rmsL = -1.0f, float rmsR = -1.0f) { // rms: Chris's RMS line for the window (BRMS); left out = no highs
         // = simulateHints with the default settings (LabHints.cpp), checked against it by --hit-test
         constexpr float moveRange = 44.0f, dynRange = 8.0f, toneRange = 12.0f, followRate = 0.02f, ceilRise = 0.04f, ceilFall = 0.01f, avgRate = 0.01f + 0.07f*0.10f; const float gateRatio = (float)std::pow(10.0, -18.0/40.0);
         const float loud = std::fmax(std::fmax(dataPL, dataPR), std::fmax(dataSL, dataSR));
@@ -56,10 +70,8 @@ public:
                 const float stray = std::fabs(bass - moveMean);
                 moveNum += (weight*std::fmin(stray, 1.5f*moveRange) - moveNum)*avgRate;
                 moveDen += (weight - moveDen)*avgRate;
-                moveLow += ((bass > 95.0f ? weight : 0.0f) - moveLow)*avgRate;
                 moveMean += (bass - moveMean)*followRate*(stray > moveRange ? 3.0f : 1.0f);
-                const float now = moveNum/std::fmax(moveDen, 1.0e-6f), present = std::fmin(4.0f*moveLow/std::fmax(moveDen, 1.0e-6f), 1.0f);
-                read[0] = 0.5f + (std::fmin(now/moveRange, 1.0f) - 0.5f)*present;
+                read[0] = std::fmin(moveNum/std::fmax(moveDen, 1.0e-6f)/moveRange, 1.0f);
                 const float db = 40.0f*std::log10(std::fmax(top, 1.0f)/200.0f);
                 if (!spreadInit) {spreadMean = db; spreadInit = true;}
                 else {spreadAvg += (std::fabs(db - spreadMean) - spreadAvg)*avgRate; spreadMean += (db - spreadMean)*followRate;}
@@ -72,6 +84,11 @@ public:
         if (quiet >= 0.5f) { audible += 1; for (int h = 0; h < 3; ++h) sum[h] += read[h]; }
         beat(std::fmax(dataPL, dataPR));
         blob(dataPL, dataSL, dataZL, dataPR, dataSR, dataZR);
+        if (rmsL >= 0.0f && rmsR >= 0.0f) { // the highs against his line, as if the music were at full level. Under 40 dB below the loudest is not music
+            const double lift = std::sqrt(gainNow); if (std::fmax(dataPL, dataPR)*lift < 0.1) return;
+            const double high = 20.0*std::log10(std::max((double)std::fmax(dataSL, dataSR)*2.25, 1.0e-9)) - 40.0*std::log10(1.0/std::max(lift, 0.1) + 1.025*std::sqrt((double)std::fmax(rmsL, rmsR)));
+            ++highs[(size_t)std::min(std::max((high + 60.0)*10.0, 0.0), kHighs - 1.0)]; highest = highsSeen < 1 ? high : std::max(highest, high); highsSeen += 1;
+        }
     }
     void scored(double blackLine, double buildSoFar) {
         if (!std::isfinite(blackLine)) return;
@@ -81,7 +98,9 @@ public:
         Reading r; if (audible < 1 || count < 2 || lineMean <= 0) return r;
         for (int h = 0; h < 3; ++h) r.v[h] = sum[h]/audible;
         r.v[kSwing] = std::sqrt(lineSq/count)/lineMean; r.v[kBuild] = build; r.v[kBeat] = beatStrength(); r.v[kTop] = topHeight(); r.v[kBlob] = blobLike();
-        r.seconds = audible*kWindowSeconds; r.ok = true; for (double x : r.v) r.ok = r.ok && std::isfinite(x);
+        r.seconds = audible*kWindowSeconds; r.ok = true;
+        if (highsSeen >= 235) { r.highs = true; double up = 0; int i = kHighs - 1; r.over[kOverPoints - 1] = highest; for (int k = kOverPoints - 2; k >= 0; --k) { while (i > 0 && up + highs[(size_t)i] <= kOverAt[k]*highsSeen) up += highs[(size_t)i--]; r.over[k] = std::min((i + 0.5)/10.0 - 60.0, r.over[k + 1]); } } // (10 seconds)
+        for (double x : r.v) r.ok = r.ok && std::isfinite(x);
         return r;
     }
 private:
@@ -139,9 +158,10 @@ private:
         auto like = [](const double* g, const float* w, int n) { double all = 0, sum = 0; for (int i = 0; i < n; ++i) all += g[i]; if (all <= 0) return 0.0; for (int i = 0; i < n; ++i) sum += w[i]*std::sqrt(g[i]/all); return sum; };
         return like(whole, kBlobWhole, kHz*kTone) + like(stretch[0].grid, kBlobForm4, kSide*kSide) + like(stretch[1].grid, kBlobForm16, kSide*kSide) - kBlobStart;
     }
+    static constexpr int kHighs = 900; std::array<unsigned, kHighs> highs{}; double highest = 0, highsSeen = 0;   // in tenths of a dB from -60
     double whole[kHz*kTone] = {}, dots = 0, gainNow = 1; Stretch stretch[2] = {{94, 0, 0, {}, {}, {}}, {375, 0, 0, {}, {}, {}}};
     mddsp::LevelMatch match; double played = 0, waiting = 0, before = kFloor, n = 0, one = 0, two = 0; int at = 0;
-    float moveMean = 0.0f, moveNum = 22.0f, moveDen = 1.0f, moveLow = 1.0f, massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f, toneNum = 0.0f, toneDen = 0.0f, read[3] = {0.5f, 0.5f, 0.5f}; bool moveInit = false, spreadInit = false;
+    float moveMean = 0.0f, moveNum = 22.0f, moveDen = 1.0f, massCeil = 0.0f, spreadMean = 0.0f, spreadAvg = 4.0f, toneNum = 0.0f, toneDen = 0.0f, read[3] = {0.5f, 0.5f, 0.5f}; bool moveInit = false, spreadInit = false;
     double sum[3] = {}, audible = 0, count = 0, lineMean = 0, lineSq = 0, build = 0;
 };
 
@@ -163,19 +183,21 @@ struct Target {
     Zone zone[kReadings];                   // kSwing: of what is left once foundation and detail are taken off
     double swing0 = 0, swingF = 0, swingD = 0;   // the swing foundation and detail explain by themselves
     Ranks start, full;                      // the hits by balance alone (the first minute), and by everything
+    double reach = 0, overLow = 0, overHigh = 0; bool overs = false;   // highs: where the brightest 1 in 100 moments of the typical hit sit (dB from Chris's line), and the share of a song past that point for the middle 70% of the hits
     int hits = 0, from = 0, to = 0;
     bool ok() const { return hits > 0; }
 };
-// All years, as measured on 30 and 31 Dec 2026: what meterDARK uses until the Analyser has sent it the hits themselves.
+// All years, as measured on 30 and 31 Dec 2026 (foundation moved by what leaving out its low-end rule does, estimated from the half-second sketches of the same hits; punch and highs as above): what meterDARK uses until the Analyser has sent it the hits themselves.
 inline Target builtIn();
 
 struct Grade {
     int number = 0;                         // how many out of 100 hits are closer: 1 = the best, 50 = a typical hit, over 98 = further than practically any; 0 = none yet
     double off[3] = {};                     // foundation, punch, detail: -1 / +1 = the edge of the zone
     double beat = 0, top = 0;               // the two readings themselves, for the tables
-    int furthest = -1;                      // what is furthest off: 0-2 = foundation, punch, detail; 3-5 = movement (beat, swing, top); 6 = the blob; -1 = on target
+    int furthest = -1;                      // what is furthest off: 0-2 = foundation, punch, detail; 3-5 = movement (beat, swing, top); 6 = the blob; 7 = highs past the line; -1 = on target
+    double over = 0;                        // highs: how far past the hits' limit, in limits (0 = not)
     bool settled = false;
-    std::string word() const { static const char* const w[3][2] = {{"steady", "wild"}, {"dynamic", "squashed"}, {"warm", "bright"}}; static const char* const m[4] = {"weak beat", "still", "spiky", "shape"}; return number == 0 ? "" : furthest < 0 ? "on target" : furthest > 2 ? m[furthest - 3] : w[furthest][off[furthest] > 0 ? 1 : 0]; }
+    std::string word() const { static const char* const w[3][2] = {{"steady", "wild"}, {"dynamic", "squashed"}, {"warm", "bright"}}; static const char* const m[5] = {"weak beat", "still", "spiky", "shape", "over"}; return number == 0 ? "" : furthest < 0 ? "on target" : furthest > 2 ? m[furthest - 3] : w[furthest][off[furthest] > 0 ? 1 : 0]; }
 };
 
 // How much a song moves, against the hits: about -1 = like the stillest of them, +1 = like the liveliest. The weights were chosen on one half of the chart songs.
@@ -189,6 +211,8 @@ inline double movement(const Target& t, const Reading& r, double* parts = nullpt
 }
 inline double faultOff(double worst) { const double past = std::min(std::max(worst - 1.0, 0.0), 4.0); return kFault*past*past; }
 inline double balanceOff(const Target& t, const Reading& r, double* off = nullptr) { double s = 0, worst = 0; for (int h = 0; h < 3; ++h) {const double x = t.zone[h].at(r.v[h]); if (off != nullptr) off[h] = x; s += x*x; worst = std::max(worst, std::fabs(x));} return s + faultOff(worst); }
+inline double overPast(const Target& t, const Reading& r) { return !t.overs || !r.highs || t.overHigh <= 0 ? 0.0 : std::min(std::max(overShare(r.over, t.reach)/t.overHigh - 1.0, 0.0), kOverMost); }
+inline double overOff(const Target& t, const Reading& r) { const double past = overPast(t, r); return kOver*past*past; }
 inline double lacking(double move) { return std::min(std::max(1.0 - move, 0.0), 4.0); }
 constexpr double kBlobPart = 1.8;           // chosen with the weights: from 1 to 3.5 the result moves by a point
 inline double blobShort(const Target& t, const Reading& r) { return std::min(std::max(-t.zone[kBlob].at(r.v[kBlob]), 0.0), 3.0); }   // how far short of the middle of the hits; past it nothing is earned
@@ -197,13 +221,15 @@ inline double wholeOff(double s, double lack, double blob) { return std::sqrt((s
 inline Grade grade(const Target& t, const Reading& r)
 {
     Grade g; if (!t.ok() || !r.ok) return g;
-    double parts[3]; const double s = balanceOff(t, r, g.off), lack = lacking(movement(t, r, parts)), blob = blobShort(t, r), share = std::min(std::max((r.seconds - kMoveFrom)/(kMoveFull - kMoveFrom), 0.0), 1.0);
+    g.over = overPast(t, r); const double harsh = overOff(t, r);
+    double parts[3]; const double s = balanceOff(t, r, g.off) + harsh, lack = lacking(movement(t, r, parts)), blob = blobShort(t, r), share = std::min(std::max((r.seconds - kMoveFrom)/(kMoveFull - kMoveFrom), 0.0), 1.0);
     const double number = (1.0 - share)*t.start.of(std::sqrt(s)) + share*t.full.of(wholeOff(s, lack, blob));
     g.number = (int)std::min(std::max(std::floor(number + 0.5), 1.0), 999.0); g.settled = r.seconds >= kSettled; g.beat = r.v[kBeat]; g.top = r.v[kTop];
     double worst = 1.0; for (int h = 0; h < 3; ++h) if (std::fabs(g.off[h]) > worst) {worst = std::fabs(g.off[h]); g.furthest = h;}
     const double heavy = worst*worst + faultOff(worst);
     if (g.number > (int)kEdge && (g.furthest < 0 || share*2.0*lack*lack > heavy)) { g.furthest = 3; for (int k = 1; k < 3; ++k) if (parts[k] < parts[g.furthest - 3]) g.furthest = 3 + k; } //past the edge, and movement is the bigger half of it: what it lacks most
     if (g.number > (int)kEdge && share*3.0*kBlobPart*blob*blob > std::max(g.furthest < 0 ? 0.0 : heavy, share*2.0*lack*lack)) g.furthest = 6;
+    const double other = std::max({g.furthest < 0 ? 0.0 : heavy, share*2.0*lack*lack, share*3.0*kBlobPart*blob*blob}); if (g.number > (int)kEdge && harsh > other) g.furthest = 7;
     return g;
 }
 
@@ -212,7 +238,7 @@ inline double weighted(const std::vector<double>& x, const std::vector<double>& 
 inline std::vector<size_t> sorted(const std::vector<double>& x) { std::vector<size_t> o(x.size()); for (size_t i = 0; i < o.size(); ++i) o[i] = i; std::stable_sort(o.begin(), o.end(), [&](size_t p, size_t q) { return x[p] < x[q]; }); return o; }
 inline void rank(Target& t, const std::vector<const Song*>& hits, const std::vector<double>& w) // once the zones are known
 {
-    std::vector<double> a, b; for (auto* s : hits) { const double off = balanceOff(t, s->r); a.push_back(std::sqrt(off)); b.push_back(wholeOff(off, lacking(movement(t, s->r)), blobShort(t, s->r))); }
+    std::vector<double> a, b; for (auto* s : hits) { const double off = balanceOff(t, s->r) + overOff(t, s->r); a.push_back(std::sqrt(off)); b.push_back(wholeOff(off, lacking(movement(t, s->r)), blobShort(t, s->r))); }
     const auto oa = sorted(a), ob = sorted(b); for (int i = 0; i < kSteps; ++i) { t.start.at[i] = weighted(a, w, oa, Ranks::share(i)/100.0); t.full.at[i] = weighted(b, w, ob, Ranks::share(i)/100.0); }
 }
 
@@ -242,6 +268,15 @@ inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, cons
     auto column = [&](int k) { std::vector<double> x; for (auto* s : in) x.push_back(s->r.v[k]); return x; };
     t.zone[kFoundation] = zone(column(kFoundation), 0.08, 0.92); //wider: this is the one that differs by genre
     for (int k : {(int)kPunch, (int)kDetail, (int)kBuild, (int)kBeat, (int)kTop, (int)kBlob}) t.zone[k] = zone(column(k), 0.15, 0.85);
+    t.zone[kPunch].high = std::min(std::max(t.zone[kPunch].high + kFlatPast, kFlat), 0.98); //squashed = a flat line
+    { //the highs: where the hits reach, and how much of a hit is past that
+        std::vector<double> top, ww; std::vector<const Song*> with; double sum = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i]->r.highs) { with.push_back(in[i]); ww.push_back(w[i]); sum += w[i]; top.push_back(in[i]->r.over[kOverPoints - 2]); }
+        if (with.size() >= 3 && with.size()*10 >= in.size()*8) {
+            for (auto& x : ww) x /= sum;
+            t.reach = weighted(top, ww, sorted(top), 0.5); std::vector<double> past; for (auto* s : with) past.push_back(overShare(s->r.over, t.reach));
+            const auto o = sorted(past); t.overLow = weighted(past, ww, o, 0.15); t.overHigh = std::max(weighted(past, ww, o, 0.85), kOverLeast); t.overs = true;
+        }
+    }
     //the swing explained by foundation and detail (weighted least squares), around the averages so that few songs cannot upset it
     double m[3] = {}, ff = 1.0e-9, dd = 1.0e-9, fd = 0, fs = 0, ds = 0; const int idx[3] = {kFoundation, kDetail, kSwing};
     for (size_t i = 0; i < in.size(); ++i) for (int k = 0; k < 3; ++k) m[k] += w[i]*in[i]->r.v[idx[k]];
@@ -256,11 +291,12 @@ inline Target fit(const std::vector<Song>& songs, int from = 0, int to = 0, cons
 inline Target builtIn()
 {
     Target t; t.hits = 1067;
-    t.zone[kFoundation] = {0.2154, 0.3118, 0.4844}; t.zone[kPunch] = {0.5656, 0.6805, 0.7772}; t.zone[kDetail] = {0.3729, 0.5181, 0.6366};
+    t.zone[kFoundation] = {0.2070, 0.3010, 0.4790}; t.zone[kPunch] = {0.5656, 0.6805, 0.8892}; t.zone[kDetail] = {0.3729, 0.5181, 0.6366};
     t.zone[kSwing] = {-0.0813, -0.0088, 0.0731}; t.zone[kBuild] = {0.3081, 0.3684, 0.4174}; t.zone[kBeat] = {0.1874, 0.3074, 0.4476}; t.zone[kTop] = {-3.152, -1.505, -1.0}; t.zone[kBlob] = {kBlobZone[0], kBlobZone[1], kBlobZone[2]};
+    t.reach = 0.25; t.overLow = 0.0002; t.overHigh = 0.071; t.overs = true;
     t.swing0 = 0.1387; t.swingF = 0.4987; t.swingD = 0.5867;
-    t.start = {{0.078, 0.392, 0.516, 0.663, 0.773, 0.847, 0.923, 1.036, 1.108, 1.183, 1.259, 1.358, 1.438, 1.525, 1.671, 1.791, 1.955, 2.169, 2.358, 2.724, 3.256, 3.880}};
-    t.full = {{0.137, 0.454, 0.606, 0.741, 0.862, 0.973, 1.074, 1.197, 1.293, 1.393, 1.471, 1.576, 1.676, 1.837, 1.991, 2.126, 2.253, 2.471, 2.651, 2.913, 3.576, 4.107}};
+    t.start = {{0.072, 0.328, 0.469, 0.587, 0.674, 0.767, 0.841, 0.906, 0.968, 1.060, 1.130, 1.194, 1.279, 1.380, 1.483, 1.617, 1.789, 2.009, 2.218, 2.546, 3.161, 3.874}};
+    t.full = {{0.111, 0.400, 0.544, 0.696, 0.827, 0.943, 1.036, 1.133, 1.223, 1.329, 1.429, 1.520, 1.613, 1.746, 1.936, 2.074, 2.230, 2.416, 2.633, 2.913, 3.582, 4.110}};
     return t;
 }
 

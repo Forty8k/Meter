@@ -1,5 +1,12 @@
 # meterDARK + meterDARK Analyser: handoff
 
+## SQUASHED, OVER, FOUNDATION (1 Jan 2027 evening, his go at 17:06). Analyser and meterDARK 3D; the original meterDARK not yet
+- `HitTarget.h` (same file in both): squashed starts at a flat line (0.889, a cloud of peaks about 3.5 dB tall) and not where 85% of the hits are; highs past the line count, squared (K 2, over the whole song, from the hits' own limit, about 7%); foundation no longer reads a fixed 0.5 without a low end (also in LabHints.cpp, so hintLAB agrees).
+- On the library's readings of 31 Dec: hit against never charted, same genre and five years, 70.2 to 72.4. Squashed does it; over is neutral (his choice, a harsh mix should say so); foundation is neutral on average.
+- Readings key "4:": every track is measured again by itself (gradeLAB says "measuring new tracks: n to go"), hit-readings.csv has over_1 to over_8 (dB from Chris's line that 50, 30, 20, 10, 7, 4, 1% and none of the song are above), and hit-target.csv for meterDARK has them after the blob.
+- NEXT, once he has run it: ask for hit-readings.csv, hit-target.csv and index.csv; real numbers for builtIn() (foundation is an estimate), check 72.4 again, and HitHighs.h is then only for old files.
+- THE UNSEEN TEST: report the grade as it is now, and also as fixed on 31 Dec (punch edge 0.777, kOver 0), since squashed was changed after looking at the library.
+
 ## THE GRADE IS A RANKING NOW (31 Dec 2026 evening, his go). Analyser and meterDARK 3D; the original meterDARK still has the old scale
 - He noticed nearly everything read about 20. No bug: distances of seven things added up in quadrature bunch in the middle, a typical hit started at 14, nobody reached 1, one fault three edges out read 32.
 - Now: number = how many out of 100 hits are closer to the target (Ranks in HitTarget.h; past the 98% point it goes on in step with the distance, up to about 180). kEdge 70. The first minute (balance only) has its own ranking, so a typical hit reads 50 at any time.

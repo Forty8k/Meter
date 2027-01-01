@@ -11,21 +11,23 @@
 namespace mdark { namespace hits {
 
 static const char* const kColumns[mdhit::kReadings] = {"foundation", "punch", "detail", "swing", "build", "beat", "top", "blob"};
-static juce::String readingsKey() { return "3:" + juce::String(tunableVersionId()); }   // goes up when the measuring changes: everything is then measured again
+static juce::String overColumn(int k) { return "over_" + juce::String(k + 1); }   // how high the highs are: dB from Chris's line that kOverAt[k] of the song is above
+static juce::String readingsKey() { return "4:" + juce::String(tunableVersionId()); }   // goes up when the measuring changes: everything is then measured again
 
 HitReadings loadHitReadings(const Library& lib)
 {
     HitReadings out; Table t; if (!t.load(lib.folder.getChildFile("hit-readings.csv"))) return out;
     const int id = t.col("id"), made = t.col("made_by"), secs = t.col("seconds"); int c[mdhit::kReadings]; for (int k = 0; k < mdhit::kReadings; ++k) if ((c[k] = t.col(kColumns[k])) < 0) return out;
     if (id < 0 || made < 0 || secs < 0) return out;
+    int h[mdhit::kOverPoints]; for (int k = 0; k < mdhit::kOverPoints; ++k) if ((h[k] = t.col(overColumn(k))) < 0) return out;
     const auto key = readingsKey();
-    for (auto& r : t.rows) if (r[made] == key) { mdhit::Reading x; x.ok = r[secs].isNotEmpty(); x.seconds = r[secs].getDoubleValue(); for (int k = 0; k < mdhit::kReadings; ++k) x.v[k] = r[c[k]].getDoubleValue(); out[r[id]] = x; } //(no seconds = measured, but there is no music in it)
+    for (auto& r : t.rows) if (r[made] == key) { mdhit::Reading x; x.ok = r[secs].isNotEmpty(); x.seconds = r[secs].getDoubleValue(); for (int k = 0; k < mdhit::kReadings; ++k) x.v[k] = r[c[k]].getDoubleValue(); x.highs = x.ok && r[h[0]].isNotEmpty(); for (int k = 0; k < mdhit::kOverPoints && x.highs; ++k) x.over[k] = r[h[k]].getDoubleValue(); out[r[id]] = x; } //(no seconds = measured, but there is no music in it)
     return out;
 }
 bool saveHitReadings(const Library& lib, const HitReadings& r)
 {
-    Table t; t.header = juce::StringArray{"id"}; for (auto* c : kColumns) t.header.add(c); t.header.add("seconds"); t.header.add("made_by"); const auto key = readingsKey();
-    for (auto& [id, x] : r) { juce::StringArray row{id}; for (double v : x.v) row.add(x.ok ? juce::String(v, 6) : juce::String()); row.add(x.ok ? juce::String(x.seconds, 2) : juce::String()); row.add(key); t.rows.push_back(row); }
+    Table t; t.header = juce::StringArray{"id"}; for (auto* c : kColumns) t.header.add(c); for (int k = 0; k < mdhit::kOverPoints; ++k) t.header.add(overColumn(k)); t.header.add("seconds"); t.header.add("made_by"); const auto key = readingsKey();
+    for (auto& [id, x] : r) { juce::StringArray row{id}; for (double v : x.v) row.add(x.ok ? juce::String(v, 6) : juce::String()); for (double v : x.over) row.add(x.ok && x.highs ? juce::String(v, 2) : juce::String()); row.add(x.ok ? juce::String(x.seconds, 2) : juce::String()); row.add(key); t.rows.push_back(row); }
     return t.save(lib.folder.getChildFile("hit-readings.csv"));
 }
 HitYears loadHitYears(const Library& lib) { const auto v = juce::JSON::parse(lib.folder.getChildFile("hit-target.json")); return {(int)v.getProperty("from", 0), (int)v.getProperty("to", 0), v.getProperty("genre", "").toString()}; }
@@ -35,7 +37,8 @@ mdhit::Reading measureHit(const std::string& ver, double sr, const std::vector<s
 {
     static const char* const need[6] = {"PEAK_LEFT", "PEAK_RIGHT", "SLEW_LEFT", "SLEW_RIGHT", "ZERO_LEFT", "ZERO_RIGHT"}; int at[6]; if (names.empty()) return {};
     for (int i = 0; i < 6; ++i) { const auto f = std::find(names.begin(), names.end(), need[i]); if (f == names.end()) return {}; at[i] = (int)(f - names.begin()); }
-    mdhit::Live live; for (size_t w = 0; w + names.size() <= values.size(); w += names.size()) { const float* v = &values[w]; live.window(v[at[0]], v[at[1]], v[at[2]], v[at[3]], v[at[4]], v[at[5]]); }
+    int rms[2]; for (int i = 0; i < 2; ++i) { const auto f = std::find(names.begin(), names.end(), i == 0 ? "BRMS_LEFT" : "BRMS_RIGHT"); rms[i] = f == names.end() ? -1 : (int)(f - names.begin()); }   //(Chris's RMS line, for the highs)
+    mdhit::Live live; for (size_t w = 0; w + names.size() <= values.size(); w += names.size()) { const float* v = &values[w]; live.window(v[at[0]], v[at[1]], v[at[2]], v[at[3]], v[at[4]], v[at[5]], rms[0] < 0 ? -1.0f : std::fmax(v[rms[0]], 0.0f), rms[1] < 0 ? -1.0f : std::fmax(v[rms[1]], 0.0f)); }
     juce::ignoreUnused(sr); Trace t; if (ver != tunableVersionId()) return {}; quickTrace(prepare(names, levelMatched(names, values)), ScoreParams(), t); const double build = fastScore(t, ScoreParams()).build;
     for (size_t w = 0; w < t.windows(); ++w) live.scored(t.v[5*w + 4], build);
     return live.get();
@@ -73,8 +76,8 @@ juce::File meterHitFile() { return juce::File::getSpecialLocation(juce::File::us
 bool sendHitsToMeter(const HitResult& r, const juce::File& to)
 {
     if ((int)r.songs.size() < mdhit::kFewHits) return false; //its own target is the better one
-    juce::String s = "meterDARK hit target 2\nyear,genre,foundation,punch,detail,swing,build,beat,top,blob\n";
-    for (auto& x : r.songs) { s << x.year << "," << juce::String::fromUTF8(mdhit::genreGroup(x.genre).c_str()).removeCharacters(",\"\r\n"); for (double v : x.r.v) s << "," << juce::String(v, 6); s << "\n"; }
+    juce::String s = "meterDARK hit target 2\nyear,genre,foundation,punch,detail,swing,build,beat,top,blob,over_1,over_2,over_3,over_4,over_5,over_6,over_7,over_8\n"; //(still "2": what came after the blob is extra, and an older meterDARK leaves it alone)
+    for (auto& x : r.songs) { s << x.year << "," << juce::String::fromUTF8(mdhit::genreGroup(x.genre).c_str()).removeCharacters(",\"\r\n"); for (double v : x.r.v) s << "," << juce::String(v, 6); for (double v : x.r.over) s << "," << (x.r.highs ? juce::String(v, 2) : juce::String()); s << "\n"; }
     to.getParentDirectory().createDirectory(); return to.existsAsFile() && to.loadFileAsString() == s ? true : to.replaceWithText(s);
 }
 
@@ -111,6 +114,12 @@ int hitTargetTest()
       w = r; w.v[5] = t.zone[5].low - 0.4; check(mdhit::grade(t, w).word() == "weak beat" && mdhit::grade(t, w).number > (int)mdhit::kEdge, "no beat reads weak beat"); w = r; w.v[6] = t.zone[6].low - 6; w.v[5] = t.zone[5].middle; check(mdhit::grade(t, w).word() == "spiky", "a few peaks that stick out read spiky");
       w = r; w.v[5] = t.zone[5].middle; auto limited = w; limited.v[6] = -1.0; w.v[6] = t.zone[6].middle; check(mdhit::grade(t, w).number == mdhit::grade(t, limited).number, "limiting harder than the hits earns nothing");
       w = r; w.v[mdhit::kBlob] = t.zone[mdhit::kBlob].low - 1; const auto far = mdhit::grade(t, w); w.v[mdhit::kBlob] = t.zone[mdhit::kBlob].high + 2; check(far.word() == "shape" && far.number > (int)mdhit::kEdge && mdhit::grade(t, w).number == 1, "dots that are not where the hits' are read shape (" + juce::String(far.number) + "), and more than the hits earns nothing"); }
+    { //squashed means a flat line, and the highs past the line
+      check(t.zone[1].high >= mdhit::kFlat - 1.0e-9, "squashed starts at a flat line (" + juce::String(t.zone[1].high, 3) + ")"); auto lit = songs; for (size_t i = 0; i < lit.size(); ++i) { auto& r = lit[i].r; r.highs = true; for (int k = 0; k < mdhit::kOverPoints; ++k) r.over[k] = -12.0 + 2.0*k + 1.5*std::sin((double)i); }
+      const auto u = mdhit::fit(lit); check(u.overs && !t.overs && u.reach > -2 && u.reach < 2 && u.overHigh >= mdhit::kOverLeast && u.overHigh < 0.2, "the line is where the hits reach (" + juce::String(u.reach, 2) + " dB, " + juce::String(100*u.overHigh, 1) + "%)");
+      mdhit::Reading r = lit[0].r; for (int k = 0; k < mdhit::kReadings; ++k) if (k != 3) r.v[k] = u.zone[k].middle; r.v[3] = u.swing0 + u.swingF*r.v[0] + u.swingD*r.v[2] + u.zone[3].middle + 0.1; r.v[5] = u.zone[5].high; auto at = [&](double up) { auto q = r; for (int k = 0; k < mdhit::kOverPoints; ++k) q.over[k] = u.reach - 6 + up + k; return mdhit::grade(u, q); };
+      const auto under = at(-3), some = at(3.3), lots = at(7); check(under.number == 1 && under.over <= 0 && some.over > 0 && some.number < lots.number && lots.word() == "over" && lots.number > (int)mdhit::kEdge, "highs past the line cost more the more there are (" + juce::String(under.number) + ", " + juce::String(some.number) + ", " + juce::String(lots.number) + " " + lots.word() + ")");
+      mdhit::Live live; for (int i = 0; i < 3000; ++i) { const float s = i % 10 == 0 ? 0.9f : 0.05f; live.window(0.9f, 0.8f, s, s*0.5f, 90, 90, 0.16f, 0.1f); } live.scored(0.3, 0.4); live.scored(0.2, 0.4); const auto q = live.get(); const double want = 20*std::log10(0.9*2.25) - 40*std::log10(std::sqrt(0.81/std::pow(10.0, -0.05)) + 1.025*0.4); /*(level-matched: the peaks come up to -1 dB)*/ check(q.highs && std::fabs(mdhit::overShare(q.over, want - 1.5) - 0.1) < 0.035 && std::fabs(q.over[7] - want) < 0.1, "a tenth of the moments reach " + juce::String(want, 1) + " dB, read as " + juce::String(q.over[7], 1)); }
     { const juce::TemporaryFile f(".csv"); HitResult h; h.songs = songs; check(sendHitsToMeter(h, f.getFile()), "the file for meterDARK is written"); juce::StringArray l; l.addLines(f.getFile().loadFileAsString()); std::vector<mdhit::Song> back;
       for (int i = 2; i < l.size(); ++i) { juce::StringArray c; c.addTokens(l[i], ",", ""); if (c.size() < 2 + mdhit::kReadings) continue; mdhit::Song s; s.year = c[0].getIntValue(); s.genre = c[1].toStdString(); for (int k = 0; k < mdhit::kReadings; ++k) s.r.v[k] = c[2 + k].getDoubleValue(); s.r.ok = true; s.r.seconds = 200; back.push_back(s); }
       const auto b = mdhit::fit(back); double worst = 0; for (int k = 0; k < mdhit::kSteps; ++k) worst = std::max({worst, std::fabs(b.start.at[k] - t.start.at[k])/50, std::fabs(b.full.at[k] - t.full.at[k])/50}); /*(the file is rounded, so two hits can swap places)*/ for (int k = 0; k < mdhit::kReadings; ++k) worst = std::max({worst, std::fabs(b.zone[k].low - t.zone[k].low), std::fabs(b.zone[k].high - t.zone[k].high)}); check(b.hits == t.hits && worst < 1.0e-3, "meterDARK gets the same target from it"); }
