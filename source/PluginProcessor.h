@@ -163,7 +163,7 @@ public:
     int hitBars = 7, userHitBars = 7; std::atomic<int> restores{0}; //which swing bars still have their factory limits (bit 0 foundation, 1 punch, 2 detail): those follow the years. restores: goes up when the host loads a project
     juce::int64 labApplied = 0, userLabApplied = 0; //which hintLAB export the tune settings already include (its stamp), so a newer export is taken over once and your own later changes stay
     int viewFolded = 0, viewTime = 0, userFolded = 0, userTime = 0; //which sections are folded and what the time scale shows (see AirwindowsMeter), saved with the project
-    int viewMode = 4, mapFolded = 0, userMode = 4, userMapFolded = 0; float mapOverDb = 0.0f, userOverDb = 0.0f; int mapTrail = 2, userTrail = 2; float mapHz = 201.0f, userHz = 201.0f, mapTop = 1.1f, userTop = 1.1f, mapBottom = 0.0f, userBottom = 0.0f; juce::String mapHold; CubeLook cube, userCube; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
+    int userTransport = autoRun; int viewMode = 4, mapFolded = 0, userMode = 4, userMapFolded = 0; float mapOverDb = 0.0f, userOverDb = 0.0f; int mapTrail = 2, userTrail = 2; zoom::Saved zoomed, userZoom; juce::String mapHold; CubeLook cube, userCube; //the map view: see AirwindowsMeter (mapHold = the holds with their names, project only)
     //THE TIME SCALE: where the host was at the end of each finished window. A small ring the display reads by window number (never waits, never blocks the audio).
     struct TimeStamp {std::atomic<double> bar{-1.0}, sec{-1.0};};
     std::array<TimeStamp, 512> stamps; std::atomic<juce::int64> windowsDone{0};
@@ -174,12 +174,15 @@ public:
     //(see PluginEditor::idle and LevelMatch.h).
     static juce::File userDefaultsFile();
     void loadUserDefaults();
-    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn, float topIn, float bottomIn);
+    void saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, zoom::Saved zoomIn);
+    //THE TRANSPORT (the four buttons at the top right): play = always measures, pause = always holds, autoRun = with the host; on its own, without one, with the sound: it starts when something arrives and holds after two seconds of silence. Saved with the project, except pause (a project never opens with the meter standing still).
+    enum {autoRun, play, pause}; std::atomic<int> transport{autoRun}; std::atomic<bool> running{true}; //running: whether the last piece of audio was measured
 
 private:
     template <typename T> void feedChris(juce::AudioBuffer<T>& buffer, juce::MidiBuffer& midi);
     template <typename T> void runChris(juce::AudioBuffer<T>& audio, juce::MidiBuffer& midi, int hostSamples);
     void prepareAnchor(double sampleRate, int samplesPerBlock);
+    bool shouldRun(float loudest, int samples); double quietFor = 10.0; //seconds since the last sound
     juce::AudioBuffer<float> scratchF;
     juce::AudioBuffer<double> scratchD;
     static constexpr double kAnchorRate = 96000.0;

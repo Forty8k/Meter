@@ -25,7 +25,7 @@ PluginProcessor::PluginProcessor():AudioProcessor (
     for (int i = 0; i < kTuneCount; ++i) hintTune[i] = userTune[i];
     peakTrimDb = userPeakTrim;
     slewTrimDb = userSlewTrim;
-    viewFolded = userFolded; viewTime = userTime; viewMode = userMode; cube = userCube; mapFolded = userMapFolded; mapOverDb = userOverDb; mapTrail = userTrail; mapHz = userHz; mapTop = userTop; mapBottom = userBottom; labApplied = userLabApplied;
+    viewFolded = userFolded; viewTime = userTime; viewMode = userMode; cube = userCube; mapFolded = userMapFolded; mapOverDb = userOverDb; mapTrail = userTrail; zoomed = userZoom; labApplied = userLabApplied;
     hitMode = userHitMode; hitFrom = userHitFrom; hitTo = userHitTo; hitGenre = userHitGenre; hitBars = userHitBars;
  }
 
@@ -35,18 +35,22 @@ juce::File PluginProcessor::userDefaultsFile()
     return data.getChildFile("meterDARK 3D").getChildFile("defaults.xml"); //its own, so it never changes meterDARK's
 }
 
-static void readHeights(const juce::XmlElement& x, const char* topKey, const char* bottomKey, float& top, float& bottom) {const double t = x.getDoubleAttribute(topKey, (double)top), b = x.getDoubleAttribute(bottomKey, (double)bottom); if (b >= 0.0 && t <= 4.001 && t - b >= 0.199) {top = (float)t; bottom = (float)b;}}
-static float readHz(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= 100.0 && v <= 201.0 ? (float)v : other;}
 static float readOver(const juce::XmlElement& x, const char* key, float other) {const double v = x.getDoubleAttribute(key, (double)other); return v >= -6.0 && v <= 12.0 ? (float)v : other;}
 
 static CubeLook readCube(const juce::XmlElement& x, const char* key, CubeLook c)
 {
-    const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() >= 4) c.main = juce::jlimit(0, 3, t[0].getIntValue());
+    const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() >= 4) c.main = juce::jlimit(0, 4, t[0].getIntValue());
     if (t.size() == 5) { //(four values: from before his default view, which then takes over)
-        c.show = t[1].getIntValue() & 3; const float yaw = t[2].getFloatValue(), pitch = t[3].getFloatValue(); if (yaw >= 0.0f && yaw <= 90.0f && pitch >= 0.0f && pitch <= 90.0f) {c.yaw = yaw; c.pitch = pitch;} const int len = t[4].getIntValue(); c.len = len < 12 ? 0 : juce::jmin(len, 5150);
+        c.show = t[1].getIntValue() & 6; const float yaw = t[2].getFloatValue(), pitch = t[3].getFloatValue(); if (yaw >= 0.0f && yaw <= 90.0f && pitch >= 0.0f && pitch <= 90.0f) {c.yaw = yaw; c.pitch = pitch;} const int len = t[4].getIntValue(); c.len = len < 12 ? 0 : juce::jmin(len, 5150);
     }
     return c;
 }
+static zoom::Saved readZoom(const juce::XmlElement& x, const char* key, zoom::Saved z)
+{
+    const auto t = juce::StringArray::fromTokens(x.getStringAttribute(key), " ", ""); if (t.size() != 7) return z; //(a project from before 1 Jan 2027: the usual view)
+    z.on = t[0] == "1"; for (int a = 0; a < zoom::axes; ++a) z.view.set(a, t[1 + 2*a].getFloatValue(), t[2 + 2*a].getFloatValue()); return z;
+}
+static juce::String zoomText(const zoom::Saved& z) {juce::String t(z.on ? 1 : 0); for (float v : z.view.key()) t << " " << juce::String(v, 5); return t;}
 static juce::String cubeText(const CubeLook& c) {return juce::String(c.main) + " " + juce::String(c.show) + " " + juce::String(c.yaw, 2) + " " + juce::String(c.pitch, 2) + " " + juce::String(c.len);}
 
 static int readYear(const juce::XmlElement& x, const char* key, int other) {const int v = x.getIntAttribute(key, other); return v >= 1900 && v <= 2100 ? v : 0;}
@@ -86,15 +90,15 @@ void PluginProcessor::loadUserDefaults()
     userSlewTrim = (st <= 0.0 && st >= -24.0) ? (float)st : 0.0f;
     userLabApplied = xml->getStringAttribute("labexport").getLargeIntValue();
     userFolded = xml->getIntAttribute("folded", 0) & 7; userTime = juce::jlimit(0, 2, xml->getIntAttribute("timescale", 0));
-    userMode = own ? juce::jlimit(0, 4, xml->getIntAttribute("view", 4)) : 4; userCube = readCube(*xml, "cube", {}); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 15; userOverDb = readOver(*xml, "overlimit", 0.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userHz = own ? readHz(*xml, "hztop", 201.0f) : 201.0f; userTop = 1.1f; userBottom = 0.0f; readHeights(*xml, "maptop", "mapbottom", userTop, userBottom);
+    userMode = own ? juce::jlimit(0, 4, xml->getIntAttribute("view", 4)) : 4; userCube = readCube(*xml, "cube", {}); userMapFolded = xml->getIntAttribute("mapfolded", 0) & 15; userOverDb = readOver(*xml, "overlimit", 0.0f); userTrail = juce::jlimit(0, 6, xml->getIntAttribute("dots", 2)); userZoom = readZoom(*xml, "zoom", {}); userTransport = xml->getIntAttribute("transport", autoRun) == play ? (int)play : (int)autoRun;
 }
 
-void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, float hzIn, float topIn, float bottomIn)
+void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, float slewTrimIn, int foldedIn, int timeIn, int modeIn, int mapFoldedIn, float overIn, int trailIn, zoom::Saved zoomIn)
 {
     for (int i = 0; i < kTuneCount; ++i) userTune[i] = tuneIn[i];
     userPeakTrim = peakTrimIn;
     userSlewTrim = slewTrimIn;
-    userFolded = foldedIn; userTime = timeIn; userMode = modeIn; userMapFolded = mapFoldedIn; userOverDb = overIn; userTrail = trailIn; userHz = hzIn; userTop = topIn; userBottom = bottomIn; userLabApplied = labApplied;
+    userFolded = foldedIn; userTime = timeIn; userMode = modeIn; userMapFolded = mapFoldedIn; userOverDb = overIn; userTrail = trailIn; userZoom = zoomIn; userLabApplied = labApplied;
     juce::XmlElement xml("meterdefaults");
     for (int i = 0; i < kTuneCount; ++i) xml.setAttribute(juce::String("tune")+juce::String(i), (double)userTune[i]);
     userHitMode = hitMode; userHitFrom = hitFrom; userHitTo = hitTo; userHitGenre = hitGenre; userHitBars = hitBars; xml.setAttribute("hitgenre", hitGenre); xml.setAttribute("hit", hitMode); xml.setAttribute("hitfrom", hitFrom); xml.setAttribute("hitto", hitTo); xml.setAttribute("hitbars", hitBars);
@@ -103,7 +107,7 @@ void PluginProcessor::saveUserDefaults(const float* tuneIn, float peakTrimIn, fl
     xml.setAttribute("slewtrim", (double)userSlewTrim);
     xml.setAttribute("labexport", juce::String(userLabApplied));
     xml.setAttribute("folded", userFolded); xml.setAttribute("timescale", userTime);
-    userCube = cube; xml.setAttribute("cube", cubeText(cube)); xml.setAttribute("view", userMode); xml.setAttribute("mapfolded", userMapFolded); xml.setAttribute("overlimit", (double)userOverDb); xml.setAttribute("dots", userTrail); xml.setAttribute("hztop", (double)userHz); xml.setAttribute("maptop", (double)userTop); xml.setAttribute("mapbottom", (double)userBottom);
+    userCube = cube; xml.setAttribute("cube", cubeText(cube)); xml.setAttribute("view", userMode); xml.setAttribute("mapfolded", userMapFolded); xml.setAttribute("overlimit", (double)userOverDb); xml.setAttribute("dots", userTrail); xml.setAttribute("zoom", zoomText(userZoom)); xml.setAttribute("transport", userTransport = transport == pause ? (int)autoRun : transport.load());
     const juce::File f = userDefaultsFile();
     f.getParentDirectory().createDirectory();
     xml.writeTo(f);
@@ -229,7 +233,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int i = 0; i < kTuneCount; ++i) xml->setAttribute(juce::String("awm_tune")+juce::String(i), (double)hintTune[i]);
     xml->setAttribute("awm_labexport", juce::String(labApplied));
     xml->setAttribute("awm_folded", viewFolded); xml->setAttribute("awm_timescale", viewTime);
-    xml->setAttribute("awm_view", viewMode); xml->setAttribute("awm_cube", cubeText(cube)); xml->setAttribute("awm_mapfolded", mapFolded); xml->setAttribute("awm_overlimit", (double)mapOverDb); xml->setAttribute("awm_dots", mapTrail); xml->setAttribute("awm_hztop", (double)mapHz); xml->setAttribute("awm_maptop", (double)mapTop); xml->setAttribute("awm_mapbottom", (double)mapBottom); if (mapHold.isNotEmpty()) xml->setAttribute("awm_holds", mapHold);
+    xml->setAttribute("awm_view", viewMode); xml->setAttribute("awm_cube", cubeText(cube)); xml->setAttribute("awm_mapfolded", mapFolded); xml->setAttribute("awm_overlimit", (double)mapOverDb); xml->setAttribute("awm_dots", mapTrail); xml->setAttribute("awm_zoom", zoomText(zoomed)); xml->setAttribute("awm_transport", transport == pause ? (int)autoRun : transport.load()); if (mapHold.isNotEmpty()) xml->setAttribute("awm_holds", mapHold);
     xml->setAttribute("awm_hit", hitMode); xml->setAttribute("awm_hitfrom", hitFrom); xml->setAttribute("awm_hitto", hitTo); xml->setAttribute("awm_hitgenre", hitGenre); xml->setAttribute("awm_hitbars", hitBars);
     xml->setAttribute("awm_tunever", 17); //version 17: the swing bars' factory limits come from the hits. version 16: detail reads its dots, version 15: detail restarts. version 14: foundation is static <-> busy, the swing bars show. version 12: level matching on by default. Version 11: thin <-> full weight and the single dark <-> bright gauge (older projects restart those settings). Version 10: tune17 = hide hints (0 = shown). Version 8: anchor rate and level mode (tune13-16, 0 = stock). Version 7: Detail decay/fill gate 0 = stock, tune12 = grade. version 5: bright reading spread so its level sits like squashed. Version 6: dynamics spread reading (older projects are converted or reset when loaded)
     copyXmlToBinary(*xml, destData);
@@ -261,7 +265,7 @@ void PluginProcessor::setStateInformation (const void* data, int sizeInBytes)
             labApplied = xmlState->getStringAttribute("awm_labexport").getLargeIntValue();
             viewFolded = xmlState->getIntAttribute("awm_folded", userFolded) & 7; viewTime = juce::jlimit(0, 2, xmlState->getIntAttribute("awm_timescale", userTime));
             viewMode = juce::jlimit(0, 4, xmlState->getIntAttribute("awm_view", userMode)); cube = readCube(*xmlState, "awm_cube", userCube); mapFolded = xmlState->getIntAttribute("awm_mapfolded", userMapFolded) & 15;
-            mapOverDb = readOver(*xmlState, "awm_overlimit", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); mapHz = readHz(*xmlState, "awm_hztop", userHz); mapTop = userTop; mapBottom = userBottom; readHeights(*xmlState, "awm_maptop", "awm_mapbottom", mapTop, mapBottom); mapHold = xmlState->getStringAttribute("awm_holds", xmlState->getStringAttribute("awm_hold"));
+            mapOverDb = readOver(*xmlState, "awm_overlimit", userOverDb); mapTrail = juce::jlimit(0, 6, xmlState->getIntAttribute("awm_dots", userTrail)); zoomed = readZoom(*xmlState, "awm_zoom", userZoom); transport = xmlState->getIntAttribute("awm_transport", userTransport) == play ? play : autoRun; mapHold = xmlState->getStringAttribute("awm_holds", xmlState->getStringAttribute("awm_hold"));
             const int stateVer = xmlState->getIntAttribute("awm_tunever", 1);
             if (xmlState->hasAttribute("awm_tune4") && stateVer < 2) hintTune[4] = 1.0f - hintTune[4]; //older project: dark> level becomes dark<
             if (xmlState->hasAttribute("awm_tune0") && stateVer < 3) {hintTune[0] = 0.30f; hintTune[1] = 0.30f; hintTune[9] = 0.50f; hintTune[10] = 0.30f;} //older project: weight settings restart from the new defaults
@@ -313,10 +317,23 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 }
 
 
+//Play, pause, or auto: with the host's own start and stop. Without a host (on its own) or from one that says nothing about it: with the sound
+bool PluginProcessor::shouldRun(float loudest, int samples)
+{
+    quietFor = loudest > 0.0003f ? 0.0 : juce::jmin(10.0, quietFor + (double)samples/juce::jmax(1.0, getSampleRate())); //(-70 dB)
+    const int mode = transport.load(std::memory_order_relaxed); if (mode != autoRun) return mode == play;
+    if (auto* playHead = getPlayHead()) if (const auto pos = playHead->getPosition()) return pos->getIsPlaying();
+    return wrapperType != wrapperType_Standalone || quietFor < 2.0;
+}
+
 //Runs his audio loop, and notes where the host was at the end of each window he finished in it (for the time scale)
 template <typename T> void PluginProcessor::runChris(juce::AudioBuffer<T>& audio, juce::MidiBuffer& midi, int hostSamples)
 {
     const int before = chrisAudio.windowCount, n = audio.getNumSamples();
+    { //his loop measures while audioPlaying and playheadMoving differ (that one is true while the host is stopped, and only noticed past 0 seconds), so a pause while the host stood still made it run. What it is to do is settled here, for every piece of audio
+        bool stopped = chrisAudio.playheadMoving; if (auto* playHead = getPlayHead()) if (const auto pos = playHead->getPosition()) if (pos->getTimeInSeconds().orFallback(0.0) > 0.0) stopped = !pos->getIsPlaying();
+        const bool run = shouldRun(n > 0 ? audio.getMagnitude(0, n) : 0.0f, hostSamples); chrisAudio.audioPlaying = run != stopped; running.store(run, std::memory_order_relaxed);
+    }
     chrisAudio.processBlock(audio, midi);
     if (chrisAudio.audioPlaying == chrisAudio.playheadMoving || n <= 0) return; //paused, or the host is stopped: his windows stand still
     const double hostRate = getSampleRate();

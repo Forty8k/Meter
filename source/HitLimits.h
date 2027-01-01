@@ -1,6 +1,6 @@
 #pragma once
 // THE HIT TARGET in meterDARK: which hits it aims for (the years and the genre you set), and what follows from them. The calculation is in HitTarget.h (the same file as the Analyser's).
-// The Analyser writes the hits' readings to <user app data>/meterDARK/hit-target.csv (year, genre, seven numbers each; no titles). Without that file: the built-in target, all years.
+// The Analyser writes the hits' readings to <user app data>/meterDARK/hit-target.csv (year, genre, eight numbers and, from 1 Jan 2027, how high the highs are in eight more; no titles). Without that file: the built-in target, all years.
 #include "HitTarget.h"
 #include <juce_core/juce_core.h>
 #include <array>
@@ -15,7 +15,7 @@ struct HitTargetFile {
         std::vector<mdhit::Song> in;
         for (int i = 2; i < lines.size(); ++i) {
             juce::StringArray c; c.addTokens(lines[i], ",", ""); if (c.size() < 2 + mdhit::kReadings) continue;
-            mdhit::Song s; s.year = c[0].getIntValue(); s.genre = c[1].toStdString(); s.r.seconds = 200; s.r.ok = true; for (int k = 0; k < mdhit::kReadings; ++k) {s.r.v[k] = c[2 + k].getDoubleValue(); s.r.ok = s.r.ok && std::isfinite(s.r.v[k]);} if (s.r.ok) in.push_back(s);
+            mdhit::Song s; s.year = c[0].getIntValue(); s.genre = c[1].toStdString(); s.r.seconds = 200; s.r.ok = true; for (int k = 0; k < mdhit::kReadings; ++k) {s.r.v[k] = c[2 + k].getDoubleValue(); s.r.ok = s.r.ok && std::isfinite(s.r.v[k]);} s.r.highs = c.size() >= 2 + mdhit::kReadings + mdhit::kOverPoints; for (int k = 0; k < mdhit::kOverPoints && s.r.highs; ++k) {const auto t = c[2 + mdhit::kReadings + k].trim(); s.r.over[k] = t.getDoubleValue(); if (t.isEmpty()) s.r.highs = false;} if (s.r.ok) in.push_back(s);
         }
         if ((int)in.size() < mdhit::kFewHits) return false;
         songs = std::move(in); loadedTime = t; fromFile = true; return true;
@@ -29,10 +29,11 @@ struct HitTargetFile {
 
 // THE SWING BARS' FACTORY LIMITS, taken from the same hits: the balance point is the middle of the hits, and each end sits past the edge of their zone by what a song swings about on its
 // way (measured on 1057 hits: in four out of five, at most a tenth of the song goes past a mark). Broad on purpose: a bar that lights says "hits are rarely here for long".
+// (Punch's high end, squashed, is set in the target itself since 1 Jan 2027, because the grade starts at the same place: HitTarget.h, kFlat.)
 namespace hitlimits {
 constexpr int bar[3][3] = {{0, 9, 1}, {2, 11, 3}, {4, 18, 5}};           // tune settings: low distance, balance point, high distance (foundation, punch, detail)
 inline void apply(const mdhit::Target& t, int k, float* tune) {
-    static constexpr double past[3][2] = {{0.034, 0.007}, {0.198, 0.112}, {0.108, 0.055}}; const auto& z = t.zone[k];
+    static constexpr double past[3][2] = {{0.034, 0.007}, {0.198, 0.0}, {0.108, 0.055}}; const auto& z = t.zone[k];
     auto put = [&](int i, double v) {tune[i] = (float)juce::jlimit(0.02, 0.98, std::round(v*1000.0)/1000.0);};
     put(bar[k][1], z.middle); put(bar[k][0], z.middle - std::max(z.low - past[k][0], 0.02)); put(bar[k][2], std::min(z.high + past[k][1], 0.98) - z.middle);
 }

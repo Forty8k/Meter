@@ -24,14 +24,14 @@ PluginEditor::PluginEditor (PluginProcessor& p)
     meter.slewTrimDb = lastSlewTrimSeen = processorRef.slewTrimDb; //pick up the slew trim saved with the project
     meter.labApplied = stateLabSeen = processorRef.labApplied;
     meter.folded = lastFoldedSeen = processorRef.viewFolded; meter.timeMode = lastTimeSeen = processorRef.viewTime;
-    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.look = lastCubeSeen = processorRef.cube; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.pitchTop = lastHzSeen = processorRef.mapHz; meter.mapTop = lastTopSeen = processorRef.mapTop; meter.mapBottom = lastBottomSeen = processorRef.mapBottom;
+    meter.viewMode = lastModeSeen = processorRef.viewMode; meter.look = lastCubeSeen = processorRef.cube; meter.mapFolded = lastMapFoldedSeen = processorRef.mapFolded; meter.overDb = lastOverSeen = processorRef.mapOverDb; meter.trail = lastTrailSeen = processorRef.mapTrail; meter.zoomSaved = lastZoomSeen = processorRef.zoomed; meter.lens = meter.zoomGoal(); meter.transport = processorRef.transport; meter.onTransport = [this](int mode) { processorRef.transport = mode; };
     meter.holdText = lastHoldSeen = processorRef.mapHold; meter.readHolds(); meter.onHoldName = [this](int i) { nameHold(i); }; meter.onHoldMenu = [this](int i) { holdMenu(i); }; meter.onHoldClear = [this] { clearHolds(); };
     meter.hitMode = lastHitModeSeen = processorRef.hitMode; meter.hitFrom = lastHitFromSeen = processorRef.hitFrom; meter.hitTo = lastHitToSeen = processorRef.hitTo; meter.hitGenreName = lastHitGenreSeen = processorRef.hitGenre; restoresSeen = processorRef.restores.load();
     meter.names.reloadIfChanged(); meter.onName = [this](int i) { nameSection(i); }; meter.onYears = [this] { chooseYears(); }; meter.onGenre = [this] { chooseGenre(); }; for (int i = 0; i < kTuneCount; ++i) {meter.tune[i] = processorRef.hintTune[i]; meter.tuneUser[i] = processorRef.userTune[i];}
     hitFile.reloadIfChanged(); applyHitTarget(true);
     for (int i = 0; i < kTuneCount; ++i) processorRef.hintTune[i] = lastTuneSeen[i] = meter.tune[i];
     meter.onSaveDefault = [this]() {
-        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode, meter.viewMode, meter.mapFolded, meter.overDb, meter.trail, meter.pitchTop, meter.mapTop, meter.mapBottom);
+        processorRef.saveUserDefaults(meter.tune, meter.peakTrimDb, meter.slewTrimDb, meter.folded, meter.timeMode, meter.viewMode, meter.mapFolded, meter.overDb, meter.trail, meter.zoomSaved);
         for (int i = 0; i < kTuneCount; ++i) meter.tuneUser[i] = processorRef.userTune[i];
     };
     meter.setOpaque(true);
@@ -225,7 +225,11 @@ void PluginEditor::applyHitTarget(bool restored)
     for (int k = 0; k < 3; ++k) if (follow & (1 << k)) for (int i : hitlimits::bar[k]) meter.tune[i] = f[i];
     for (int k = 0; k < 3; ++k) if (processorRef.userHitBars & (1 << k)) for (int i : hitlimits::bar[k]) meter.tuneUser[i] = f[i]; //(what a double-click goes back to)
     for (int i = 0; i < kTuneCount; ++i) meter.factory[i] = f[i];
-    meter.highs = hithighs::zone(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.zones = hitzones::zones(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.measureHighs();
+    if (!hitTarget.overs) { //(hits from an Analyser that did not measure their highs yet: the ones meterDARK comes with)
+        const auto z = hithighs::zone(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); hitTarget.reach = z.reach; hitTarget.overLow = z.low; hitTarget.overHigh = juce::jmax((double)z.high, mdhit::kOverLeast); hitTarget.overs = z.hits > 0;
+    }
+    meter.highs = {(float)hitTarget.reach, (float)hitTarget.overLow, (float)hitTarget.overHigh, hitTarget.overs ? juce::jmax(1, hitTarget.hits) : 0}; //the line on the slew map, its limit and the grade all come from the same hits
+    meter.zones = hitzones::zones(meter.hitFrom, meter.hitTo, meter.hitGenreName.toStdString()); meter.measureHighs();
     gradeHits(); meter.repaint();
 }
 
@@ -387,7 +391,7 @@ void PluginEditor::idle()
             }
             window.clear();
             meter.pushLevelGain((float)gain);
-            const auto now = meter.dataPosition; hitLive.window(meter.dataPL[now], meter.dataPR[now], meter.dataSL[now], meter.dataSR[now], meter.dataZL[now], meter.dataZR[now]); //(the real values, as the Analyser stores them)
+            const auto now = meter.dataPosition; hitLive.window(meter.dataPL[now], meter.dataPR[now], meter.dataSL[now], meter.dataSR[now], meter.dataZL[now], meter.dataZR[now], meter.dataBRL[now], meter.dataBRR[now]); //(the real values, as the Analyser stores them)
             chrisMeter.paint(noDraw); //his scoring for this window
             if constexpr (requires { chrisMeter.blackLine; chrisMeter.cumulativeUp; }) if (chrisMeter.dataPosition > 0) //the hit target's movement: his black line and build, always from his own untouched meter
                 hitLive.scored(chrisMeter.blackLine, chrisMeter.cumulativeUp/chrisMeter.durationUp);
@@ -411,7 +415,7 @@ void PluginEditor::idle()
         else if (what == "DEPT_LEFT" || what == "DSLW_LEFT") meter.pushDeptL(v); else if (what == "DEPT_RIGHT" || what == "DSLW_RIGHT") meter.pushDeptR(v);
         else meter.pushExtra(what, v); //newer lines (0.5.6: the zero cross and RMS lines)
     }
-    processorRef.chrisAudio.audioPlaying = meter.meterPlaying; //clicking the meter pauses it, as in Chris's plugin
+    if (const int mode = processorRef.transport; mode != meter.transport) {meter.transport = mode; meter.repaint();} if (const bool on = processorRef.running; on != meter.running) {meter.running = on; meter.repaint();} //(the processor settles whether it measures, see shouldRun)
     if (meter.peakTrimDb != lastPeakTrimSeen) {
         processorRef.peakTrimDb = lastPeakTrimSeen = meter.peakTrimDb;
     } else if (processorRef.peakTrimDb != lastPeakTrimSeen) {
@@ -428,7 +432,7 @@ void PluginEditor::idle()
     else if (meter.labApplied != stateLabSeen) processorRef.labApplied = stateLabSeen = meter.labApplied;
     auto keepView = [this](auto& shown, auto& saved, auto& seen) {if (shown != seen) {saved = seen = shown; return false;} if (saved == seen) return false; shown = seen = saved; meter.repaint(); return true;}; //true = a project was loaded
     keepView(meter.folded, processorRef.viewFolded, lastFoldedSeen); keepView(meter.timeMode, processorRef.viewTime, lastTimeSeen);
-    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.look, processorRef.cube, lastCubeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); keepView(meter.pitchTop, processorRef.mapHz, lastHzSeen); keepView(meter.mapTop, processorRef.mapTop, lastTopSeen); keepView(meter.mapBottom, processorRef.mapBottom, lastBottomSeen);
+    keepView(meter.viewMode, processorRef.viewMode, lastModeSeen); keepView(meter.look, processorRef.cube, lastCubeSeen); keepView(meter.mapFolded, processorRef.mapFolded, lastMapFoldedSeen); keepView(meter.overDb, processorRef.mapOverDb, lastOverSeen); keepView(meter.trail, processorRef.mapTrail, lastTrailSeen); if (keepView(meter.zoomSaved, processorRef.zoomed, lastZoomSeen)) meter.move();
     if (keepView(meter.holdText, processorRef.mapHold, lastHoldSeen)) meter.readHolds();
     {
         const int restores = processorRef.restores.load(); const bool restored = restores != restoresSeen; restoresSeen = restores;

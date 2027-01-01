@@ -122,10 +122,9 @@ void AirwindowsMeter::scoreColumn(unsigned long col)
                             const float stray = fabsf(bassNow - moveMean);
                             moveNum += (winWeight*fmin(stray, 1.5f*lab.moveRange) - moveNum) * avgRate; //(capped: one leap to a new section is not a busy low end)
                             moveDen += (winWeight - moveDen) * avgRate;
-                            moveLow += ((bassNow > 95.0f ? winWeight : 0.0f) - moveLow) * avgRate; //the share of windows with a low end at all (under 250 Hz)
                             moveMean += (bassNow - moveMean) * lab.followRate * (stray > lab.moveRange ? 3.0f : 1.0f); //catches up quickly when the song moves to a new place
-                            const float moveNow = moveNum/fmax(moveDen, 1.0e-6f), present = fmin(4.0f*moveLow/fmax(moveDen, 1.0e-6f), 1.0f); //(a soloed hi-hat has no low end to judge: neutral)
-                            hintUpperAvg[0] = 0.5f + (fmin(moveNow/lab.moveRange, 1.0f) - 0.5f)*present;
+                            //(it used to fall back to a fixed 0.5 without a low end. Since the limits come from the hits that stood past "wild", on dots that hardly moved: his Titanium, 1 Jan 2027)
+                            hintUpperAvg[0] = fmin(moveNum/fmax(moveDen, 1.0e-6f)/lab.moveRange, 1.0f);
                             //DYNAMICS (spread): how far each window's peak lands from the slow mean peak level, in dB (the peak position is a square root of the level, so 40 per decade).
                             //Peaks that swing about give a wide spread (headroom, undercompressed). Peaks that all land in the same place give none (squashed). Level does not matter.
                             const float dbNow = 40.0f*log10f(fmax(topPeakM, 1.0f)/200.0f);

@@ -164,6 +164,7 @@ struct AirwindowsMeter : public juce::Component
     void mouseUp(const juce::MouseEvent &event) override;
     void mouseMove(const juce::MouseEvent &event) override;
     void mouseExit(const juce::MouseEvent &event) override;
+    void mouseWheelMove(const juce::MouseEvent &event, const juce::MouseWheelDetails &wheel) override;
     void paint(juce::Graphics &g) override;
     void paintSmall(juce::Graphics &g); //the tiny-window view (just the grade over the dots)
     void paintFull(juce::Graphics &g);  //the normal view, see MeterView.cpp
@@ -204,7 +205,8 @@ struct AirwindowsMeter : public juce::Component
     double outputVol;
     double outputShift;
     double sustainedClip;
-    bool meterPlaying;
+    //THE TRANSPORT at the top of the column: 0 auto, 1 play, 2 pause (PluginProcessor::transport); running: whether it measures right now
+    int transport = 0; bool running = true; std::function<void(int)> onTransport;
     //SLEW TRIM: a display-only zoom of the slew meter, dragged up or down on its label in the slews strip (double-click = 0).
     //Colours, dot sizes, scores and grades always use the full-level data. This only changes where the slew dots and beam are drawn.
     float slewTrimDb = 0.0f;
@@ -212,7 +214,7 @@ struct AirwindowsMeter : public juce::Component
     int folded = 0, timeMode = 0;
     struct Layout {
         float u = 1.0f, fs = 13.0f; bool any = true; int x0 = 0, x1 = 0, balY = 0, balH = 0, rulerY = 0, rulerH = 0, footY = 0, footH = 0;
-        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int crossY = 0, crossH = 0, crossBar = 0; /*THE THIRD MAP: its top and height, or while folded the row left of it*/ int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool cube = false; int headH = 0; float labW = 0.0f; juce::Rectangle<int> slot[4], readouts; /*THE CUBE VIEW: the whole panel of the cube, foundation, tone and Hz v tone, and of the readouts (empty = no room)*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
+        struct Sec {int railY, railH, tuneY, tuneH, barY, barH, dataY, dataH; bool open, map; int headX, x0, x1;} sec[3]; int crossY = 0, crossH = 0, crossBar = 0; /*THE THIRD MAP: its top and height, or while folded the row left of it*/ int axisH = 0, holdY = 0, holdH = 0; /*the row of holds, only above a map*/ bool cube = false; int headH = 0; float labW = 0.0f; juce::Rectangle<int> slot[5]; /*THE CUBE VIEW: the whole panel of the cube, foundation, slew, tone and the readouts (empty = no room)*/ bool wide = false; /*the maps under each other over the whole width: their colour bars run in time, in line with the balance bar*/ //map = drawn as a map; headX: where its panel starts; x0 to x1: its swing bar and colour bar
     };
     //THE MAP VIEW (viewMode 1): foundation and detail as maps with the time taken out (each dot one window, fading over about 8 seconds), punch as the usual strip underneath.
     //It has its own folding. Chris's rule for highs (his 0.6.8 video): dots past full scale may go as high as the RMS line of the section above, so a louder mix may have more of them. Measured on the hits (30 Dec 2026) that line is where highs REACH, not a ceiling: the brightest 1 in 100 moments of the typical hit sit on it, lower in the 60s, higher now, and bigger hits go past it more. So the line is drawn where the hits of your years and genre reach (HitHighs.h), and dots past it only turn yellow while more of them are than in the hits. overDb: how many dB further than the hits you let them go.
@@ -221,12 +223,18 @@ struct AirwindowsMeter : public juce::Component
     //In everything that takes a map: 0 = foundation, 1 = tone (detail), 2 = Hz v tone.
     int viewMode = 0, mapFolded = 0; float overDb = 0.0f; static constexpr int viewModes = 5; static constexpr int maps = 3; bool mapView() const {return viewMode != 0;}
     int foldNow() const {return mapView() ? mapFolded : folded;}
-    static constexpr float topUsual = 1.1f, topMost = 4.0f, pitchLow = -2.0f, pitchMost = 201.0f, pitchUsual = pitchMost; //the maps' edges: height as in punch (the square root of the level, 1 = full scale, so silence to +1.7 dB until you drag it, +24 dB at most), and foundation's bass position (199 - the timeline's), from 20 Hz; anything beyond an edge piles up there
-    float mapTop = topUsual, mapBottom = 0.0f; //both maps' height range: drag the dB scale (its upper half moves the top, its lower half the bottom), double-click = the usual
-    float pitchTop = pitchUsual; //foundation's right edge: everything here (meterDARK starts at 150 = about 1.3 kHz), so nothing piles up at the cube's wall; drag the Hz scale (100 = 220 Hz, pitchMost = everything), double-click = the usual
-    static constexpr float toneSpan = 24.0f; //the detail map's edges: this many dB duller and brighter than a blue dot. Fixed, so nothing but the music moves on it
-    float toneAt(float reading) const {return (lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange + toneSpan)/(2.0f*toneSpan);} //where a detail reading sits across the map, 0-1
-    struct MapDot {float x, y, over, pitch, tall;}; //x and y 0-1 (y up), over = dB past full scale (detail), pitch = foundation's position and tall = the height, not cut off at the edges
+    static constexpr float topUsual = 1.1f, pitchLow = -2.0f, pitchMost = 201.0f; //the fixed scales the holds are kept on: height (the square root of the level; 1.1 only for the oldest ones) and foundation's bass position (199 - the timeline's), from 20 Hz
+    //THE ZOOM (1 Jan 2027, see CubeLook.h): draw a box on a flat picture, drag or wheel over a scale, or wheel over a picture. lens = what is shown, on its way to zoomGoal(); the "zoom" switch goes back and forth between the last one and the usual view. Nothing but the pictures follows it.
+    zoom::View lens; zoom::Saved zoomSaved; zoom::View zoomGoal() const {return zoomSaved.on ? zoomSaved.view : zoom::View();} bool zoomSet() const {return !zoomSaved.view.usual();}
+    void setZoom(int axis, float lo, float hi, bool now); void zoomBy(int axis, float at, float by); float alongScale(juce::Point<float> p) const; float wheelLeft = 0.0f, wordsAt = 0.0f; /*wordsAt: how far under the pin its words stand, eased*/ void fullView() {zoomSaved.on = false; move();}
+    int axisOf(int map, bool up) const {return map == 2 ? (up ? zoom::tone : zoom::hz) : up ? zoom::level : map == 1 ? zoom::tone : zoom::hz;}
+    int scaleMap = -1, scaleAxis = 0, scaleEnd = 0; bool scaleUp = false; float scaleFrom = 0.0f, scaleHeld = 0.0f; zoom::View scaleWas; /*the scale that is being dragged: its map, which one, the end that moves (-1 low, 1 high, 0 both), where you took hold of it and what stood there*/
+    int boxMap = -1, pressSwap = -1; juce::Point<float> boxFrom, boxTo; bool boxed = false; /*the box you are drawing; pressSwap: the small picture a click (not a drag) gives the big place*/
+    struct Mover : juce::Timer {AirwindowsMeter& m; double last = 0.0; explicit Mover(AirwindowsMeter& o) : m(o) {} void timerCallback() override {m.moving();}} mover{*this}; void move() {if (!mover.isTimerRunning()) {mover.last = juce::Time::getMillisecondCounterHiRes(); mover.startTimerHz(60);} repaint();} void moving(); bool turning = false; /*the cube is on its way back to the corner view*/
+    static constexpr float toneSpan = 24.0f; //the holds' tone scale: this many dB duller and brighter than a blue dot
+    float toneAt(float reading) const {return lens.place(zoom::tone, lab.toneCentre + (reading - 0.5f)*2.0f*lab.toneRange);} //where a detail reading sits across the map, 0-1 (outside that: not in the picture)
+    float levelAt(float dB) const {return lens.place(zoom::level, zoom::heightAt(dB));} float pitchAt(float pitch) const {return lens.place(zoom::hz, pitch);}
+    struct MapDot {float x = 0.0f, y = 0.0f, over = -100.0f, pitch = 0.0f, tall = 0.0f, tone = 0.0f; bool in = true;}; //x and y 0-1 across the picture (y up), over = dB past full scale (detail), pitch = foundation's position, tall = the height and tone = dB against a blue dot, whatever is shown; in: inside the picture
     //every window since the start (or the last double-click), so the dots can stay longer than the timeline is wide
     struct MapWin {float peak[2], slew[2], zero[2], lift, limit, sec; /*limit: how far from full scale Chris's line for highs is at that moment, in dB, as if the music were at full level (so a quiet mix reads the same)*/ float read[3]; /*what the three swing bars read then*/ float oct[2] = {}, db[2] = {}, tone[2] = {}; bool dot[2] = {}; /*the same for the readouts: octaves, dB and dB of tone of each dot (dot: loud enough to count)*/ float lean = 0.0f, high = -200.0f, loud = -90.0f; /*the window's tone; how far its highs are from Chris's line; its loudness*/ juce::uint8 kind = 0; /*0 no music, 1 warm (green), 2 balanced (blue), 3 bright (red)*/}; std::vector<MapWin> mapLog; static constexpr size_t mapLogMost = 84400; //an hour, then the oldest quarter goes
     //HOW LONG THE DOTS STAY: 0 = all of them, for good (the "dots" marker: drag up or down, double-click = the usual). In bars while the time scale runs in bars, else seconds: 4 bars at 120 = 8 s
@@ -234,10 +242,10 @@ struct AirwindowsMeter : public juce::Component
     bool trailInBars() const {return timeMode != 2 && barStep > 0.0;}
     int focusSpan() const {return viewMode == 4 && look.len > 0 ? look.len : trailWindows();} int trailWindows() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return 0; return trailInBars() ? juce::jlimit(12, 6000, juce::roundToInt((double)trailBar[t]/barStep)) : trailSec[t]*44100/1881;} //0 = all
     juce::String trailText() const {const int t = juce::jlimit(0, trailSteps - 1, trail); if (trailSec[t] == 0) return "dots: all"; return trailInBars() ? "dots: " + juce::String(trailBar[t]) + (trailBar[t] == 1 ? " bar" : " bars") : "dots: " + juce::String(trailSec[t]) + " s";}
-    struct MapLayer {juce::Image image; size_t drawn = 0; std::array<float, 3> made{}; /*overDb or pitchTop, and the height range, when it was drawn*/} mapLayer[maps]; //"all": the older dots are drawn once, into a picture
+    struct MapLayer {juce::Image image; size_t drawn = 0; std::array<float, 7> made{}; /*the zoom and the line for highs when it was drawn*/} mapLayer[maps]; //"all": the older dots are drawn once, into a picture
     //viewMode 4 = THE CUBE (his idea, 31 Dec 2026; drawn in CubeView.inc): the three maps are the sides of one box, Hz across, dB up, tone deep. The cube has the big place and the maps are equal squares beside it; a click on one swaps them. Punch runs along the bottom as the timeline.
     bool cubeView() const {return viewMode == 4;}
-    CubeLook look; //main: what has the big place (0 cube, 1 foundation, 2 tone, 3 Hz v tone). show: bit 1 the red area, bit 2 the dots as one soft cloud.
+    CubeLook look; //main: what has the big place (0 cube, 1 foundation, 2 slew, 3 tone, 4 the readouts). show: bit 1 the red area, bit 2 the dots as one soft cloud.
     //THE FOCUS: which part of the music the cube, the squares and the readouts show. It follows the newest until it is moved; then it stands still (parked) until "back to live". It never touches a grade.
     juce::int64 focusEnd = -1; //how long it is: look.len. This is the number since the start of the first window after it (-1 = live)
     bool parked() const {return cubeView() && focusEnd >= 0;}
@@ -245,12 +253,12 @@ struct AirwindowsMeter : public juce::Component
     void backToLive() {focusEnd = -1; repaint();} /*(its length stays as you set it)*/ float secOf(int i) const; juce::String focusText() const;
     std::vector<std::pair<juce::Rectangle<float>, int>> focusBox() const; //its pieces in punch (two when it runs round the edge), each with which ends are its own: bit 0 left, bit 1 right
     int colOf(int i) const {const int n = (int)mapLog.size(), cols = columns(), age = n - 1 - i; return age < 0 || age >= cols - 1 ? -1 : ((int)dataPosition - 1 - age + 2*cols)%cols;} //the column of a window in punch, -1 = no longer there
-    int focusGrab = 0; float focusFrom = 0.0f; Range focusWas; bool pressPause = false; float turnFrom[2] = {}; //what is being dragged: 1 left end, 2 right end, 3 the middle, 4 a new one, 5 the cube
+    int focusGrab = 0; float focusFrom = 0.0f; Range focusWas; bool pressStill = false; /*still a click, not a drag*/ float turnFrom[2] = {}; //what is being dragged: 1 left end, 2 right end, 3 the middle, 4 a new one, 5 the cube
     void focusDrag(float x);
-    //WHAT THE READOUTS SAY about the part that is shown, whatever its length: how much of it is past the line, bright, balanced and warm (by the colours of the dots; together everything that is music), and how far the dots spread (one standard deviation: octaves, dB, dB of tone).
+    //WHAT THE READOUTS SAY about the part that is shown, whatever its length: how much of it is past the line, bright, balanced and warm (by the colours of the dots; together everything that is music), and how wide the dots lie apart: nine in ten of them are inside it (octaves, dB, dB of tone). That is what you see of a cloud; the standard deviation it used to show is about a third of it.
     //Windows more than 20 dB under the song's usual loudness do not count. The first 10 seconds do not count either once the whole song is shown, as in the hits (HitSpread.h). Box volume went on 1 Jan 2027: it was the three spreads multiplied, and said nothing by itself.
     struct Reads {bool ok = false; int music = 0; float share[4] = {} /*past the line, bright, balanced, warm*/, oct = 0.0f, dB = 0.0f, tone = 0.0f, highs = -1.0f; /*past the line, of all that sounds*/};
-    Reads measure(Range r) const; Reads seen; hitzones::Zones zones; bool highsNow() const {return parked() ? seen.highs >= 0.0f && seen.highs > highs.high : highsOver;} float readingNow(int k) const; int leanNow(int k) const; float litNow(int k) const; /*which end of its swing bar a section is past (-1, 0, 1), and how strongly it lights up*/ int faceNow() const {return look.pitch > 89.9f ? 3 : look.pitch > 0.1f ? 0 : look.yaw < 0.1f ? 1 : look.yaw > 89.9f ? 2 : 0;} /*the side the cube is turned to, numbered like its square; 0 = none*/
+    Reads measure(Range r) const; Reads seen; hitzones::Zones zones; bool highsNow() const {return overOn;} bool overOn = false; float overLit = 0.0f; void noteOver(); void paintOver(juce::Graphics& g, juce::Rectangle<float> area, float fs, float strength) const; /*OVER: more of what is shown is past the line than in the hits, and how strongly that is lit*/ float readingNow(int k) const; int leanNow(int k) const; float litNow(int k) const; /*which end of its swing bar a section is past (-1, 0, 1), and how strongly it lights up*/ int faceNow() const {return look.pitch > 89.9f ? 3 : look.pitch > 0.1f ? 0 : look.yaw < 0.1f ? 1 : look.yaw > 89.9f ? 2 : 0;} /*the side the cube is turned to, numbered like its square; 0 = none*/
     std::array<int, 241> loudCount{}; int loudAll = 0; float usualLoud = -90.0f; /*the song's usual loudness: the middle of all its windows, in half dB steps from -120*/ void noteLoud(float loud); int songStart() const; /*its first window that is not far under that*/
     struct Across {float dB = -1.0f; int parts = 0, from = 0, to = 0;}; Across across() const; //how much the tone changes from one 8 second part of the song to the next (-1 = too little music yet), without the first and last 10 seconds and quiet gaps
     //THE TIME SLIDER in the readouts: how much of the music the cube, the maps and the readouts show, the same setting as the width of the window in punch. Smooth; short times get as much room as long ones, and the right end is the whole song.
@@ -262,7 +270,7 @@ struct AirwindowsMeter : public juce::Component
     void layoutCube(Layout& l) const; void paintCube(juce::Graphics& g, const Layout& l); void paintReadouts(juce::Graphics& g, const Layout& l); void paintToneBar(juce::Graphics& g, const Layout& l); float toneLit = 0.0f; int toneSide = 0; float shareAt[4] = {-1.0f, -1.0f, -1.0f, -1.0f}; /*where the four numbers under the colour bar stand, warm to over*/ int nameRoom(int k, float fs) const; /*how wide a name's place in a header is*/ void paintBorder(juce::Graphics& g, const Layout& l) const; void paintFocus(juce::Graphics& g, const Layout& l); void paintSwap(juce::Graphics& g, const Layout& l, int which) const;
     juce::Colour winColour(const MapWin& win, int ch, float over) const;
     struct Camera {float mx = 0.0f, my = 0.0f, s = 0.0f, ca = 1.0f, sa = 0.0f, cb = 1.0f, sb = 0.0f; juce::Point<float> at(float x, float y, float z) const {x -= 0.5f; y -= 0.5f; z -= 0.5f; return {mx + (x*ca + z*sa)*s, my - (y*cb + (z*ca - x*sa)*sb)*s};} float deep(float x, float y, float z) const {return ((z - 0.5f)*ca - (x - 0.5f)*sa)*cb - (y - 0.5f)*sb;}} cam; juce::Rectangle<float> cubeBox;
-    bool cubeDot(const MapWin& win, int ch, float& x, float& y, float& z, float& over) const {MapDot a, b; if (!mapDot(win, ch, 0, a) || !mapDot(win, ch, 1, b)) return false; x = a.x; y = a.y; z = b.x; over = b.over; return true;}
+    bool cubeDot(const MapWin& win, int ch, float& x, float& y, float& z, float& over) const {MapDot a, b; if (!mapDot(win, ch, 0, a) || !mapDot(win, ch, 1, b) || !a.in || !b.in) return false; x = a.x; y = a.y; z = b.x; over = b.over; return true;}
     //LINKED DOTS: the dot under the mouse, on either map or in punch, is the same 43 ms in all three. Kept by its number since the start, so it stays the same one while new ones arrive.
     juce::int64 mapGone = 0, hoverWin = -1; juce::Point<float> hoverAt{-1.0f, -1.0f}; juce::Rectangle<float> mapBox[maps], punchBox; int hoverIn = -1; /*0 foundation, 2 detail, 1 punch, 3 the third map*/
     void findHover(); void paintHover(juce::Graphics& g, const Layout& l); static float hzOf(float pitch); float highsLimit() const;
@@ -275,18 +283,19 @@ struct AirwindowsMeter : public juce::Component
     struct MapShape {float x = 0.0f, db = 0.0f, side = 0.0f, tall = 0.0f; bool ok = false;}; MapShape mapShape() const; static constexpr float shapeReach = 2.0f; /*the outline is drawn at twice that, so most of the dots are inside it*/
     //THE HOLDS: up to eight shapes, each with a name and a colour, drawn behind both maps while they are switched on. A hold keeps everything since the start or the last double-click, however short the dots on screen are kept. All of them are saved with the project, as one text.
     static constexpr int holdSize = 64, holdMost = 8, holdNameMost = 24; static constexpr float holdTall = 2.0f; static constexpr int blobSize = 24; static constexpr float blobTall = 1.2f; //the heights a hold covers: 0 to this (its 3D shape: to blobTall, about +3 dB)
-    struct Hold {juce::String data, name; bool shown = true; juce::Path shape[maps], core[maps]; /*foundation, detail, Hz v tone: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[maps]; std::vector<juce::uint8> blob; float blobOver = 1.0f; std::array<float, 5> blobMade{}; juce::Image blobImage; juce::Point<float> blobTip; /*the same in 3D: foundation across, height, tone deep*/ float range = holdTall; bool used() const {return data.isNotEmpty();}};
-    std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 4> made{};} holdLayer[maps]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
+    struct Hold {juce::String data, name; bool shown = true; juce::Path shape[maps], core[maps]; /*foundation, detail, Hz v tone: nine tenths of the dots, and the densest six tenths; across the whole scale 0-1, height 0-1*/ juce::Point<float> tip[maps]; std::vector<juce::uint8> blob; float blobOver = 1.0f; std::array<float, 8> blobMade{}; juce::Image blobImage; juce::Point<float> blobTip; /*the same in 3D: foundation across, height, tone deep*/ float range = holdTall; bool used() const {return data.isNotEmpty();}};
+    juce::Path holdPath(const Hold& hold, int map, juce::Rectangle<float> area, bool core = false) const; juce::Point<float> holdPoint(const Hold& hold, int map, juce::Point<float> p) const; //from a hold's own scales to what is shown, 0-1 both ways (y up)
+    std::array<Hold, holdMost> holds; juce::String holdText; int holdRefused = -1; juce::uint32 holdRefusedAt = 0; int holdVersion = 0; struct HoldLayer {juce::Image image; std::array<float, 7> made{};} holdLayer[maps]; /*the shapes as drawn, redone only when something about them changes*/ //holdText = all of them as text, always in step with the list
     bool canHold() const; void takeHold(int slot); void readHolds(); void writeHolds(); static bool shapeHold(Hold& h); static void shapeBlob(Hold& h, const juce::uint8* flat, const juce::uint8* solid); void paintCloud(juce::Graphics& g); void paintBlobs(juce::Graphics& g, float strength, float fs, bool names); void clearHold(int slot); int holdCount() const {int n = 0; for (const Hold& h : holds) if (h.used()) ++n; return n;}
     void paintHoldRow(juce::Graphics& g, const Layout& l); std::function<void(int)> onHoldName, onHoldMenu; std::function<void()> onHoldClear;
     void paintMap(juce::Graphics& g, const Layout& l, int k); void paintCross(juce::Graphics& g, const Layout& l); void paintHz(juce::Graphics& g, juce::Rectangle<float> area, float under, float fs) const;
-    juce::AffineTransform holdOnto(const Hold& hold, int map, juce::Rectangle<float> area) const; void paintHoldShapes(juce::Graphics& g, int map, juce::Rectangle<float> area, float u); void paintHoldNames(juce::Graphics& g, int map, juce::Rectangle<float> area, float fs); void paintDots(juce::Graphics& g, int map, juce::Rectangle<float> area, float u);
+    void paintHoldShapes(juce::Graphics& g, int map, juce::Rectangle<float> area, float u); void paintHoldNames(juce::Graphics& g, int map, juce::Rectangle<float> area, float fs); void paintDots(juce::Graphics& g, int map, juce::Rectangle<float> area, float u);
     int plotW = 0; //how many windows fit across (one pixel column each), set from the layout
     bool isFull() const {return sqrt(displayHeight/600.0f*61.8f)*1.618f > 10.0f;}
     Layout layout() const;
     int columns() const {return juce::jlimit(1, 5150, isFull() ? layout().x1 - layout().x0 : displayWidth);}
     //WHAT CAN BE CLICKED: filled in as the picture is drawn, so the drawing and the clicking always agree. 0-18 = that tune setting.
-    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitAllMaps = 133, hitCubeView = 134, hitOver = 142, hitTrail = 135, hitHz = 136, hitDb = 137, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitDbDetail = 141, hitHold = 150 /*to 157*/, hitHoldClear = 158, hitHzCross = 160, hitCross = 161, hitFocusLeft = 170, hitFocusRight = 171, hitFocus = 172, hitLive = 173, hitStraight = 174, hitCloud = 175, hitRed = 176, hitTurn = 177, hitPunch = 178, hitSwap = 180 /*to 183*/, hitSlider = 190, hitName = 200 /*to 204*/};
+    enum HitId {hitFold = 100, hitFoldAll = 103, hitTrimPeak = 110, hitTrimSlew = 111, hitTime = 120, hitTune = 121, hitSave = 122, hitFactory = 123, hitHintLab = 124, hitGradeLab = 125, hitTimeline = 130, hitMap = 131, hitWide = 132, hitAllMaps = 133, hitCubeView = 134, hitOver = 142, hitTrail = 135, hitGradeKind = 138, hitYears = 139, hitGenre = 140, hitHold = 150 /*to 157*/, hitHoldClear = 158, hitCross = 161, hitFocusLeft = 170, hitFocusRight = 171, hitFocus = 172, hitLive = 173, hitStraight = 174, hitCloud = 175, hitRed = 176, hitTurn = 177, hitPunch = 178, hitSwap = 180 /*to 184*/, hitSlider = 190, hitName = 200 /*to 204*/, hitScale = 210 /*to 215: twice the map, and one more for the scale on its left*/, hitArea = 220 /*to 222: a flat picture*/, hitPlay = 230, hitPause = 231, hitClear = 232, hitAuto = 233, hitView = 234, hitZoom = 235};
     std::vector<std::pair<juce::Rectangle<int>, int>> hits;
     int hitAt(juce::Point<int> p) const {for (size_t i = hits.size(); i-- > 0;) if (hits[i].first.contains(p)) return hits[i].second; return -1;}
     //One window as it is drawn. Positions are 0-200 from the top of its section, before the section's height is applied.
@@ -297,9 +306,7 @@ struct AirwindowsMeter : public juce::Component
     ColumnView viewColumn(unsigned long col, float peakScale, float slewScale) const;
     float rangeLo[4] = {}, rangeHi[4] = {}; //the height range of the lines on the colour bars (balance, foundation, punch, detail), eased
     float peakTrimDb = 0.0f; //the same kind of display-only trim for the peak meter (drawn positions only; clip detection and scores stay at full level)
-    float dbGrabbed = 0.0f, dbAbove = 0.0f, dbTall = 1.0f, mapAbove[2] = {0.0f, 0.0f}, mapTall[2] = {1.0f, 1.0f}; /*where each map is*/ bool dbUpper = true; //the same for the dB scale: the height you took hold of, where the maps are, and in which half
-    float hzGrabbed = 0.0f, hzLeft[2] = {0.0f, 0.0f}, hzWide[2] = {1.0f, 1.0f}; int hzOn = 0; //the position on the Hz scale you took hold of, where the two maps with that scale are (foundation, Hz v tone), and on which of them you are
-    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb, 4 = trail, 5 = pitchTop (sideways), 6 = mapTop / mapBottom
+    int trimDragging = 0; //0 = none, 1 = peak trim being dragged, 2 = slew trim being dragged, 3 = overDb, 4 = trail, 7 = the time slider
     float trimDragStart = 0.0f;
     //HINT TUNING (a small "tune" label at the bottom right shows or hides it): where each hint switches on, 0-1. Index = section*2 + (0 = the "more" hint
     //light / headroom / dark, 1 = the "less" hint heavy / squashed / bright). Saved with the project, defaults are the calibrated values.
@@ -369,7 +376,7 @@ struct AirwindowsMeter : public juce::Component
     bool tuneOpen = false;
     int tuneDragging = -1;
     float tuneDragStart = 0.0f;
-    float moveMean = 0.0f, moveNum = 20.0f, moveDen = 1.0f, moveLow = 1.0f; bool moveInit = false; //foundation: the slow average bass position, how far windows stray from it, and how much low end there is. Starts balanced.
+    float moveMean = 0.0f, moveNum = 20.0f, moveDen = 1.0f; bool moveInit = false; //foundation: the slow average bass position, and how far windows stray from it. Starts balanced.
     float quietNow = 1.0f;       //the quiet fade (0-1) of the latest window: tone strips and hint opacity use it (fixed level, or relative to the track's ceiling: see relativeQuiet)
     float relativeQuiet(float p) const; //p = the window's loudness (the larger of the peak and slew readings, as Chris's outputVol squared)
     float massCeil = 0.0f;       //weight and dynamics: the track's recent peak ceiling (rises in about a second, falls back in about 4), used only for their quiet gate
@@ -490,7 +497,7 @@ struct AirwindowsMeter : public juce::Component
             hintUpperAvg[hint] = 0.5f;
             hintState[hint] = 0;
         }
-        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; moveLow = 1.0f; toneNum = toneDen = 0.0f; massCeil = 0.0f; quietNow = 1.0f;
+        moveInit = false; moveNum = 0.5f*lab.moveRange; moveDen = 1.0f; toneNum = toneDen = 0.0f; massCeil = 0.0f; quietNow = 1.0f;
         spreadMean = 0.0f; spreadAvg = 4.0f; spreadInit = false;
         slewHotFill = 0.0f; gateEffectAvg = 0.0f; gateKept = 0.0f; gateAll = 0.0f;
         for (unsigned long b = 0; b < totalBins+2; ++b) {slewHitNow[b] = false; slewHitPrev[b] = false;}
@@ -511,7 +518,6 @@ struct AirwindowsMeter : public juce::Component
         outputVol = 0.0f;
         sustainedClip = 180.0f;
         scoreSustainedClip = 180.0;
-        meterPlaying = true;
         backdropColour = juce::Colours::white;
         cachedColour = juce::Colours::white;
         

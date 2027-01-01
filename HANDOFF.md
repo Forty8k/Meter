@@ -4,8 +4,23 @@ Owner: Forty8k (Windows, works at 48 kHz, listens via Tidal at -14 LUFS). Librar
 (E:\Media\Reference Mixes / D:\AUDIO\REF Mixes). Explain things plainly, keep his own label words, no builds without his go,
 never merge into `main`, never hand-edit generated files.
 
-## 1 Jan 2027: THE READOUTS PANEL, THE GRADE BAR, NAMES (his go at 12:12; Opus 5.6). Waiting for his review
-Built: points 1, 2, 5, 11, 12 and 13 of the notes below. NOT built: anything in the grade (the highs past the line, every section's fault): he is still listening.
+## 1 Jan 2027, EVENING: TRANSPORT, ZOOM, THE COLUMN, SQUASHED, OVER (his go at 17:06). Built, waiting for his review
+What he asked and why is in the review notes further down (15:56 to 17:06). Where it is:
+- GRADE (`HitTarget.h`, the same file in the Analyser): punch's high edge = max(the hits' 85% + kFlatPast, kFlat 0.889); highs past the line = kOver 2 x the square of how far past the hits' limit (`Target::reach`, `overHigh`, at least 4%), added beside the sections, so it also counts in the first minute; words "over" (furthest = 7, yellow). Library: hit against never charted 72.4 (was 70.2), built-in target 73.1, 73% of the hits on target. `Reading::over` = eight points of how high the highs are, `Live::window` takes Chris's RMS line for it. The Analyser and the plugin give the same song the same numbers to the last digit (two test songs).
+- FOUNDATION: the low-end rule is gone in AirwindowsUI.cpp, HitTarget.h and the Analyser's LabHints.cpp. The built-in foundation zone is an ESTIMATE until the Analyser has measured again (readings key "4:", by itself when he opens it); then put the real zones and rankings into builtIn().
+- hit-target.csv keeps its header "2" and has eight more columns, so the original meterDARK still reads it. Without them the line and the limit come from HitHighs.h. The line on the slew map, its limit and the grade now always come from the same hits.
+- TRANSPORT: `PluginProcessor::shouldRun`, settled for every piece of audio just before Chris's loop. Pause is not saved.
+- ZOOM: `zoom::View` in CubeLook.h (ranges, the level's height, limits), `lens` / `zoomSaved` / `setZoom` / `zoomBy` / `moving` in the meter. Saved as "zoom" (project: awm_zoom); maptop, mapbottom and hztop are no longer read. Past the edge of the USUAL view things still stand at the edge (but not at the bottom); closer in they leave the picture (`View::edge`).
+- Holds are still kept on their own fixed scales and mapped point by point (`holdPath`).
+- CLICKS: `pressSwap` (small picture to the big place), `boxMap` (the box), double-click = usual view, punch = back to live. Nothing but the buttons pauses or clears.
+- READOUTS: slot 4, can take the big place. Numbers = how wide nine in ten dots lie (`cloudWide` 3.1 turns the hits' deviations into that); words follow the swing bars.
+- OVER: `noteOver` / `paintOver`; follows what is shown. `highsOver` (the song so far) is only for the text while tuning.
+- THE COLUMN: transport, "song", scale, pin with its words (`wordsAt`), and target, genre, years, view, tune at the bottom.
+- Test program: /tmp/pb/h.cpp in the chat's workspace (39 checks: clicks, box, scales, wheel, transport with a made-up host, saving), not in the repo.
+- Parked: auto zoom (he tries this first); tone spread in the grade (not now); the prettier grade bar and "shape" (see his first look below).
+
+## 1 Jan 2027: THE READOUTS PANEL, THE GRADE BAR, NAMES (his go at 12:12; Opus 5.6).
+Built: points 1, 2, 5, 11, 12 and 13 of the notes below. (The highs past the line came in the evening; every section's fault charged separately is still not built.)
 - `MapWin` keeps what the readouts need of each window (octaves, dB, tone per channel; colour `kind`, `lean` = its tone, `high` = against Chris's line, `loud`), worked out once in `readWindow`. `measure(Range)` adds it up (`Reads seen`), `across()` the change between 8 s parts. Box volume, the white lines, the cube strip and `measureCube` are gone.
 - Windows 20 dB or more under the song's usual loudness (`usualLoud`, the median) do not count; with the whole song shown the first 10 s do not either.
 - The four colours lie down (his, 12:56): warm, balanced, bright, over, left to right as on the slew map. Each number stands under its own colour and is joined to it by a line (`shareAt`, eased): standing up, and with even spacing too, several words sat beside the long blue part.
@@ -17,7 +32,7 @@ Built: points 1, 2, 5, 11, 12 and 13 of the notes below. NOT built: anything in 
 - look.show bit 2 = cloud (bit 0, the white lines, is ignored now).
 - Tested with /tmp/hs/teen_spirit.wav: whole song 0 / 17 / 75 / 8% (library 1 / 21 / 73 / 5), tone 4.5 dB (3.9), across 2.4 (2.4).
 
-## His first look at that build (1 Jan 2027, 13:28). He is sitting with it: DO NOT BUILD until he says go
+## His first look at that build (1 Jan 2027, 13:28)
 - Works well on a very bright, loud track (26% over, 82, "shape" and "bright").
 - "shape" is not clear: he does not know what to do with it. It is the blob part (where the dots sit on the tone map and the form they make in 4 and 16 s, against the hits). Proposed: hide it when a named section already explains it, and otherwise show WHERE on the tone map (the cells that cost most in HitBlob's weights, as a faint outline) with words such as "too much bright low down" or "little warm". Check first on the library that the worst area is steady enough to point at.
 - The grade bar is more helpful, but not as pretty as the old one. Proposed: the same information with soft colour changes and strength by how far out a section is, in place of flat blocks.
