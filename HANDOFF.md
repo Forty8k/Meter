@@ -46,6 +46,9 @@ never merge into `main`, never hand-edit generated files.
    The whole-song dB spread counts intro and fade: leave those out there as well, in the meter and in the hits' range.
    The thin "cube" strip under the balance bar: goes, now the tone strip is here (say so to him when it is built).
 
+13. THE TWO BARS AT THE TOP (his question, 12:08: no idea what the cube one does, not sure the balance one adds anything; do they show the grading?). Answer: cube strip, no (box volume and average tone): goes. Balance bar: Chris's own, colour = his mix of the three sections; with the hit target only its black line is used, a small part (how much it swings, and how little it keeps climbing); the colours not at all.
+   Proposed, no answer yet: with the hit target on, ONE bar "grade" in place of both, in step with punch below: its colours are the sections lit at that moment (foundation green, punch blue, tone red, side by side when several are, dark when all is well), its line is the grade so far. That also answers his point that only one fault is named. With Chris's grade chosen, his balance bar stays as it is. Fewer bars = more height for the maps.
+
 ## 31 Dec 2026, evening: THE HIT TARGET IS A RANKING (see HitTarget.h; the figures are in the notes of branch analyser)
 - 1 to 100 = how many out of 100 hits are closer; on target up to 70 (mdhit::kEdge); an even scale in the grade column (Y in MeterView.cpp), and the trend arrow counts points instead of ratios (updateGradeDot). Chris's grade keeps its own scale.
 
