@@ -269,6 +269,7 @@ struct Column {
 };
 
 #include "Filters.inc"
+#include "Player.inc"
 #include "HitKeeper.inc"
 
 //FILL MISSING TAGS: folder names, then MusicBrainz and Discogs. Only empty fields; your own edits only; everything is logged so it can be undone.
@@ -341,6 +342,7 @@ private:
 };
 
 class LibraryView : public juce::Component, public juce::TableListBoxModel, private juce::Timer {
+    struct RowRef { juce::String id; size_t row; };
 public:
     std::function<std::shared_ptr<mdark::Library>()> getLibrary;
     std::function<std::shared_ptr<mdark::TrackStore>()> getStore;   //where every tab reads the library from (in memory); writes still go through getLibrary
@@ -367,9 +369,11 @@ public:
     bool levelMatched() const { return matched; } //the level choice every tab follows: true = the same music gets the same grade however loud the file is
     int filterGeneration() const { return filterGen; } //goes up when the filters or the level choice change
 
-    LibraryView() {
+    explicit LibraryView(TrackPlayer& p) : audio(p), strip(p) {
         addAndMakeVisible(table);
-        table.setModel(this);
+        table.setModel(this); table.setMultipleSelectionEnabled(true);
+        addAndMakeVisible(strip); strip.onToggle = [this] { togglePlay(); }; strip.onStart = [this](double f) { if (auto* r = selectedRow()) playRow(*r, f); };
+        addAndMakeVisible(extrasButton); styleButton(extrasButton); extrasButton.setTooltip("Removes every \"extra\" in this list from the library and keeps the best copy of each song. Copies that sound different (1 dB or more apart in loudness) are never chosen for you. The audio files are not touched."); extrasButton.onClick = [this] { removeExtras(); };
         table.setColour(juce::ListBox::backgroundColourId, kBg);
         table.setColour(juce::ListBox::outlineColourId, kPanel);
         table.setOutlineThickness(1);
@@ -435,7 +439,6 @@ public:
         auto store = getStore ? getStore() : nullptr;
         if (store == nullptr) return;
         lastStore = store.get(); lastSeq = store->seq(); lastReloadMs = juce::Time::getMillisecondCounter(); //the number is taken BEFORE reading, so a change during the read is seen next time
-        const juce::String selectedId = selectedRow() ? selectedRow()->id : juce::String();
         idx = store->index();
         user = store->userValues();
         if (rateLoadedFor != lib.get()) { //a different library: its filters
@@ -458,9 +461,13 @@ public:
         for (size_t r = 0; r < idx.rows.size(); ++r) all.push_back({idx.get(r, "id"), r});
         ++tracksGen;
         applyFilter();
-        if (selectedId.isNotEmpty())
-            for (int i = 0; i < (int)shown.size(); ++i) if (shown[(size_t)i].id == selectedId) table.selectRow(i);
     }
+
+    //---- shared with the Overview: the same track selected, and removing
+    juce::String selectedTrack() const { const auto* r = selectedRow(); return r != nullptr ? r->id : juce::String(); }
+    void selectTrack(const juce::String& id) { for (int i = 0; i < (int)shown.size(); ++i) if (shown[(size_t)i].id == id) { table.selectRow(i); table.scrollToEnsureRowIsOnscreen(i); return; } }
+    bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::spaceKey) { togglePlay(); return true; } return false; }
+    void deleteKeyPressed(int) override { removeSelected(); }
 
     //---- TableListBoxModel
     int getNumRows() override { return (int)shown.size(); }
@@ -470,20 +477,22 @@ public:
     }
     void cellClicked(int row, int, const juce::MouseEvent& e) override {
         if (!e.mods.isPopupMenu() || row < 0 || row >= (int)shown.size()) return;
-        table.selectRow(row);
-        const RowRef r = shown[(size_t)row];
+        if (!table.isRowSelected(row)) table.selectRow(row); //(on one of several picked: they stay picked)
+        const RowRef r = shown[(size_t)row]; const int many = table.getNumSelectedRows();
         juce::PopupMenu m;
+        m.addItem(6, audio.playing() && audio.id == r.id ? "Stop" : "Play");
         m.addItem(1, "Details...");
         m.addItem(2, "Show file");
         if (dupOf.count(r.id)) m.addItem(3, "Not a duplicate");
         else if (userValue(r.id, "not_duplicate") == "1") m.addItem(4, "Check for duplicates again");
         m.addSeparator();
-        m.addItem(5, "Remove from library...");
+        m.addItem(5, many > 1 ? "Remove these " + juce::String(many) + " from the library..." : juce::String("Remove from library..."));
         m.showMenuAsync(juce::PopupMenu::Options(), [this, r](int id) {
             if (id == 1) showDetails(r);
             if (id == 2) revealTrack(r);
             if (id == 3 || id == 4) if (auto lib = getLibrary()) {lib->setUserValue(r.id, "not_duplicate", id == 3 ? "1" : ""); reload();}
             if (id == 5) removeSelected();
+            if (id == 6) { if (audio.playing() && audio.id == r.id) { audio.stop(); strip.repaint(); } else playRow(r, 0.0); }
         });
     }
     void paintCell(juce::Graphics& g, int row, int colId, int width, int height, bool) override {
@@ -493,6 +502,10 @@ public:
         const juce::String text = display(shown[(size_t)row], c, yours, unsure);
         g.setColour(yours ? kYours : (unsure ? kDim : kText));
         g.setFont(juce::Font(14.0f));
+        if (c.key == "file") if (const auto d = copies.find(shown[(size_t)row].id); d != copies.end()) { //which copy of a song this is
+            const juce::String tag = d->second.kind == 0 ? "best" : d->second.kind == 1 ? "extra" : "different master"; const int tw = juce::Font(11.5f).getStringWidth(tag) + 12; if (width > tw + 70) {
+                const auto pill = juce::Rectangle<int>(width - tw - 4, 4, tw, height - 8).toFloat(); const juce::Colour ink = d->second.kind == 0 ? juce::Colour(120, 225, 140) : d->second.kind == 1 ? juce::Colour(255, 150, 140) : juce::Colour(255, 215, 120);
+                g.setColour(ink.withAlpha(0.16f)); g.fillRoundedRectangle(pill, 3.0f); g.setColour(ink); g.setFont(juce::Font(11.5f)); g.drawText(tag, pill, juce::Justification::centred, false); g.setColour(yours ? kYours : (unsure ? kDim : kText)); g.setFont(juce::Font(14.0f)); width -= tw + 4; } }
         const bool right = c.kind == Kind::Number || c.kind == Kind::Duration || c.kind == Kind::Bpm;
         const bool centre = c.kind == Kind::SubGrade || c.kind == Kind::Letter || c.kind == Kind::Bonus;
         g.drawText(text, 6, 0, width - 12, height, centre ? juce::Justification::centred : (right ? juce::Justification::centredRight : juce::Justification::centredLeft), true);
@@ -524,14 +537,19 @@ public:
         if (colId >= 1 && colId <= (int)cols.size() && cols[(size_t)colId - 1].editable) return;
         if (row >= 0 && row < (int)shown.size()) showDetails(shown[(size_t)row]);
     }
-    void selectedRowsChanged(int) override { const bool any = selectedRow() != nullptr; showButton.setEnabled(any); removeButton.setEnabled(any); }
+    void selectedRowsChanged(int) override {
+        const auto* r = selectedRow(); const int many = table.getNumSelectedRows(); showButton.setEnabled(r != nullptr); removeButton.setEnabled(r != nullptr); removeButton.setButtonText(many > 1 ? "Remove " + juce::String(many) + "..." : juce::String("Remove..."));
+        if (r != nullptr && many == 1 && audio.playing() && audio.id != r->id && isShowing()) playRow(*r, 0.0); //while something plays, moving on plays the next one
+    }
+    void playRow(const RowRef& r, double from) { strip.note = audio.play(r.id, idx.get(r.row, "file").upToLastOccurrenceOf(".", false, false), idx.get(r.row, "source_path"), from); strip.repaint(); }
+    void togglePlay() { const auto* r = selectedRow(); if (audio.playing() && (r == nullptr || audio.id == r->id || table.getNumSelectedRows() > 1)) { audio.stop(); strip.repaint(); } else if (r != nullptr) playRow(*r, 0.0); }
 
     void paint(juce::Graphics& g) override {
         g.fillAll(kBg);
         g.setColour(kDim);
         g.setFont(juce::Font(12.5f));
         g.drawFittedText("Click a column title to sort, click again to reverse. Double-click artist, title, album, year, genre, BPM, key or one of your columns to edit it"
-                   " (clear it to go back to the original). Double-click anything else for the track's details.   Blue = your value.   Grey with ? = a less certain estimate.",
+                   " (clear it to go back to the original). Double-click anything else for the track's details.   Blue = your value.   Grey with ? = a less certain estimate.   Space = play or stop.   Ctrl or Shift and click = pick several.   Delete = remove.",
                    hintArea(), juce::Justification::centredLeft, 2);
     }
     void resized() override {
@@ -549,7 +567,8 @@ public:
         gradeLabel.setBounds(row2.removeFromLeft(150)); row2.removeFromLeft(4);
         levelBox.setBounds(row2.removeFromLeft(130)); row2.removeFromLeft(6);
         dupButton.setBounds(row2.removeFromLeft(190)); row2.removeFromLeft(6);
-        howButton.setBounds(row2.removeFromLeft(150));
+        howButton.setBounds(row2.removeFromLeft(150)); row2.removeFromLeft(6);
+        extrasButton.setBounds(row2.removeFromLeft(200));
         r.removeFromTop(6);
         auto row3 = r.removeFromTop(26);
         filterButton.setBounds(row3.removeFromLeft(220)); row3.removeFromLeft(6);
@@ -557,12 +576,11 @@ public:
         tagFillButton.setBounds(row3.removeFromLeft(180));
         r.removeFromTop(6);
         hint = r.removeFromBottom(34);
+        strip.setBounds(r.removeFromBottom(28).withTrimmedTop(3)); r.removeFromBottom(3);
         table.setBounds(r);
     }
 
 private:
-    struct RowRef { juce::String id; size_t row; };
-
     //---- an editable cell: shows the value, double-click to type a new one (empty = back to the measured/tag value)
     struct EditCell : public juce::Label {
         LibraryView& owner; int row = -1, colId = 0;
@@ -766,6 +784,7 @@ private:
     }
 
     void applyFilter() {
+        std::set<juce::String> kept; { const auto rows = table.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) if (rows[i] < (int)shown.size()) kept.insert(shown[(size_t)rows[i]].id); } //what was picked stays picked, wherever it goes
         const juce::String q = search.getText().trim();
         shown.clear();
         juce::StringArray words; words.addTokens(q, " ", "\"");
@@ -786,6 +805,8 @@ private:
         }
         sortShown();
         table.updateContent();
+        { juce::SparseSet<int> rows; int next = -1; for (int i = 0; i < (int)shown.size(); ++i) { if (kept.count(shown[(size_t)i].id)) rows.addRange({i, i + 1}); if (shown[(size_t)i].id == nextId) next = i; }
+          if (rows.size() > 0 || next < 0) table.setSelectedRows(rows, juce::dontSendNotification); else { nextId = {}; table.selectRow(next); } } //(after removing: the one below, so you can carry on)
         table.repaint();
         const size_t nf = filters.current.conditions.size();
         filterButton.setButtonText(nf == 0 ? juce::String("Filters...") : "Filters (" + juce::String((int)nf) + " on)...");
@@ -799,6 +820,7 @@ private:
         dupButton.setVisible(nd > 0 || dupOnly);
         dupButton.setButtonText(dupOnly ? "Show all tracks" : juce::String(nd) + " possible duplicate" + (nd == 1 ? "" : "s"));
         dupButton.setColour(juce::TextButton::buttonColourId, dupOnly ? kSelect : juce::Colour(110, 30, 30));
+        int extra = 0; for (auto& r : shown) { const auto d = copies.find(r.id); extra += d != copies.end() && d->second.kind == 1; } extrasButton.setVisible(dupOnly && extra > 0 && !removing); extrasButton.setButtonText(extra == 1 ? juce::String("Remove the extra...") : "Remove the " + juce::String(extra) + " extras..."); extrasButton.setColour(juce::TextButton::buttonColourId, juce::Colour(110, 30, 30));
     }
 
     juce::String shortName(const juce::String& vid) const {
@@ -834,16 +856,35 @@ private:
         dupOf.clear(); songPairs.clear();
         std::vector<mdark::SongInfo> songs(idx.rows.size());
         for (size_t r = 0; r < songs.size(); ++r) { const juce::String id = idx.get(r, "id"); juce::String a = userValue(id, "artist"); if (a.isEmpty()) a = idx.get(r, "artist"); songs[r] = {idx.get(r, "file"), a, idx.get(r, "duration_s").getDoubleValue(), userValue(id, "not_duplicate") == "1"}; }
-        for (auto& p : mdark::findCopies(songs, false)) {
+        const auto red = mdark::findCopies(songs, false); rankCopies(red);
+        for (auto& p : red) {
             auto addTo = [&](size_t x, size_t y) {juce::String& s2 = dupOf[idx.get(x, "id")]; if (s2.isNotEmpty()) s2 << ", "; s2 << songs[y].file;};
             addTo(p.first, p.second); addTo(p.second, p.first);
         }
         songPairs = mdark::findCopies(songs, true);
     }
 
+    //WHICH COPY TO KEEP (his rule, 1 Jan 2027). Copies within 1 dB of each other in loudness are the same master: the best one is measured, has the higher sample rate and the plainer name; the others are extra.
+    //Further apart they are different masters (a loud remaster is often the one with the higher sample rate): each keeps its own best copy, and which master stays is never chosen for him.
+    struct Copy { int kind = 0; juce::String best; }; //0 the best copy, 1 extra (best = the one that stays), 2 the best of one of several masters
+    std::map<juce::String, Copy> copies;
+    void rankCopies(const std::vector<std::pair<size_t, size_t>>& red) {
+        copies.clear(); std::map<size_t, size_t> up; std::function<size_t(size_t)> find = [&](size_t x) { auto& p = up.try_emplace(x, x).first->second; return p == x ? x : p = find(p); }; for (auto& p : red) { const size_t a = find(p.first), b = find(p.second); up[a] = b; }
+        std::map<size_t, std::vector<size_t>> groups; for (auto& p : up) groups[find(p.first)].push_back(p.first);
+        auto loud = [&](size_t r) { const auto v = idx.get(r, "lufs_integrated"); return v.containsAnyOf("0123456789") ? v.getDoubleValue() : 0.0; };
+        auto better = [&](size_t a, size_t b) {
+            const bool ma = isMeasured(idx.get(a, "id")), mb = isMeasured(idx.get(b, "id")); if (ma != mb) return ma; const double ra = idx.get(a, "sample_rate").getDoubleValue(), rb = idx.get(b, "sample_rate").getDoubleValue(); if (ra != rb) return ra > rb;
+            const juce::String fa = idx.get(a, "file"), fb = idx.get(b, "file"); if (fa.length() != fb.length()) return fa.length() < fb.length(); return idx.get(a, "id") < idx.get(b, "id"); };
+        for (auto& g : groups) {
+            auto& v = g.second; std::sort(v.begin(), v.end(), [&](size_t a, size_t b) { return loud(a) < loud(b); }); std::vector<std::vector<size_t>> masters; for (size_t r : v) { if (masters.empty() || loud(r) - loud(masters.back().front()) >= 1.0) masters.push_back({}); masters.back().push_back(r); }
+            for (auto& m : masters) { const size_t best = *std::min_element(m.begin(), m.end(), better); for (size_t r : m) copies[idx.get(r, "id")] = {r != best ? 1 : masters.size() > 1 ? 2 : 0, idx.get(best, "id")}; }
+        }
+    }
+
     //---- filters
     std::vector<FilterField> filterFields() const {
         std::vector<FilterField> f;
+        f.push_back({"copy", "Copy (best, extra, different master)", 0});
         f.push_back({"folder", "Folder (where the file is)", 0});
         f.push_back({"rate", "Sample rate (Hz)", 1});
         for (auto& c : cols) {
@@ -867,6 +908,7 @@ private:
     juce::String filterValue(const RowRef& r, const juce::String& key) const {
         if (key == "folder") return juce::File(idx.get(r.row, "source_path")).getParentDirectory().getFullPathName();
         if (key == "rate") return idx.get(r.row, "sample_rate");
+        if (key == "copy") { const auto d = copies.find(r.id); return d == copies.end() ? juce::String() : juce::String(d->second.kind == 0 ? "best" : d->second.kind == 1 ? "extra" : "different master"); }
         if (key == "letter" || key == "bonus" || isGradePart(key)) return field(r, "g:" + key); //the grade part as shown (a letter), ranked by the filter
         for (auto& c : cols) if (c.key == key) {
             bool y, u;
@@ -1104,15 +1146,50 @@ private:
             }
         });
     }
-    void removeSelected() {
-        const auto* r = selectedRow();
-        if (r == nullptr) return;
-        const juce::String id = r->id, name = idx.get(r->row, "file");
-        juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::WarningIcon, "Remove from library",
-            "Remove \"" + name + "\" from the library? Its captured data and your values for it are deleted. The audio file itself is not touched.", "Remove", "Cancel", this,
-            juce::ModalCallbackFunction::create([this, id](int result) { if (result == 1) if (auto lib = getLibrary()) {lib->removeTrack(id); reload();} }));
+    //---- removing: one or many, in one go, always after one question. The audio files are never touched.
+    std::vector<juce::String> selectedIds() const { std::vector<juce::String> v; const auto rows = table.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) if (rows[i] < (int)shown.size()) v.push_back(shown[(size_t)rows[i]].id); return v; }
+    void removeSelected() { askToRemove(selectedIds()); }
+    juce::String about(const juce::String& id) const { //"Out of Space (96 kHz, -8.5 LUFS, in jens playlist)"
+        const int r = idx.findRow("id", id); if (r < 0) return id; const size_t q = (size_t)r; const auto rate = idx.get(q, "sample_rate").getDoubleValue(); const auto loud = idx.get(q, "lufs_integrated"), dir = juce::File(idx.get(q, "source_path")).getParentDirectory().getFileName(); juce::StringArray what;
+        if (rate > 0) what.add(juce::String(rate/1000.0, 1).replace(".0", "") + " kHz"); if (loud.isNotEmpty()) what.add(juce::String(loud.getDoubleValue(), 1) + " LUFS"); if (dir.isNotEmpty()) what.add("in " + dir); return idx.get(q, "file").upToLastOccurrenceOf(".", false, false) + (what.isEmpty() ? juce::String() : " (" + what.joinIntoString(", ") + ")");
     }
+    juce::String listed(const std::vector<juce::String>& ids, size_t most = 6) const { juce::String t; for (size_t i = 0; i < ids.size() && i < most; ++i) t << "   " << about(ids[i]) << "\n"; if (ids.size() > most) t << "   and " << juce::String((int)(ids.size() - most)) << " more\n"; return t; }
+    std::vector<juce::String> extrasOf(const std::vector<juce::String>& ids) const { //the extra copies of these songs (of the same master)
+        std::set<juce::String> best; for (auto& id : ids) { const auto d = copies.find(id); if (d != copies.end()) best.insert(d->second.best); } std::vector<juce::String> v; for (auto& c : copies) if (c.second.kind == 1 && best.count(c.second.best)) v.push_back(c.first); return v;
+    }
+    void removeExtras() {
+        std::vector<juce::String> ids; std::set<juce::String> songs; for (auto& r : shown) { const auto d = copies.find(r.id); if (d != copies.end() && d->second.kind == 1) { ids.push_back(r.id); songs.insert(d->second.best); } } if (ids.empty() || removing) return;
+        juce::Component::SafePointer<LibraryView> sp(this);
+        juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::WarningIcon, "Remove the extra copies", "Remove " + juce::String((int)ids.size()) + (ids.size() == 1 ? " extra copy" : " extra copies") + " of " + juce::String((int)songs.size()) + (songs.size() == 1 ? " song" : " songs") + " from the library and keep the best copy of each?\n\n" + listed(ids) + "\nValues of yours that only an extra copy has go to the one that stays. The audio files themselves are not touched.", "Remove", "Cancel", this,
+            juce::ModalCallbackFunction::create([sp, ids](int r) { if (r == 1 && sp != nullptr) sp->removeNow(ids); }));
+    }
+    bool removing = false; juce::String nextId;
+public:
+    void askToRemove(std::vector<juce::String> ids) {
+        if (ids.empty() || removing) return; juce::Component::SafePointer<LibraryView> sp(this); const juce::String note = "\nThe captured data and your values go with it. The audio files themselves are not touched."; const int n = (int)ids.size();
+        const auto extras = extrasOf(ids); std::set<juce::String> picked(ids.begin(), ids.end()); const bool same = std::set<juce::String>(extras.begin(), extras.end()) == picked;
+        if (!extras.empty() && !same) { //red ones: keep the best copy, or exactly what was picked
+            std::set<juce::String> stay; for (auto& e : extras) stay.insert(copies.at(e).best); const std::vector<juce::String> stays(stay.begin(), stay.end());
+            juce::AlertWindow::showYesNoCancelBox(juce::MessageBoxIconType::WarningIcon, "Remove from library", juce::String(stays.size() == 1 ? "This song is in your library more than once.\n\nThe best copy:\n" : "These songs are in your library more than once.\n\nThe best copies:\n") + listed(stays, 4) + "\nExtra:\n" + listed(extras, 4) + (n == 1 ? "\nYou picked:\n" + listed(ids) : "\nYou picked " + juce::String(n) + " tracks.\n") + note,
+                "Keep the best, remove the " + juce::String(extras.size() == 1 ? "extra" : juce::String((int)extras.size()) + " extras"), n == 1 ? juce::String("Remove the one I picked") : "Remove the " + juce::String(n) + " I picked", "Cancel", this,
+                juce::ModalCallbackFunction::create([sp, ids, extras](int r) { if (sp != nullptr && r != 0) sp->removeNow(r == 1 ? extras : ids); })); return;
+        }
+        juce::String text = n == 1 ? "Remove this track from the library?\n\n" + listed(ids) : "Remove " + juce::String(n) + " tracks from the library?\n\n" + listed(ids);
+        if (same) { std::set<juce::String> stay; for (auto& e : extras) stay.insert(copies.at(e).best); text << "\nStays:\n" << listed({stay.begin(), stay.end()}, 4); } else if (n == 1) if (const auto d = copies.find(ids[0]); d != copies.end() && d->second.kind == 2) { std::vector<juce::String> others; const auto names = dupOf.find(ids[0]); for (auto& c : copies) if (c.first != ids[0] && c.second.kind == 2 && names != dupOf.end() && sameSong(ids[0], c.first)) others.push_back(c.first); text << "\nA different master of it stays:\n" << listed(others, 4); }
+        juce::AlertWindow::showOkCancelBox(juce::MessageBoxIconType::WarningIcon, "Remove from library", text + note, n == 1 ? juce::String("Remove") : "Remove " + juce::String(n), "Cancel", this, juce::ModalCallbackFunction::create([sp, ids](int r) { if (r == 1 && sp != nullptr) sp->removeNow(ids); }));
+    }
+    void removeNow(const std::vector<juce::String>& ids) {
+        auto lib = getLibrary ? getLibrary() : nullptr; if (lib == nullptr || ids.empty() || removing) return; removing = true; const std::set<juce::String> gone(ids.begin(), ids.end());
+        { int last = -1; for (int i = 0; i < (int)shown.size(); ++i) if (gone.count(shown[(size_t)i].id)) last = i; nextId = {}; for (int i = last + 1; i < (int)shown.size() && nextId.isEmpty(); ++i) if (!gone.count(shown[(size_t)i].id)) nextId = shown[(size_t)i].id; for (int i = last - 1; i >= 0 && nextId.isEmpty(); --i) if (!gone.count(shown[(size_t)i].id)) nextId = shown[(size_t)i].id; }
+        std::vector<mdark::Library::UserEdit> carry; std::set<juce::String> given; //your values that only the copy that goes has (a Chart score, an artist you typed)
+        for (auto& id : ids) { const auto d = copies.find(id); if (d == copies.end() || d->second.kind != 1 || gone.count(d->second.best)) continue; const auto u = user.find(id); if (u != user.end()) for (auto& kv : u->second) if (kv.first != "not_duplicate" && kv.first != "source" && kv.second.isNotEmpty() && userValue(d->second.best, kv.first).isEmpty() && given.insert(d->second.best + "|" + kv.first).second) carry.push_back({d->second.best, kv.first, kv.second}); }
+        countLabel.setText("Removing " + juce::String((int)ids.size()) + " ...", juce::dontSendNotification); juce::Component::SafePointer<LibraryView> sp(this);
+        juce::Thread::launch([lib, ids, carry, sp] { if (!carry.empty()) lib->setUserValues(carry); lib->removeTracks(ids); juce::MessageManager::callAsync([sp] { if (sp != nullptr) { sp->removing = false; sp->reload(); } }); });
+    }
+    bool sameSong(const juce::String& a, const juce::String& b) const { const int x = idx.findRow("id", a), y = idx.findRow("id", b); for (auto& p : songPairs) if (((int)p.first == x && (int)p.second == y) || ((int)p.first == y && (int)p.second == x)) return true; return false; }
+private:
 
+    TrackPlayer& audio; PlayStrip strip; juce::TextButton extrasButton;
     juce::TableListBox table;
     juce::TextEditor search;
     juce::TextButton addColumnButton{"Add column..."}, columnsButton{"Your columns..."}, importButton{"Import CSV..."}, showButton{"Show file"}, removeButton{"Remove..."};
@@ -1350,8 +1427,8 @@ private:
     std::shared_ptr<mdark::TrackStore> store;   //declared after the library: the store is created (and loaded) first, then the worker starts writing
     HitKeeper hits;                             //the hit target: every view reads it
     AddPanel addPanel;
-    LibraryView libraryView;
-    LibraryTab libraryTab{libraryView};
+    TrackPlayer trackPlayer; LibraryView libraryView{trackPlayer};
+    LibraryTab libraryTab{libraryView, trackPlayer};
     LabView labView{0};
     LabView gradeLabView{1};
     Worker worker{*this};

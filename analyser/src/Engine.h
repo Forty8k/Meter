@@ -106,7 +106,7 @@ public:
     juce::String addCustomColumn(const juce::String& name, bool numeric);   // returns its key
     void renameCustomColumn(const juce::String& key, const juce::String& newName);
     void removeCustomColumn(const juce::String& key);
-    bool removeTrack(const juce::String& id);
+    bool removeTrack(const juce::String& id); int removeTracks(const std::vector<juce::String>& ids); // the library's data only, never the audio files
     // Import a CSV of your own values. It needs an "id" or "file" column to match tracks (file names match without
     // extension and case). Columns named like an editable column (artist, title, album, year, genre, bpm, key or one of
     // yours) fill that column; any other column becomes a new column of yours.

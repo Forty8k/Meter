@@ -938,30 +938,23 @@ void Library::removeCustomColumn(const juce::String& key)
     if (c >= 0) {t.header.remove(c); for (auto& r : t.rows) if (c < r.size()) r.remove(c); t.save(userFile()); ChangeNote n; n.kind = ChangeNote::ReloadUser; notify(n);}
 }
 
-bool Library::removeTrack(const juce::String& id)
+bool Library::removeTrack(const juce::String& id) { return removeTracks({id}) == 1; }
+
+//Many at once: every list is read and written once, however many go. Returns how many were there.
+int Library::removeTracks(const std::vector<juce::String>& ids)
 {
-    const juce::ScopedLock sl(lock);
-    Table t; t.load(indexFile());
-    const int r = t.findRow("id", id);
-    if (r < 0) return false;
-    t.rows.erase(t.rows.begin() + r);
-    t.save(indexFile());
-    for (auto* ext : {".core.csv", ".fine.f32.gz", ".pitch.f32.gz", ".meta.json"}) folder.getChildFile("tracks").getChildFile(id + ext).deleteFile();
-    leanFile(id).deleteFile();
-    for (auto& v : knownIds()) {
-        coreFile(id, v).deleteFile(); coreFileGz(id, v).deleteFile();
-        for (int rate : {0, 44100, 96000, kMatched}) {
-            if (rate > kMatched) rateCoreFile(id, v, rate).deleteFile();
-            Table gt; gt.load(gradesFile(v, rate));
-            const int gr = gt.findRow("id", id);
-            if (gr >= 0) {gt.rows.erase(gt.rows.begin() + gr); gt.save(gradesFile(v, rate));}
-        }
+    const juce::ScopedLock sl(lock); const std::set<juce::String> want(ids.begin(), ids.end()); std::set<juce::String> gone;
+    auto drop = [&](const juce::File& f, std::set<juce::String>* found) { Table t; if (!f.existsAsFile() || !t.load(f)) return; const int c = t.col("id"); if (c < 0) return; const size_t was = t.rows.size();
+        t.rows.erase(std::remove_if(t.rows.begin(), t.rows.end(), [&](const juce::StringArray& r) { if (c >= r.size() || !want.count(r[c])) return false; if (found != nullptr) found->insert(r[c]); return true; }), t.rows.end()); if (t.rows.size() != was) t.save(f); };
+    drop(indexFile(), &gone); if (gone.empty()) return 0;
+    for (auto& v : knownIds()) for (int rate : {0, 44100, 96000, kMatched}) drop(gradesFile(v, rate), nullptr);
+    drop(userFile(), nullptr);
+    for (auto& id : gone) {
+        for (auto* ext : {".core.csv", ".fine.f32.gz", ".pitch.f32.gz", ".meta.json"}) folder.getChildFile("tracks").getChildFile(id + ext).deleteFile();
+        leanFile(id).deleteFile(); for (auto& v : knownIds()) { coreFile(id, v).deleteFile(); coreFileGz(id, v).deleteFile(); for (int rate : {44100, 96000}) rateCoreFile(id, v, rate).deleteFile(); }
+        ChangeNote n; n.kind = ChangeNote::Removed; n.id = id; notify(n);
     }
-    Table u; u.load(userFile());
-    const int ur = u.findRow("id", id);
-    if (ur >= 0) {u.rows.erase(u.rows.begin() + ur); u.save(userFile());}
-    ChangeNote n; n.kind = ChangeNote::Removed; n.id = id; notify(n);
-    return true;
+    return (int)gone.size();
 }
 
 juce::String Library::importCsv(const juce::File& csv)

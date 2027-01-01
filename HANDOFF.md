@@ -567,9 +567,19 @@ in the plugin, if ever exported, DO count for the `*`.
 - He asked for a way to hide tracks Tidal brought in as the wrong version. `odd_versions_import.csv` (196 tracks; sent to him, not in the repo) adds a text column "Odd version" through Library > Import CSV: remix 125, live 18, bonus remix 17 (extra tracks of an expanded album), wrong version 14, new mix 14, acoustic 5, demo or instrumental 3. Remixes that were the hit (Macarena, Brimful of Asha, What Is Love 7 inch and so on) are left empty. The filter is "Odd version / is empty". Found by name only.
 - Filters reach the Library list; with the "hintLAB uses the filtered tracks" tick also hintLAB and gradeLAB's comparisons. The HIT TARGET (HitKeeper) and the step 2 files (getEverySong) use every song whatever the filters say.
 - Target refitted without the 11 hits marked wrong version or new mix: 95% of grades move by 1 or less (most 6), hit v never charted 72.4% either way. So no build is needed for this.
-- Grade: NOT changed. Waiting for his go after listening: the highs share past the line (gentle, squared, word "harsh") and every section's fault charged.
+- Grade: NOT changed (still so after the builds of 1 Jan, 12:12). Waiting for his go after listening: the highs share past the line (gentle, squared, word "harsh") and every section's fault charged.
 
-## Plan for the next Analyser build (agreed 1 Jan 2027; DO NOT BUILD until he says go)
+## 1 Jan 2027: LISTEN AND WEED OUT IN THE FULL TABLE (his go at 12:12; Opus 5.6). Waiting for his review
+All seven points of the plan below are built; the grade is NOT changed.
+- `Player.inc`: one `TrackPlayer` (MainComponent owns it) for the Overview and the Full table, and `PlayStrip` under the table. Space = play / stop in both views; while something plays, selecting another single track plays that one.
+- Several tracks can be picked in both lists. `applyFilter` / `resort` keep what was picked by id. `LibraryView::askToRemove` is the one place that asks (Delete key in both lists, the button, the right-click menu), `removeNow` works on a thread through the new `Library::removeTracks` (each file read and written once: 828 tracks of 7,044 in 2.4 s with the reload). Then the track below is selected, and plays if one was playing.
+- `rankCopies`: best / extra / different master (1 dB or more apart in LUFS), shown as a small tag in the Track column (no new column, so his saved column layouts stay) and as the filter field "Copy". "Remove the N extras..." appears while "possible duplicates" is on. On his library: 698 best, 828 extra, 253 copies of different masters; after removing the extras 251 red rows are left, all different masters but one pair.
+- Values of his that only an extra has go to the copy that stays, in every removal of an extra.
+- Going from one view to the other keeps the track selected and in view.
+- Test: /tmp/ui/run.sh style (a copy of MainGui.cpp with private opened and a step list; not in the repo).
+- Names: the Analyser still says "tone" for what meterDARK 3D now calls slew; change it once he has settled on the names.
+
+## The plan it was built from (agreed 1 Jan 2027)
 His complaint: to check one track he sorts in the Full table, switches to the Overview, searches for it again, plays it, goes back and finds it a third time to remove it. Everything must happen where he already is.
 1. Play / Stop in the Full table: a button, the space bar and the right-click menu. Up / down moves to the next track; while something plays, moving on plays that one. Click along a small progress bar to jump. Playing must not change the sort, filter, search or scroll position.
 2. Pick several tracks in the Full table: Ctrl+click, Shift+click, Ctrl+A (everything shown).

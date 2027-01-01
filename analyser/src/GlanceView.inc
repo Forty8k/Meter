@@ -15,10 +15,18 @@ public:
     std::function<int()> getFilterGen;
     HitKeeper* hits = nullptr; int hitsSeen = -1;
 
-    GlanceView() {
-        formats.registerBasicFormats();
+    std::function<void(std::vector<juce::String>)> onRemove;   //the Delete key: the Full table asks and removes
+    juce::String selectedTrack() const { return selectedId; }
+    void selectTrack(const juce::String& id) { //coming from the Full table: the same track, in view
+        if (id.isEmpty() || id == selectedId) { if (loaded && id.isNotEmpty()) { scrollToSelected = true; resort(); } return; }
+        selectedId = id; scrollToSelected = true; if (loaded) { resort(); showSelected(); } repaint();
+    }
+    bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::spaceKey) { togglePlay(); return true; } return false; }
+    void deleteKeyPressed(int) override { std::vector<juce::String> ids; const auto rows = table.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) if (rows[i] < (int)order.size() && !items[order[(size_t)rows[i]]].shared) ids.push_back(items[order[(size_t)rows[i]]].id); if (!ids.empty() && onRemove) onRemove(ids); }
+
+    explicit GlanceView(TrackPlayer& p) : audio(p), transport(p.transport) {
         addAndMakeVisible(table);
-        table.setModel(this);
+        table.setModel(this); table.setMultipleSelectionEnabled(true);
         table.setColour(juce::ListBox::backgroundColourId, kBg);
         table.setRowHeight(20);
         table.getHeader().setColour(juce::TableHeaderComponent::backgroundColourId, kPanel);
@@ -51,7 +59,7 @@ public:
         linesButton.setClickingTogglesState(true); linesButton.setToggleState(true, juce::dontSendNotification); //on by default: the lines sit inside the small bars
         linesButton.setColour(juce::TextButton::buttonOnColourId, kSelect);
         linesButton.onClick = [this] { repaint(); };
-        playButton.onClick = [this] { togglePlay(); };
+        playButton.onClick = [this] { togglePlay(); }; playButton.setMouseClickGrabsKeyboardFocus(false);
         buildButton.onClick = [this] { buildRecords(); };
         addAndMakeVisible(status);
         status.setColour(juce::Label::textColourId, kDim);
@@ -65,8 +73,6 @@ public:
     }
     ~GlanceView() override {
         stopTimer(); table.getHeader().removeListener(this);
-        if (devices != nullptr) { devices->removeAudioCallback(&player); }
-        player.setSource(nullptr); transport.setSource(nullptr); readAhead.stopThread(2000);
         pool.removeAllJobs(true, 10000);
     }
 
@@ -122,7 +128,7 @@ public:
             g.setColour(kText); g.setFont(juce::Font(20.0f*uT, juce::Font::bold));
             g.drawText(it->name, head.removeFromLeft(nameW), juce::Justification::centredLeft, true);
             double frac = hoverFrac;
-            if (transportReady) { const double len = transport.getLengthInSeconds(); if (len > 0) frac = transport.getCurrentPosition()/len; }
+            if (ready()) { const double len = transport.getLengthInSeconds(); if (len > 0) frac = transport.getCurrentPosition()/len; }
             if (frac >= 0 && rec.columns > 0) {
                 const int c = juce::jlimit(0, rec.columns - 1, (int)(frac*rec.columns));
                 const double secs = frac*juce::String(rec.get("length_s")).getDoubleValue();
@@ -172,7 +178,7 @@ public:
         // the playhead (the big bar only)
         {
             double frac = -1;
-            if (transportReady) { const double len = transport.getLengthInSeconds(); if (len > 0) frac = transport.getCurrentPosition()/len; }
+            if (ready()) { const double len = transport.getLengthInSeconds(); if (len > 0) frac = transport.getCurrentPosition()/len; }
             if (frac >= 0) {
                 const float x = (float)bigBar.getX() + (float)frac*(float)bigBar.getWidth();
                 g.setColour(juce::Colours::white); g.fillRect(x - 1.0f, (float)bigBar.getY() - 2.0f, 2.0f, (float)bigBar.getHeight() + 4.0f);
@@ -327,7 +333,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override {
         if (bigBar.getWidth() > 0 && e.y >= bigBar.getY() - 4 && e.y <= smallBars[2].getBottom() + 4) {
             const double f = juce::jlimit(0.0, 1.0, (double)(e.x - bigBar.getX())/(double)juce::jmax(1, bigBar.getWidth()));
-            if (transportReady) { transport.setPosition(transport.getLengthInSeconds()*f); if (!transport.isPlaying()) transport.start(); repaint(); }
+            if (ready()) { transport.setPosition(transport.getLengthInSeconds()*f); if (!transport.isPlaying()) transport.start(); repaint(); }
             else startPlayback(f); //a click anywhere on the bars starts playing from there
         }
     }
@@ -399,16 +405,19 @@ public:
         restoredColumns = true;
         if (f.existsAsFile()) { const juce::String t = f.loadFileAsString(); if (t.isNotEmpty()) table.getHeader().restoreFromString(t); }
     }
-    void selectedRowsChanged(int row) override {
-        if (row < 0 || row >= (int)order.size()) return;
+    void selectedRowsChanged(int row) override { //(the one picked last is the one shown, when several are)
+        if (row < 0 || row >= (int)order.size() || !table.isRowSelected(row)) return;
         selectedId = items[order[(size_t)row]].id;
-        stopPlayback();
+        if (audio.playing() && audio.id != selectedId && table.getNumSelectedRows() == 1) startPlayback(0.0); //while something plays, moving on plays the next one
+        showSelected();
+    }
+    void showSelected() {
         if (const Item* it = current()) { sourceBox.setText(it->source, juce::dontSendNotification); compareButton.setEnabled(it->groupSize > 1); if (it->groupSize < 2) {compareMode = false; compareButton.setToggleState(false, juce::dontSendNotification);} }
         repaint();
     }
 
 private:
-    std::vector<Item> items; std::vector<size_t> order;
+    std::vector<Item> items; std::vector<size_t> order; std::vector<juce::String> shownIds; //the list as it stands on screen
     bool loadedMatched = true; juce::String loadedVersion; //the Meter version the grades are from
     void updateGradeHeader() {
         const auto* mv = mdark::findMeterVersion(loadedVersion.toStdString());
@@ -488,13 +497,8 @@ private:
     juce::ThreadPool pool{1};
     std::atomic<int> buildDone{0}, buildTotal{0};
 
-    // audio, created only when you press Play
-    juce::AudioFormatManager formats;
-    std::unique_ptr<juce::AudioDeviceManager> devices;
-    juce::AudioSourcePlayer player; juce::AudioTransportSource transport;
-    std::unique_ptr<juce::AudioFormatReaderSource> readerSource;
-    bool transportReady = false;
-    juce::TimeSliceThread readAhead{"audio read-ahead"};
+    TrackPlayer& audio; juce::AudioTransportSource& transport;   //shared with the Full table
+    bool ready() const { return audio.id.isNotEmpty() && audio.id == selectedId; }
 
     const Item* current() const { for (auto& i : items) if (i.id == selectedId) return &i; return nullptr; }
 
@@ -527,6 +531,7 @@ private:
 
     //---------------------------------------------------------------- data
     void resort() {
+        std::set<juce::String> kept; { const auto rows = table.getSelectedRows(); for (int i = 0; i < rows.size(); ++i) if (rows[i] < (int)shownIds.size()) kept.insert(shownIds[(size_t)rows[i]]); } const int lastRow = juce::jmax(0, table.getSelectedRow());
         order.clear();
         juce::StringArray words; words.addTokens(search.getText().trim().toLowerCase(), " ", "\"");
         words.removeEmptyStrings();
@@ -549,10 +554,14 @@ private:
             if (c != 0) return c < 0;
             return items[a].name.compareNatural(items[b].name) < 0;
         });
+        shownIds.clear(); for (size_t i : order) shownIds.push_back(items[i].id);
         table.updateContent(); table.repaint();
         const bool scroll = scrollToSelected; scrollToSelected = false;
+        if (!scroll && kept.size() > 1) { //several picked: they stay picked wherever they went
+            juce::SparseSet<int> rows; for (size_t i = 0; i < order.size(); ++i) if (kept.count(items[order[i]].id)) rows.addRange({(int)i, (int)i + 1}); if (rows.size() > 0) { table.setSelectedRows(rows, juce::dontSendNotification); return; }
+        }
         for (size_t i = 0; i < order.size(); ++i) if (items[order[i]].id == selectedId) {table.selectRow((int)i, !scroll, true); return;}
-        if (!order.empty() && current() == nullptr) table.selectRow(0);
+        if (!order.empty() && current() == nullptr) table.selectRow(juce::jmin(lastRow, (int)order.size() - 1)); //it is gone: the one that took its place
     }
     //the same song: artist + title (ignoring case, punctuation and bracketed bits like "(2012 Remaster)"), or the file name when there are no tags; and about the same length
     static juce::String songKey(const juce::String& artist, const juce::String& title, const juce::String& file) {
@@ -712,52 +721,37 @@ private:
             else if (store->seq() != loadedSeq && juce::Time::getMillisecondCounter() - lastApplyMs > 400) applyChanges(store);
         }
         if (hits != nullptr && hits->generation() != hitsSeen && loaded && !loading && isShowing()) {hitsSeen = hits->generation(); if (sortCol == kHit || sortCol == kOff) resort(); else table.repaint(); repaint(topArea);}
-        if (transportReady) {
-            if (!transport.isPlaying() && playButton.getButtonText() == "Stop") playButton.setButtonText("Play");
+        playButton.setButtonText(ready() && transport.isPlaying() ? "Stop" : "Play");
+        if (ready()) {
             repaint(topArea); //the playhead and the yellow time / who-leads line follow playback live
         }
     }
 
     //---------------------------------------------------------------- playing
-    void stopPlayback() {
-        transport.stop(); transport.setSource(nullptr); readerSource.reset(); transportReady = false;
-        playButton.setButtonText("Play");
-    }
     void togglePlay() {
-        if (transportReady && transport.isPlaying()) { stopPlayback(); repaint(); return; }
+        if (ready() && transport.isPlaying()) { audio.stop(); repaint(); return; }
         startPlayback(0.0);
     }
     void startPlayback(double startFrac) {
         const Item* it = current();
         if (it == nullptr) return;
-        const juce::File f(it->path);
-        if (!f.existsAsFile()) { status.setText("The audio file is not at its stored path any more: " + it->path, juce::dontSendNotification); return; }
-        std::unique_ptr<juce::AudioFormatReader> rd(formats.createReaderFor(f));
-        if (rd == nullptr) { status.setText("Could not open that audio file.", juce::dontSendNotification); return; }
-        if (devices == nullptr) {
-            devices = std::make_unique<juce::AudioDeviceManager>();
-            const auto err = devices->initialiseWithDefaultDevices(0, 2);
-            if (err.isNotEmpty()) { status.setText("No audio output: " + err, juce::dontSendNotification); devices.reset(); return; }
-            player.setSource(&transport); devices->addAudioCallback(&player);
-        }
-        const double sr = rd->sampleRate;
-        readerSource = std::make_unique<juce::AudioFormatReaderSource>(rd.release(), true);
-        readAhead.startThread(); transport.setSource(readerSource.get(), 32768, &readAhead, sr);
-        transport.setPosition(transport.getLengthInSeconds()*startFrac); transport.start(); transportReady = true;
-        playButton.setButtonText("Stop");
+        const auto wrong = audio.play(it->id, it->name, it->path, startFrac); if (wrong.isNotEmpty()) status.setText(wrong, juce::dontSendNotification);
+        repaint();
     }
 };
 
 // The Library tab: the overview, with the full table one click away.
 class LibraryTab : public juce::Component {
 public:
-    LibraryTab(LibraryView& full) : fullTable(full) {
+    LibraryTab(LibraryView& full, TrackPlayer& p) : glance(p), fullTable(full) {
+        glance.onRemove = [this](std::vector<juce::String> ids) { fullTable.askToRemove(std::move(ids)); };
         addAndMakeVisible(glance); addChildComponent(fullTable);
         addAndMakeVisible(toggle); styleButton(toggle);
         toggle.onClick = [this] { showFull(!fullShown); };
     }
     GlanceView glance;
     void showFull(bool f) {
+        if (f != fullShown) { if (f) fullTable.selectTrack(glance.selectedTrack()); else glance.selectTrack(fullTable.selectedTrack()); } //the same track in both, in view
         fullShown = f;
         glance.setVisible(!f); fullTable.setVisible(f);
         toggle.setButtonText(f ? "Back to overview" : "Full table");
