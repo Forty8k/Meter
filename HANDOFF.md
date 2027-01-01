@@ -17,6 +17,11 @@ Built: points 1, 2, 5, 11, 12 and 13 of the notes below. NOT built: anything in 
 - look.show bit 2 = cloud (bit 0, the white lines, is ignored now).
 - Tested with /tmp/hs/teen_spirit.wav: whole song 0 / 17 / 75 / 8% (library 1 / 21 / 73 / 5), tone 4.5 dB (3.9), across 2.4 (2.4).
 
+## His first look at that build (1 Jan 2027, 13:28). He is sitting with it: DO NOT BUILD until he says go
+- Works well on a very bright, loud track (26% over, 82, "shape" and "bright").
+- "shape" is not clear: he does not know what to do with it. It is the blob part (where the dots sit on the tone map and the form they make in 4 and 16 s, against the hits). Proposed: hide it when a named section already explains it, and otherwise show WHERE on the tone map (the cells that cost most in HitBlob's weights, as a faint outline) with words such as "too much bright low down" or "little warm". Check first on the library that the worst area is steady enough to point at.
+- The grade bar is more helpful, but not as pretty as the old one. Proposed: the same information with soft colour changes and strength by how far out a section is, in place of flat blocks.
+
 ## His review on 1 Jan 2027, point by point (built: see above)
 1. The word under "hit target" misled him twice. (a) It said squashed in blue while punch was balanced: the word, the ring's colour and the number judge everything since the last double-click, the section bars only the last few seconds, and nothing on screen says so. (b) Later squashed, bright and steady were all lit, but the word shows only the worst (`Grade::furthest`).
    Proposed to him (no answer yet): every section past its edge over the song gets its own word and colour, worst first, under a small "song so far"; while the number is 70 or better "on target" in white comes first and the ring is white, with the leanings dimmer under it. The section bars stay the live view.
