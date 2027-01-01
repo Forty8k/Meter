@@ -569,3 +569,13 @@ in the plugin, if ever exported, DO count for the `*`.
 - Target refitted without the 11 hits marked wrong version or new mix: 95% of grades move by 1 or less (most 6), hit v never charted 72.4% either way. So no build is needed for this.
 - Grade: NOT changed. Waiting for his go after listening: the highs share past the line (gentle, squared, word "harsh") and every section's fault charged.
 
+## Plan for the next Analyser build (agreed 1 Jan 2027; DO NOT BUILD until he says go)
+His complaint: to check one track he sorts in the Full table, switches to the Overview, searches for it again, plays it, goes back and finds it a third time to remove it. Everything must happen where he already is.
+1. Play / Stop in the Full table: a button, the space bar and the right-click menu. Up / down moves to the next track; while something plays, moving on plays that one. Click along a small progress bar to jump. Playing must not change the sort, filter, search or scroll position.
+2. Pick several tracks in the Full table: Ctrl+click, Shift+click, Ctrl+A (everything shown).
+3. Remove the picked tracks together: one confirmation with the number and the first few names; Delete key too. Audio files are never touched. Write the index, grades and user files ONCE for the whole batch (removeTrack rewrites them per track). Afterwards the list stays where it was, with the next track selected, so he can carry on.
+4. Remove (one or several) in the Overview as well.
+5. Switching between Full table and Overview keeps the same track selected and scrolled into view, both ways.
+6. Share one player between the two views (GlanceView's transport moved out), so two tracks can never play at once.
+Separate, still waiting for his verdict after listening: the highs share past the line in the grade (gentle, squared, "harsh") and every section's fault charged (Analyser and meterDARK 3D).
+
