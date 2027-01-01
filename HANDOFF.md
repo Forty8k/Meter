@@ -577,5 +577,9 @@ His complaint: to check one track he sorts in the Full table, switches to the Ov
 4. Remove (one or several) in the Overview as well.
 5. Switching between Full table and Overview keeps the same track selected and scrolled into view, both ways.
 6. Share one player between the two views (GlanceView's transport moved out), so two tracks can never play at once.
+7. Red duplicates: Delete keeps the best copy (his idea). Each song's best copy gets a small "best" mark and the others are "extra". Delete on a red row names what goes and what stays, worst first, and stops when one is left (so it is no longer red). One button does the same for every song shown. Today nothing knows which copy is best for this: Delete takes the row that is picked.
+   - Same master (loudness within 1 dB): keep the measured copy with the higher sample rate, then the plain name. His values (Chart score and so on) the kept copy lacks are carried over first (7 songs need it).
+   - Different masters (1 dB or more apart): never chosen for him. Marked "different master" with both loudness figures, to play and pick. Reason: the 96k copy is often the loud remaster (Friday I'm In Love 96k -7.7 LUFS, 48k -15.3; Livin' On A Prayer -7.3 and -13.5), while the quieter one may be closer to the record that charted.
+   - Size on his 1 Jan library: 1,779 red rows, 822 songs, 957 extra copies; 698 songs same master, 124 different masters. All files are 32 bit WAV, so format does not separate them.
 Separate, still waiting for his verdict after listening: the highs share past the line in the grade (gentle, squared, "harsh") and every section's fault charged (Analyser and meterDARK 3D).
 
